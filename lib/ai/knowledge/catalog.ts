@@ -1,8 +1,15 @@
+import { CARDS } from './cards.generated'
 import type { KnowledgeCard } from './types'
 
 /**
- * Каталог знаний кота. ПУСТ НАМЕРЕННО: что кот знает — решение владельца (цель 11.11: «про знания — спросить»).
- * Каждая карточка добавляется только после его «да» на список приёмов из knowledge/techniques.md.
- * Механизм отбора и подачи (select.ts, prompt/assemble.ts) работает и проверен тестами на карточках-образцах.
+ * Каталог знаний кота: включённые карточки из content/cat/knowledge/*.md (статус «включена»). Что кот знает —
+ * решение владельца (цель 11.11: «про знания — спросить»): черновики лежат рядом и не идут в промпт, пока владелец
+ * не поставит им «включена». Как добавить знание — content/cat/README.md.
  */
-export const KNOWLEDGE: readonly KnowledgeCard[] = []
+export const KNOWLEDGE: readonly KnowledgeCard[] = CARDS.filter((c) => c.on).map(({ id, title, cues, text, strength }) => ({
+  id,
+  title,
+  cues,
+  text,
+  strength: strength as KnowledgeCard['strength'],
+}))

@@ -63,14 +63,16 @@ export async function chatTurn(input: {
 }): Promise<ReadableStream<TextStreamPart<ToolSet>>> {
   const snapshot = await prefetchWithin(input.memory, input.ctx)
   const summary = renderSummary(input.summary?.lines, input.summary?.madeOn)
+  // знания под реплику: включённые карточки content/cat/knowledge (нет подходящих — блока нет вовсе)
+  const cards = selectKnowledge(KNOWLEDGE, [input.userTexts.at(-1) ?? ''])
+  if (cards.length) emit({ type: 'knowledge.used', ids: cards.map((c) => c.id) }, input.ctx)
   const { instructions, messages } = assemble({
     taskSystem: input.mode === 'focus' ? FOCUS_CHAT_SYSTEM : CHAT_SYSTEM,
     memory: renderMemory(snapshot),
     summary: summary.block,
     skills: renderSkills(snapshot, input.userTexts.at(-1) ?? ''),
     situation: situation(input.clientHour, input.reminders, input.ctx.channel === 'telegram' ? 'telegram' : undefined),
-    // знания под реплику (каталог пуст до утверждения владельцем — тогда блока нет)
-    knowledge: renderKnowledge(selectKnowledge(KNOWLEDGE, [input.userTexts.at(-1) ?? ''])),
+    knowledge: renderKnowledge(cards),
     // бюджет истории (prompt/context-budget.ts): сайт укладывается и так, боту с длинной историей — обязательно
     conversation: fitConversation(input.conversation, HISTORY_TOKENS),
   })

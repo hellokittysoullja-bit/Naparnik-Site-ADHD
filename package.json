@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "prebuild": "node design/fonts/check.mjs && node scripts/asset-versions.mjs",
+    "prebuild": "node scripts/build-cat.mjs && node design/fonts/check.mjs && node scripts/asset-versions.mjs",
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",
@@ -14,7 +14,8 @@
     "eval:suite": "vitest run --config vitest.eval.config.ts evals/suite.eval.ts",
     "eval:breakdown": "npx tsx --tsconfig tsconfig.json evals/breakdown/run.mts",
     "test:e2e": "playwright test",
-    "check": "tsc --noEmit && eslint . && vitest run",
+    "check": "node scripts/build-cat.mjs && tsc --noEmit && eslint . && vitest run",
+    "cat": "node scripts/build-cat.mjs",
     "indexnow": "node scripts/indexnow.mjs"
   },
   "dependencies": {

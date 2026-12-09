@@ -79,6 +79,8 @@ lib/
   reward-sound.ts — playStartSigh и т.п.
   island-elements.ts — LANDMARK_COUNT, имена ориентиров
 
+content/cat/       — характер кота (persona.md) и его знания (knowledge/*.md): правит владелец, в код переносит
+                     scripts/build-cat.mjs (prebuild, pnpm check). Как добавить знание — content/cat/README.md
 research/          — исследование источников по UI/UX/моушну от владельца (02.11): taste-skill,
                      ui-ux-pro-max, motion-design-agent, Godly, SL UI, Mobbin, Growth.Design, Baymard,
                      NN/g. Начинать с research/README.md; сравнения с Напарником там нет намеренно
