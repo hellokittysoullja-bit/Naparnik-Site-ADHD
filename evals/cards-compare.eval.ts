@@ -12,6 +12,21 @@ import type { Book } from '@/lib/ai/library/types'
 const state = vi.hoisted(() => ({ cards: [] as KnowledgeCard[], books: [] as Book[] }))
 vi.mock('@/lib/ai/knowledge/catalog', () => ({ KNOWLEDGE: state.cards }))
 vi.mock('@/lib/ai/library/books.generated', () => ({ BOOKS: state.books }))
+// EVAL_MODEL=ag/gemini-3-flash — весь прогон на одной модели AnyModel (проверить запасную в роли кота)
+vi.mock('@/lib/ai/models', async (orig) => {
+  const m = await orig<typeof import('@/lib/ai/models')>()
+  const id = process.env.EVAL_MODEL
+  if (!id) return m
+  const { createOpenAICompatible } = await import('@ai-sdk/openai-compatible')
+  const am = createOpenAICompatible({
+    name: 'anymodel',
+    baseURL: m.ANYMODEL_BASE_URL,
+    apiKey: process.env.ANYMODEL_API_KEY,
+    includeUsage: true,
+    transformRequestBody: (body) => ({ ...body, reasoning_effort: 'none' }),
+  })
+  return { ...m, modelChain: () => [{ id, model: am.chatModel(id), provider: 'anymodel' as const }] }
+})
 
 // фразы — как пишут живые люди; в конце контроль: реплики, на которые карточек нет (разница там — разброс модели)
 const PHRASES = [
@@ -108,7 +123,10 @@ it('карточки и книги: без них и с ними', { timeout: 3_
   const allCards = built.cards.map(({ id, title, cues, text, strength }) => ({ id, title, cues, text, strength }))
   const rows: string[] = []
   let n = 0
-  for (const phrase of PHRASES) {
+  // EVAL_PHRASES="фраза 1|фраза 2" — перепроверить только их (каждую EVAL_REPEAT раз), не тратя лимит на все 40
+  const only = process.env.EVAL_PHRASES?.split('|').filter(Boolean)
+  const repeat = Number(process.env.EVAL_REPEAT ?? 1)
+  for (const phrase of (only ?? PHRASES).flatMap((p) => Array<string>(repeat).fill(p))) {
     state.cards.length = 0
     state.books.length = 0
     const off = await ask(phrase, n++)

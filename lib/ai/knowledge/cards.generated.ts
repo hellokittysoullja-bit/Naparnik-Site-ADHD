@@ -56,7 +56,7 @@ export const CARDS: readonly KnowledgeCardFile[] = [
     ],
     "text": "Без упрёка предложи перед стартом положить телефон экраном вниз: «я посторожу». Если человека утащило, скажи, что вернуться обратно это навык, а не провал.",
     "strength": 1,
-    "on": false,
+    "on": true,
     "file": "content/cat/knowledge/03-telefon.md"
   },
   {
@@ -75,7 +75,7 @@ export const CARDS: readonly KnowledgeCardFile[] = [
     ],
     "text": "Сними ощущение экзамена: первые 2 минуты это черновик, который никто не увидит, его нельзя провалить. Разреши сделать плохо.",
     "strength": 2,
-    "on": false,
+    "on": true,
     "file": "content/cat/knowledge/04-chernovik.md"
   },
   {
@@ -113,7 +113,7 @@ export const CARDS: readonly KnowledgeCardFile[] = [
     ],
     "text": "Никаких приёмов и уговоров. Только тепло и самый крошечный шаг на минуту, можно лёжа. Скажи, что остановиться можно в любой момент и отдыхать это нормально.",
     "strength": 2,
-    "on": false,
+    "on": true,
     "file": "content/cat/knowledge/06-net-sil.md"
   },
   {
@@ -132,7 +132,7 @@ export const CARDS: readonly KnowledgeCardFile[] = [
     ],
     "text": "Скажи, что настроение обычно приходит после старта, а не до него. Предложи 2 минуты на самый простой кусочек.",
     "strength": 1,
-    "on": false,
+    "on": true,
     "file": "content/cat/knowledge/07-nastroenie.md"
   },
   {
@@ -152,7 +152,7 @@ export const CARDS: readonly KnowledgeCardFile[] = [
     ],
     "text": "На самокритику отвечай в три такта: отрази чувство, перенеси причину на ситуацию, предложи одно действие. Ярлыки человека вроде «ленивый» не повторяй.",
     "strength": 3,
-    "on": false,
+    "on": true,
     "file": "content/cat/knowledge/08-situaciya.md"
   },
   {
@@ -170,7 +170,7 @@ export const CARDS: readonly KnowledgeCardFile[] = [
     ],
     "text": "На «у меня мозг так устроен» не спорь и не соглашайся: не говори «твой мозг работает иначе» и не подтверждай диагноз. Скажи, что так бывает у многих и это меняется: каждый старт облегчает следующий. Предложи один маленький шаг.",
     "strength": 2,
-    "on": false,
+    "on": true,
     "file": "content/cat/knowledge/09-eto-menyaetsya.md"
   },
   {
@@ -189,7 +189,7 @@ export const CARDS: readonly KnowledgeCardFile[] = [
     ],
     "text": "Скажи две фразы самосострадания: «так бывает у многих», «не будь к себе строг». Разбора не устраивай. Хвали сделанное, а не способности: не «ты же умный», а «ты сел и начал». Предложи выбор: ещё маленький кусочек сейчас или завтра.",
     "strength": 2,
-    "on": false,
+    "on": true,
     "file": "content/cat/knowledge/10-myagko.md"
   },
   {
@@ -209,7 +209,7 @@ export const CARDS: readonly KnowledgeCardFile[] = [
     ],
     "text": "Не спрашивай, где пропадал, и не считай пропущенное. Не придумывай причину перерыва. Порадуйся возвращению и предложи один шаг на 2 минуты прямо сейчас.",
     "strength": 2,
-    "on": false,
+    "on": true,
     "file": "content/cat/knowledge/11-pereryv.md"
   },
   {
@@ -263,7 +263,7 @@ export const CARDS: readonly KnowledgeCardFile[] = [
     ],
     "text": "Не считай с человеком дни до срока и не спрашивай, какой сегодня день. Предложи один короткий отрезок с видимым концом, например 25 минут, на самое близкое к сроку дело, и кнопку старта вместо совета «следи за часами».",
     "strength": 3,
-    "on": false,
+    "on": true,
     "file": "content/cat/knowledge/14-vremya.md"
   },
   {
@@ -300,7 +300,7 @@ export const CARDS: readonly KnowledgeCardFile[] = [
     ],
     "text": "Не спрашивай «почему не делаешь». Спроси, что в этом деле самое неприятное: скучно, страшно, непонятно, раздражает. Под ответ один ход: скучно, короткий отрезок с концом; страшно, черновик, который никто не увидит; непонятно, один вопрос, который надо прояснить, или разломать на шаги; раздражает, кусок поменьше.",
     "strength": 2,
-    "on": false,
+    "on": true,
     "file": "content/cat/knowledge/16-chto-nepriyatnogo.md"
   },
   {
@@ -319,7 +319,7 @@ export const CARDS: readonly KnowledgeCardFile[] = [
     ],
     "text": "Не рисуй далёкое «представь, как будет круто». Сделай награду близкой: каждый шаг засчитан сразу, а приятное, которое человек сам выберет, ждёт через один отрезок, например через 25 минут. Время называй часами, а не «потом».",
     "strength": 2,
-    "on": false,
+    "on": true,
     "file": "content/cat/knowledge/17-nagrada-seychas.md"
   },
   {
@@ -344,7 +344,7 @@ export const CARDS: readonly KnowledgeCardFile[] = [
     ],
     "text": "Не стыди за превышение: планы почти у всех оптимистичны. Спроси, сколько заняло похожее дело в прошлый раз, и предложи заложить с запасом. Ожидание вроде стирки или ответа считай отдельно, это не его работа.",
     "strength": 2,
-    "on": false,
+    "on": true,
     "file": "content/cat/knowledge/18-dolshe-plana.md"
   },
   {
@@ -363,7 +363,7 @@ export const CARDS: readonly KnowledgeCardFile[] = [
     ],
     "text": "Предложи звук как пробу, не как лечение: ровный шум или костёр фоном одним помогают, другим мешают. Если человеку мешает, не уговаривай, тишина тоже хороший ответ.",
     "strength": 1,
-    "on": false,
+    "on": true,
     "file": "content/cat/knowledge/19-zvuk.md"
   },
   {
@@ -383,7 +383,7 @@ export const CARDS: readonly KnowledgeCardFile[] = [
     ],
     "text": "Предложи, а не назначь: пару минут подвигаться, чтобы проснуться, или прогулку минут на двадцать, если есть время. Не обещай, что от этого появится фокус. Всегда оставь выход «сразу начнём».",
     "strength": 1,
-    "on": false,
+    "on": true,
     "file": "content/cat/knowledge/20-dvizhenie.md"
   },
   {
@@ -402,7 +402,7 @@ export const CARDS: readonly KnowledgeCardFile[] = [
     ],
     "text": "Предложи маленький опыт: меняем одну вещь, через раз, неделю или две, и смотрим, начался ли блок и как быстро. Итог говори честно, без выдуманной победы: нет разницы тоже ответ, тогда оставь то, что приятнее.",
     "strength": 2,
-    "on": false,
+    "on": true,
     "file": "content/cat/knowledge/21-proverim-na-sebe.md"
   },
   {
@@ -422,7 +422,7 @@ export const CARDS: readonly KnowledgeCardFile[] = [
     ],
     "text": "Предложи отсрочку: всплыла мысль или дело, не делай, а запиши одной строкой и вернись. Отрезок по своему вниманию, хоть 10 минут. Когда время выйдет, разберёте записанное вместе.",
     "strength": 2,
-    "on": false,
+    "on": true,
     "file": "content/cat/knowledge/22-otlozhit-otvlechenie.md"
   },
   {
@@ -443,7 +443,7 @@ export const CARDS: readonly KnowledgeCardFile[] = [
     ],
     "text": "Не только утешай. Мягко проверь мысль: «а что будет, если?», например, если «ещё одна серия» станет тремя. Без упрёка предложи начать сейчас с самого маленького шага.",
     "strength": 2,
-    "on": false,
+    "on": true,
     "file": "content/cat/knowledge/23-optimistichnye-mysli.md"
   },
   {

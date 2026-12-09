@@ -4,14 +4,19 @@ import { renderKnowledge, selectKnowledge } from '@/lib/ai/knowledge/select'
 import type { KnowledgeCard } from '@/lib/ai/knowledge/types'
 import { assemble } from '@/lib/ai/prompt/assemble'
 
-// карточки-образцы для проверки механизма; настоящий каталог пуст до утверждения владельцем
+// карточки-образцы для проверки механизма (настоящий каталог — content/cat/knowledge)
 const card = (id: string, cues: string[], strength: 1 | 2 | 3): KnowledgeCard => ({ id, title: id, cues, text: `текст ${id}`, strength })
 const SAMPLE = [card('A', ['начать', 'не могу'], 2), card('B', ['не могу'], 3), card('C', ['уборк'], 1)]
 
 describe('слой знаний (Hermes skills: индекс + загрузка по требованию)', () => {
-  it('каталог пуст до решения владельца — кот ведёт себя как раньше', () => {
-    expect(KNOWLEDGE).toHaveLength(0)
-    expect(renderKnowledge(selectKnowledge(KNOWLEDGE, ['не могу начать']))).toBeUndefined()
+  it('включены ровно карточки, проверенные на живой модели (09.12, research/33-adhd-agent-science/cards-verdict.md)', () => {
+    expect(KNOWLEDGE.map((c) => c.id).sort()).toEqual(
+      ['CP108', 'CP110', 'CP36', 'CP51', 'ID17', 'ID28', 'PK26', 'Q20', 'RT70', 'RT89', 'SS01', 'SS14', 'SS25', 'SS26', 'SS27', 'SS28', 'ST67'].sort(),
+    )
+    // болтовня не получает ничего — ни одного лишнего токена
+    for (const t of ['привет', 'ок', 'спасибо, котик', 'как дела?', 'пойду спать', 'сделал первый шаг!']) {
+      expect(renderKnowledge(selectKnowledge(KNOWLEDGE, [t]))).toBeUndefined()
+    }
   })
   it('отбор: больше совпадений → выше; при равенстве — сильнее доказательства; не больше двух', () => {
     expect(selectKnowledge(SAMPLE, ['Не могу НАЧАТЬ отчёт']).map((c) => c.id)).toEqual(['A', 'B'])
