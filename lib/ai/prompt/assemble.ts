@@ -25,6 +25,8 @@ export type AssembleInput = {
   situation?: string
   /** знания под этот ход (knowledge/select.ts) — рядом с ситуацией, перед последней репликой человека */
   knowledge?: string
+  /** готовый план дела из базы, если человек о нём говорит (agents/plan-hint.ts) — там же */
+  plan?: string
   /** отрывки из книг кота под эту реплику (library/search.ts) — там же */
   library?: string
   /** навыки кота о человеке, подходящие к этой реплике (memory/render.ts renderSkills) — там же */
@@ -52,7 +54,7 @@ export function assemble(input: AssembleInput): Assembled {
       break
     }
   }
-  const volatile = [input.skills, input.knowledge, input.library, input.situation].filter((x): x is string => !!x)
+  const volatile = [input.skills, input.knowledge, input.plan, input.library, input.situation].filter((x): x is string => !!x)
   conv.forEach((m, i) => {
     if (i === lastUser) for (const v of volatile) messages.push({ role: 'user', content: v })
     messages.push(m)

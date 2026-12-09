@@ -11,6 +11,7 @@ import { assemble } from '../prompt/assemble'
 import { KNOWLEDGE } from '../knowledge/catalog'
 import { renderKnowledge, selectKnowledge } from '../knowledge/select'
 import { BOOKS } from '../library/books.generated'
+import type { PlanHint } from './plan-hint'
 import { renderLibrary, searchLibrary } from '../library/search'
 import { fitConversation } from '../prompt/context-budget'
 import { CHAT_SYSTEM, FOCUS_CHAT_SYSTEM, situation } from '../prompt/tasks/chat'
@@ -19,6 +20,24 @@ import { DEVICE_REFUSED } from '../channels/web'
 import { GREETS, type ClaimKind } from '../guards/output'
 
 type Part = TextStreamPart<ToolSet>
+
+/**
+ * База готовых планов тяжёлая (7947 дел): на холодном экземпляре она грузится в фоне с первого обращения к модулю и
+ * никогда не задерживает ответ — не успела за PLAN_WAIT_MS, этот ход идёт без плана, следующий уже с ним.
+ */
+// грузится сразу при загрузке модуля чата — к первому ходу тёплого экземпляра база обычно уже готова
+let planModule: Promise<typeof import('./plan-hint')> | null = import('./plan-hint').catch(() => null as never)
+const PLAN_WAIT_MS = 60
+async function planFor(text: string): Promise<{ hint: PlanHint | null; render: (p: PlanHint | null) => string | undefined } | null> {
+  planModule ??= import('./plan-hint')
+  const m = await Promise.race([planModule, new Promise<null>((r) => setTimeout(() => r(null), PLAN_WAIT_MS))])
+  if (!m) return null
+  try {
+    return { hint: m.findPlan(text), render: m.renderPlan }
+  } catch {
+    return null
+  }
+}
 
 /**
  * Агент «разговор с котом» — одна точка для всех каналов (веб-чат сейчас, бот потом). Канал отвечает только за
@@ -63,13 +82,18 @@ export async function chatTurn(input: {
   reminders?: 'on' | 'off'
   signal?: AbortSignal
 }): Promise<ReadableStream<TextStreamPart<ToolSet>>> {
+  // план ищется параллельно с памятью: ход от этого не дольше
+  const planP = planFor(input.userTexts.at(-1) ?? '')
   const snapshot = await prefetchWithin(input.memory, input.ctx)
   const summary = renderSummary(input.summary?.lines, input.summary?.madeOn)
   // знания под реплику: включённые карточки content/cat/knowledge (нет подходящих — блока нет вовсе)
   const cards = selectKnowledge(KNOWLEDGE, [input.userTexts.at(-1) ?? ''])
   // отрывки из книг под реплику: 1–3 лучших, только если правда о том же (нет книг или совпадений — блока нет)
   const passages = searchLibrary(BOOKS, input.userTexts.at(-1) ?? '')
-  const used = [...cards.map((c) => c.id), ...passages.map((p) => `${p.book.id}#${p.chunk}`)]
+  // готовый план дела из базы, о котором говорит человек (нет такого дела — блока нет)
+  const planned = await planP
+  const plan = planned?.hint ?? null
+  const used = [...cards.map((c) => c.id), ...(plan ? ['plan'] : []), ...passages.map((p) => `${p.book.id}#${p.chunk}`)]
   if (used.length) emit({ type: 'knowledge.used', ids: used }, input.ctx)
   const { instructions, messages } = assemble({
     taskSystem: input.mode === 'focus' ? FOCUS_CHAT_SYSTEM : CHAT_SYSTEM,
@@ -78,6 +102,7 @@ export async function chatTurn(input: {
     skills: renderSkills(snapshot, input.userTexts.at(-1) ?? ''),
     situation: situation(input.clientHour, input.reminders, input.ctx.channel === 'telegram' ? 'telegram' : undefined),
     knowledge: renderKnowledge(cards),
+    plan: planned?.render(plan),
     library: renderLibrary(passages),
     // бюджет истории (prompt/context-budget.ts): сайт укладывается и так, боту с длинной историей — обязательно
     conversation: fitConversation(input.conversation, HISTORY_TOKENS),

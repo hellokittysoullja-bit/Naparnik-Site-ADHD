@@ -46,7 +46,14 @@ export function vaultRoutes(getStore: () => VaultStore | null) {
     if (!vault) return fail(404)
     const parsed = Body.safeParse(await readJsonBody(req, 1_200_000))
     if (!parsed.success) return fail(400)
-    const id = vaultId(req) ?? newVaultId()
+    const known = vaultId(req)
+    // новый сейф — только с настоящей памятью и не чаще 20 в час с одного посетителя: иначе скрипт без cookie плодил бы
+    // сейфы по 4 МБ и забивал хранилище
+    if (!known) {
+      if (Object.keys(parsed.data.set).length === 0) return new NextResponse(null, { status: 204, headers: noStore })
+      rateLimit(req, 'vault-new', 20, 3_600_000)
+    }
+    const id = known ?? newVaultId()
     try {
       checkWrite(await vault.prints(id), parsed.data.set, parsed.data.del)
     } catch (e) {

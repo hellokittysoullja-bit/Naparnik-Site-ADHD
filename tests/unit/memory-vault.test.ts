@@ -93,3 +93,25 @@ describe('сейф памяти: размер', () => {
     expect(open(SECRET, 'a'.repeat(32), sealed)).toBe(archive)
   })
 })
+
+describe('сейф памяти: защита хранилища', () => {
+  it('пустая запись без cookie не заводит сейф', async () => {
+    const { POST } = vaultRoutes(() => new MemoryVault())
+    const r = await POST(req('POST', { set: {}, del: ['naparnik:x'] }))
+    expect(r.status).toBe(204)
+    expect(r.headers.get('set-cookie')).toBeNull()
+  })
+  it('скрипт без cookie не плодит сейфы без счёта', async () => {
+    const { POST } = vaultRoutes(() => new MemoryVault())
+    const statuses: number[] = []
+    for (let i = 0; i < 25; i++) {
+      const r = new Request('http://localhost/api/vault', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-forwarded-for': '203.0.113.77' },
+        body: JSON.stringify({ set: { 'naparnik:x': String(i) } }),
+      })
+      statuses.push((await POST(r)).status)
+    }
+    expect(statuses.filter((s) => s === 429).length).toBeGreaterThan(0)
+  })
+})
