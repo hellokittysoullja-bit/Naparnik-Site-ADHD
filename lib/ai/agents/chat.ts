@@ -10,6 +10,8 @@ import type { MemorySnapshot } from '../memory/schema'
 import { assemble } from '../prompt/assemble'
 import { KNOWLEDGE } from '../knowledge/catalog'
 import { renderKnowledge, selectKnowledge } from '../knowledge/select'
+import { BOOKS } from '../library/books.generated'
+import { renderLibrary, searchLibrary } from '../library/search'
 import { fitConversation } from '../prompt/context-budget'
 import { CHAT_SYSTEM, FOCUS_CHAT_SYSTEM, situation } from '../prompt/tasks/chat'
 import { memoryInput, savePlanInput, tools } from '../tools/catalog'
@@ -65,7 +67,10 @@ export async function chatTurn(input: {
   const summary = renderSummary(input.summary?.lines, input.summary?.madeOn)
   // знания под реплику: включённые карточки content/cat/knowledge (нет подходящих — блока нет вовсе)
   const cards = selectKnowledge(KNOWLEDGE, [input.userTexts.at(-1) ?? ''])
-  if (cards.length) emit({ type: 'knowledge.used', ids: cards.map((c) => c.id) }, input.ctx)
+  // отрывки из книг под реплику: 1–3 лучших, только если правда о том же (нет книг или совпадений — блока нет)
+  const passages = searchLibrary(BOOKS, input.userTexts.at(-1) ?? '')
+  const used = [...cards.map((c) => c.id), ...passages.map((p) => `${p.book.id}#${p.chunk}`)]
+  if (used.length) emit({ type: 'knowledge.used', ids: used }, input.ctx)
   const { instructions, messages } = assemble({
     taskSystem: input.mode === 'focus' ? FOCUS_CHAT_SYSTEM : CHAT_SYSTEM,
     memory: renderMemory(snapshot),
@@ -73,6 +78,7 @@ export async function chatTurn(input: {
     skills: renderSkills(snapshot, input.userTexts.at(-1) ?? ''),
     situation: situation(input.clientHour, input.reminders, input.ctx.channel === 'telegram' ? 'telegram' : undefined),
     knowledge: renderKnowledge(cards),
+    library: renderLibrary(passages),
     // бюджет истории (prompt/context-budget.ts): сайт укладывается и так, боту с длинной историей — обязательно
     conversation: fitConversation(input.conversation, HISTORY_TOKENS),
   })

@@ -1,0 +1,95 @@
+import { describe, expect, it } from 'vitest'
+import { plan, shouldRestoreFrom } from '@/lib/vault-sync'
+import { vaultRoutes } from '@/lib/vault/routes'
+import { MemoryVault, VAULT_MAX, VaultError, checkWrite, open, seal, vaultPrint } from '@/lib/vault/store'
+
+const SECRET = 'x'.repeat(40)
+
+function req(method: 'GET' | 'POST', body?: unknown, cookie?: string, all = false) {
+  const headers: Record<string, string> = {}
+  if (cookie) headers.cookie = cookie
+  if (body !== undefined) headers['content-type'] = 'application/json'
+  return new Request(`http://localhost/api/vault${all ? '?all=1' : ''}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) })
+}
+
+describe('сейф памяти: сервер', () => {
+  it('шифрует: без секрета значение не прочитать, чужой ключ сейфа тоже не подходит', () => {
+    const sealed = seal(SECRET, 'a'.repeat(32), 'пишу диплом про сон')
+    expect(sealed).not.toContain('диплом')
+    expect(open(SECRET, 'a'.repeat(32), sealed)).toBe('пишу диплом про сон')
+    expect(open(SECRET, 'b'.repeat(32), sealed)).toBeNull()
+    expect(open('y'.repeat(40), 'a'.repeat(32), sealed)).toBeNull()
+  })
+
+  it('пишет только ключи naparnik:* и держит потолок размера', () => {
+    expect(() => checkWrite({}, { 'other:key': '1' }, [])).toThrow(VaultError)
+    expect(() => checkWrite({}, { 'naparnik:x': 'a'.repeat(600_001) }, [])).toThrow(VaultError)
+    const full = Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`naparnik:k${i}`, vaultPrint('a'.repeat(VAULT_MAX / 9))]))
+    expect(() => checkWrite(full, { 'naparnik:more': 'a'.repeat(1000) }, [])).toThrow(VaultError)
+    expect(() => checkWrite({}, { 'naparnik:facts': '[]' }, [])).not.toThrow()
+  })
+
+  it('выключен — 404, клиент молчит', async () => {
+    const { GET, POST } = vaultRoutes(() => null)
+    expect((await GET(req('GET'))).status).toBe(404)
+    expect((await POST(req('POST', { set: {} }))).status).toBe(404)
+  })
+
+  it('первая запись даёт cookie хозяина; по ней сейф отдаёт отпечатки и значения; без неё — пусто', async () => {
+    const store = new MemoryVault()
+    const { GET, POST } = vaultRoutes(() => store)
+    const put = await POST(req('POST', { set: { 'naparnik:facts': '["пишет диплом"]' } }))
+    expect(put.status).toBe(204)
+    const set = put.headers.get('set-cookie')!
+    expect(set).toMatch(/nmem=[A-Za-z0-9_-]{32}/)
+    expect(set).toMatch(/HttpOnly/i)
+    const cookie = set.split(';')[0]
+    const prints = (await (await GET(req('GET', undefined, cookie))).json()) as { k: Record<string, string> }
+    expect(prints.k['naparnik:facts']).toBe(vaultPrint('["пишет диплом"]'))
+    const all = (await (await GET(req('GET', undefined, cookie, true))).json()) as { v: Record<string, string> }
+    expect(all.v['naparnik:facts']).toBe('["пишет диплом"]')
+    expect(await (await GET(req('GET'))).json()).toEqual({ k: {} })
+    // «Забудь всё»: ключа нет на устройстве — сверка удаляет его и в сейфе
+    await POST(req('POST', { del: ['naparnik:facts'] }, cookie))
+    expect(await (await GET(req('GET', undefined, cookie, true))).json()).toEqual({ v: {} })
+  })
+
+  it('ID сейфа из тела или адреса не принимается — только cookie', async () => {
+    const store = new MemoryVault()
+    const { POST } = vaultRoutes(() => store)
+    const r = await POST(req('POST', { set: { 'naparnik:x': '1' }, id: 'a'.repeat(32) }, 'nmem=bad'))
+    expect(r.headers.get('set-cookie')).not.toContain('a'.repeat(32))
+  })
+})
+
+describe('сейф памяти: устройство', () => {
+  it('шлёт только изменённое, удаляет пропавшее', () => {
+    const remote = { 'naparnik:a': vaultPrint('1'), 'naparnik:gone': vaultPrint('x') }
+    const p = plan({ 'naparnik:a': '1', 'naparnik:b': '2' }, remote)
+    expect(p.batches).toEqual([{ 'naparnik:b': '2' }])
+    expect(p.del).toEqual(['naparnik:gone'])
+  })
+
+  it('большая память уходит пачками', () => {
+    const big = { 'naparnik:chatArchive': 'а'.repeat(500_000), 'naparnik:chat': 'б'.repeat(500_000) }
+    expect(plan(big, {}).batches).toHaveLength(2)
+  })
+
+  it('возвращает память, только когда устройство пустое, а в сейфе человек жил', () => {
+    const remote = { 'naparnik:starts': 'p' }
+    expect(shouldRestoreFrom({}, remote)).toBe(true)
+    expect(shouldRestoreFrom({ 'naparnik:theme': 'x' }, remote)).toBe(true)
+    expect(shouldRestoreFrom({ 'naparnik:starts': '[]' }, remote)).toBe(false)
+    expect(shouldRestoreFrom({}, {})).toBe(false)
+  })
+})
+
+describe('сейф памяти: размер', () => {
+  it('худший архив переписки (1000 реплик по 400 знаков) после сжатия и шифрования — меньше 1 МБ на запрос', () => {
+    const line = (i: number) => ({ id: `m${i}`, role: i % 2 ? 'cat' : 'user', text: `реплика ${i}: ${'не могу сесть за курсовую, давай самый маленький шаг '.repeat(8)}`.slice(0, 400), at: '2026-12-09T10:00:00.000Z' })
+    const archive = JSON.stringify(Array.from({ length: 1000 }, (_, i) => line(i)))
+    const sealed = seal(SECRET, 'a'.repeat(32), archive)
+    expect(sealed.length).toBeLessThan(1_000_000)
+    expect(open(SECRET, 'a'.repeat(32), sealed)).toBe(archive)
+  })
+})

@@ -20,6 +20,15 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
 export const OUT_CARDS = 'lib/ai/knowledge/cards.generated.ts'
 export const OUT_PERSONA = 'lib/ai/prompt/persona.generated.ts'
+export const OUT_LIBRARY = 'lib/ai/library/books.generated.ts'
+
+/**
+ * Книги кота (content/cat/library/*.md): шапка + текст книги. Книга режется на отрывки по абзацам (~700 знаков), в
+ * ход идут 1–3 отрывка, найденные поиском по реплике (lib/ai/library/search.ts), — вся книга в промпт не идёт никогда.
+ */
+const BOOK_KEYS = ['название', 'автор', 'статус']
+const CHUNK_TARGET = 700
+const CHUNK_MAX = 1000
 
 /** Поля карточки: ключ в файле → смысл. Других ключей нет: опечатка в ключе — ошибка, а не тихий пропуск */
 const KEYS = ['id', 'название', 'сила', 'статус', 'сигналы']
@@ -89,6 +98,84 @@ function parsePersona(raw) {
   return { errors, text }
 }
 
+function splitHead(file, raw, keys) {
+  const errors = []
+  const m = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(raw.replace(/\r\n/g, '\n'))
+  if (!m) return { errors: [`${file}: нет шапки между строками «---» (образец — content/cat/README.md)`] }
+  const head = {}
+  for (const line of m[1].split('\n')) {
+    if (!line.trim()) continue
+    const i = line.indexOf(':')
+    const key = i > 0 ? line.slice(0, i).trim() : ''
+    if (!keys.includes(key)) {
+      errors.push(`${file}: непонятная строка шапки «${line.trim()}» (можно: ${keys.join(', ')})`)
+      continue
+    }
+    head[key] = line.slice(i + 1).trim()
+  }
+  for (const k of keys) if (!head[k]) errors.push(`${file}: нет поля «${k}»`)
+  return { errors, head, body: m[2] }
+}
+
+/** Отрывки: целые абзацы, набранные до ~700 знаков; длинный абзац режется по предложениям */
+export function chunkText(body) {
+  const paras = body
+    .replace(/\u00ad/g, '')
+    .split(/\n\s*\n/)
+    .map((p) => p.replace(/\s+/g, ' ').trim())
+    .filter((p) => p.length > 0)
+  const pieces = []
+  for (const p of paras) {
+    if (p.length <= CHUNK_MAX) {
+      pieces.push(p)
+      continue
+    }
+    let cur = ''
+    for (const sent of p.split(/(?<=[.!?…])\s+/)) {
+      if (cur && cur.length + sent.length + 1 > CHUNK_TARGET) {
+        pieces.push(cur)
+        cur = ''
+      }
+      cur = cur ? `${cur} ${sent}` : sent
+      while (cur.length > CHUNK_MAX) {
+        pieces.push(cur.slice(0, CHUNK_MAX))
+        cur = cur.slice(CHUNK_MAX)
+      }
+    }
+    if (cur) pieces.push(cur)
+  }
+  const out = []
+  let cur = ''
+  for (const p of pieces) {
+    if (cur && cur.length + p.length + 1 > CHUNK_TARGET) {
+      out.push(cur)
+      cur = ''
+    }
+    cur = cur ? `${cur}\n${p}` : p
+  }
+  if (cur) out.push(cur)
+  // заголовок главы без текста — не отрывок
+  return out.filter((c) => c.replace(/[^\p{L}]/gu, '').length >= 40)
+}
+
+function buildLibrary(root, errors) {
+  const dir = path.join(root, 'content/cat/library')
+  const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith('.md') && f !== 'README.md').sort() : []
+  const books = []
+  for (const f of files) {
+    const file = `content/cat/library/${f}`
+    const r = splitHead(file, fs.readFileSync(path.join(dir, f), 'utf8'), BOOK_KEYS)
+    errors.push(...r.errors)
+    if (!r.head) continue
+    const status = r.head['статус'] ?? ''
+    if (status && !(status in STATUS)) errors.push(`${file}: статус — ${Object.keys(STATUS).join(', ')}, а не «${status}»`)
+    const chunks = chunkText(r.body ?? '')
+    if (chunks.length === 0) errors.push(`${file}: в книге нет текста`)
+    books.push({ id: f.replace(/\.md$/, ''), title: r.head['название'] ?? '', author: r.head['автор'] ?? '', on: STATUS[status] === true, chunks })
+  }
+  return books
+}
+
 const HEADER = '// СГЕНЕРИРОВАНО scripts/build-cat.mjs из content/cat/. Руками не править: правь текст и запусти `node scripts/build-cat.mjs`.\n'
 
 export function buildCat(root = ROOT) {
@@ -106,6 +193,7 @@ export function buildCat(root = ROOT) {
     if (seen.has(c.id)) errors.push(`${c.file}: id ${c.id} уже есть в ${seen.get(c.id)}`)
     else seen.set(c.id, c.file)
   }
+  const books = buildLibrary(root, errors)
   const persona = parsePersona(fs.readFileSync(path.join(root, 'content/cat/persona.md'), 'utf8'))
   errors.push(...persona.errors)
 
@@ -114,11 +202,20 @@ export function buildCat(root = ROOT) {
     "import type { KnowledgeCardFile } from './types'\n\n" +
     `export const CARDS: readonly KnowledgeCardFile[] = ${JSON.stringify(cards, null, 2)}\n`
   const personaTs = HEADER + `export const PERSONA = ${JSON.stringify(persona.text)}\n`
-  return { errors, cards, files: { [OUT_CARDS]: cardsTs, [OUT_PERSONA]: personaTs } }
+  // в код идут только включённые книги: черновик не раздувает сборку и не может попасть коту
+  const libraryTs =
+    HEADER +
+    "import type { Book } from './types'\n\n" +
+    `export const BOOKS: readonly Book[] = ${JSON.stringify(
+      books.filter((b) => b.on).map(({ id, title, author, chunks }) => ({ id, title, author, chunks })),
+      null,
+      1,
+    )}\n`
+  return { errors, cards, books, files: { [OUT_CARDS]: cardsTs, [OUT_PERSONA]: personaTs, [OUT_LIBRARY]: libraryTs } }
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const { errors, cards, files } = buildCat()
+  const { errors, cards, books, files } = buildCat()
   if (errors.length) {
     console.error(`content/cat: ${errors.length} ошибок, ничего не записано:\n- ${errors.join('\n- ')}`)
     process.exit(1)
@@ -137,5 +234,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     process.exit(1)
   }
   const on = cards.filter((c) => c.on).length
-  console.log(`content/cat: персона, карточек ${cards.length} (включено ${on}, ждут ${cards.length - on})${stale && !check ? ', код обновлён' : ''}`)
+  const lib = books.filter((b) => b.on)
+  console.log(
+    `content/cat: персона, карточек ${cards.length} (включено ${on}, ждут ${cards.length - on}), книг ${books.length} (включено ${lib.length}, отрывков ${lib.reduce((n, b) => n + b.chunks.length, 0)})${stale && !check ? ', код обновлён' : ''}`,
+  )
 }
