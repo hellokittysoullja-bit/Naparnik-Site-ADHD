@@ -7,7 +7,7 @@ import type { Book } from '@/lib/ai/library/types'
  * Карточки знаний и книги кота: тот же ответ без них и с ними (платно, нужен ANYMODEL_API_KEY):
  *   pnpm eval:cards
  * Включает ВСЕ карточки и книги, в том числе черновики, только на время прогона; итог — таблица для владельца
- * в research/33-adhd-agent-science/cards-compare.md. Решение «включить» — по этой таблице, глазами.
+ * в research/33-adhd-agent-science/cards-compare-latest.md. Решение «включить» — по этой таблице, глазами.
  */
 const state = vi.hoisted(() => ({ cards: [] as KnowledgeCard[], books: [] as Book[] }))
 vi.mock('@/lib/ai/knowledge/catalog', () => ({ KNOWLEDGE: state.cards }))
@@ -124,7 +124,7 @@ it('карточки и книги: без них и с ними', { timeout: 3_
 
 function write(rows: string[]) {
   writeFileSync(
-    'research/33-adhd-agent-science/cards-compare.md',
+    'research/33-adhd-agent-science/cards-compare-latest.md',
     [
       '# Карточки кота: ответ без них и с ними',
       '',
