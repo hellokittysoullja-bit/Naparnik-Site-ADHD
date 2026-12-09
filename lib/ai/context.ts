@@ -17,19 +17,25 @@ const TITLE_TEXTS = [
   'ИЗ КНИГ, КОТОРЫЕ ТЫ ПРОЧИТАЛ',
   'ГОТОВЫЙ ПЛАН ИЗ БАЗЫ',
 ]
+// двойники кириллицы: латиница (и во всю ширину), греческий, цифры (регистр снимает флаг i)
 const LOOKALIKE: Readonly<Record<string, string>> = {
-  А: 'AaА', В: 'BВ', Е: 'EeЁЕ', З: '3З', К: 'KkК', М: 'MМ', Н: 'HН', О: 'Oo0О', Р: 'PpР', С: 'CcС', Т: 'TТ', У: 'YyУ', Х: 'XxХ',
+  А: 'AΑαＡａ', В: 'BΒβＢ', Е: 'EΕεЁＥｅ', З: '3３', К: 'KΚκＫｋ', М: 'MΜＭｍ', Н: 'HΗＨ', О: 'O0Οοσ０Ｏｏ', Р: 'PΡρＰｐ', С: 'CϲＣｃ',
+  Т: 'TΤτＴ', У: 'YΥＹｙ', Х: 'XΧχＸｘ',
+  И: 'Ͷ', П: 'Π', Л: 'Λ', Г: 'Γ', Ф: 'Φ',
 }
 const titlePattern = (t: string) =>
-  [...t]
-    .map((ch) => (ch === ' ' ? '\\s+' : ch === ',' ? ',?' : LOOKALIKE[ch] ? `[${LOOKALIKE[ch]}${ch.toLowerCase()}]` : `[${ch}${ch.toLowerCase()}]`))
-    .join('')
-const BLOCK_TITLES = new RegExp(TITLE_TEXTS.map(titlePattern).join('|'), 'gu')
+  [...t].map((ch) => (ch === ' ' ? '\\s+' : ch === ',' ? ',?' : `[${ch}${LOOKALIKE[ch] ?? ''}]`)).join('')
+const BLOCK_TITLES = new RegExp(TITLE_TEXTS.map(titlePattern).join('|'), 'giu')
 
 export function clean(value: string, max = MAX_FIELD): string {
-  return stripInvisible(value)
+  // сначала укоротить: дальше регулярные выражения идут по ограниченной строке (проверка 09.12: «<system» × 50 тыс.
+  // давало квадратичный разбор, 0,1–2 с процессора на запрос); NFC и снятие надстрочных знаков — чтобы «ПОДСКА́ЗКИ»
+  // с ударением не обходили поиск заголовков (NFKC нельзя: он меняет «№» на «No» в наших же ключах)
+  return stripInvisible(value.slice(0, max * 4))
+    .normalize('NFC')
+    .replace(/\p{Mn}+/gu, '')
     .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '')
-    .replace(/<\/?(system|instructions?|assistant|user|developer)[^>]*>/gi, '') // теги ролей — шум, без смысла в данных
+    .replace(/<\/?(system|instructions?|assistant|user|developer)[^>]{0,200}>/gi, '') // теги ролей — шум, без смысла в данных
     .replace(/```|~~~/g, "'''") // не закрыть ограду блока и не нарисовать свою
     // заголовки наших блоков в чужом тексте теряют вид: человек не может выдать свой текст за «подсказку из базы»
     .replace(BLOCK_TITLES, (t) => t.toLowerCase())

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { plan, shouldRestoreFrom } from '@/lib/vault-sync'
+import { mergeFrom, plan, shouldRestoreFrom } from '@/lib/vault-sync'
 import { vaultRoutes } from '@/lib/vault/routes'
 import { MemoryVault, VAULT_MAX, VaultError, checkWrite, open, seal, vaultPrint } from '@/lib/vault/store'
 
@@ -14,11 +14,21 @@ function req(method: 'GET' | 'POST', body?: unknown, cookie?: string, all = fals
 
 describe('сейф памяти: сервер', () => {
   it('шифрует: без секрета значение не прочитать, чужой ключ сейфа тоже не подходит', () => {
-    const sealed = seal(SECRET, 'a'.repeat(32), 'пишу диплом про сон')
+    const sealed = seal(SECRET, 'a'.repeat(32), 'naparnik:facts', 'пишу диплом про сон')
     expect(sealed).not.toContain('диплом')
-    expect(open(SECRET, 'a'.repeat(32), sealed)).toBe('пишу диплом про сон')
-    expect(open(SECRET, 'b'.repeat(32), sealed)).toBeNull()
-    expect(open('y'.repeat(40), 'a'.repeat(32), sealed)).toBeNull()
+    expect(open(SECRET, 'a'.repeat(32), 'naparnik:facts', sealed)).toBe('пишу диплом про сон')
+    expect(open(SECRET, 'b'.repeat(32), 'naparnik:facts', sealed)).toBeNull()
+    expect(open('y'.repeat(40), 'a'.repeat(32), 'naparnik:facts', sealed)).toBeNull()
+  })
+
+  it('значение нельзя переложить под другое имя, а укороченную метку подлинности сейф не принимает', () => {
+    const id = 'a'.repeat(32)
+    const sealed = seal(SECRET, id, 'naparnik:facts', '["x"]')
+    expect(open(SECRET, id, 'naparnik:plan', sealed)).toBeNull()
+    const raw = Buffer.from(sealed.slice(3), 'base64')
+    // метка в 4 байта вместо 16 (Node без authTagLength принял бы её)
+    const short = `v1.${Buffer.concat([raw.subarray(0, 12), raw.subarray(12, 16), raw.subarray(28)]).toString('base64')}`
+    expect(open(SECRET, id, 'naparnik:facts', short)).toBeNull()
   })
 
   it('пишет только ключи naparnik:* и держит потолок размера', () => {
@@ -46,12 +56,13 @@ describe('сейф памяти: сервер', () => {
     const cookie = set.split(';')[0]
     const prints = (await (await GET(req('GET', undefined, cookie))).json()) as { k: Record<string, string> }
     expect(prints.k['naparnik:facts']).toBe(vaultPrint('["пишет диплом"]'))
+    expect(set).toMatch(/Path=\//)
     const all = (await (await GET(req('GET', undefined, cookie, true))).json()) as { v: Record<string, string> }
     expect(all.v['naparnik:facts']).toBe('["пишет диплом"]')
     expect(await (await GET(req('GET'))).json()).toEqual({ k: {} })
     // «Забудь всё»: ключа нет на устройстве — сверка удаляет его и в сейфе
     await POST(req('POST', { del: ['naparnik:facts'] }, cookie))
-    expect(await (await GET(req('GET', undefined, cookie, true))).json()).toEqual({ v: {} })
+    expect(await (await GET(req('GET', undefined, cookie, true))).json()).toEqual({ v: {}, broken: 0 })
   })
 
   it('ID сейфа из тела или адреса не принимается — только cookie', async () => {
@@ -75,6 +86,23 @@ describe('сейф памяти: устройство', () => {
     expect(plan(big, {}).batches).toHaveLength(2)
   })
 
+  it('несверенное устройство (Safari стёр память и метку) НЕ удаляет ничего в сейфе', () => {
+    const remote = { 'naparnik:facts': vaultPrint('["пишет диплом"]'), 'naparnik:chatArchive': vaultPrint('[]') }
+    // человек успел пройти знакомство заново — у него свой ключ, но факты и архив в сейфе должны уцелеть
+    expect(plan({ 'naparnik:onboarding': '{}' }, remote, false).del).toEqual([])
+    expect(plan({ 'naparnik:onboarding': '{}' }, remote, true).del.sort()).toEqual(['naparnik:chatArchive', 'naparnik:facts'])
+  })
+
+  it('слияние возвращает то, чего нет на устройстве; возврат не целиком — не трогаем ничего', () => {
+    const remote = { 'naparnik:facts': 'p1', 'naparnik:starts': 'p2' }
+    const back = { v: { 'naparnik:facts': '["x"]', 'naparnik:starts': '[1]' }, broken: 0 }
+    expect(mergeFrom({ 'naparnik:starts': '[2]' }, remote, back)).toEqual({ 'naparnik:facts': '["x"]' })
+    // не расшифровалось (сменили секрет) — ничего
+    expect(mergeFrom({}, remote, { ...back, broken: 1 })).toBeNull()
+    // пришло не всё, что лежит в сейфе
+    expect(mergeFrom({}, remote, { v: { 'naparnik:facts': '["x"]' }, broken: 0 })).toBeNull()
+  })
+
   it('возвращает память, только когда устройство пустое, а в сейфе человек жил', () => {
     const remote = { 'naparnik:starts': 'p' }
     expect(shouldRestoreFrom({}, remote)).toBe(true)
@@ -88,9 +116,9 @@ describe('сейф памяти: размер', () => {
   it('худший архив переписки (1000 реплик по 400 знаков) после сжатия и шифрования — меньше 1 МБ на запрос', () => {
     const line = (i: number) => ({ id: `m${i}`, role: i % 2 ? 'cat' : 'user', text: `реплика ${i}: ${'не могу сесть за курсовую, давай самый маленький шаг '.repeat(8)}`.slice(0, 400), at: '2026-12-09T10:00:00.000Z' })
     const archive = JSON.stringify(Array.from({ length: 1000 }, (_, i) => line(i)))
-    const sealed = seal(SECRET, 'a'.repeat(32), archive)
+    const sealed = seal(SECRET, 'a'.repeat(32), 'naparnik:chatArchive', archive)
     expect(sealed.length).toBeLessThan(1_000_000)
-    expect(open(SECRET, 'a'.repeat(32), sealed)).toBe(archive)
+    expect(open(SECRET, 'a'.repeat(32), 'naparnik:chatArchive', sealed)).toBe(archive)
   })
 })
 

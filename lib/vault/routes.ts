@@ -1,11 +1,11 @@
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { fail, handle, rateLimit, readJsonBody, sameOrigin } from '@/lib/api-guard'
-import { VAULT_COOKIE, VAULT_TTL_S, VaultError, checkWrite, isVaultId, newVaultId, type VaultStore } from './store'
+import { VAULT_COOKIE, VAULT_TTL_S, VaultError, isVaultId, newVaultId, type VaultStore } from './store'
 
 /**
  * Сейф памяти (lib/vault/store.ts). GET — отпечатки ключей (что лежит), GET ?all=1 — сами значения (возврат на
- * пустое устройство), POST { set, del } — сверка. Хозяин — только cookie `nmem`, которую ставит этот маршрут: ID из
+ * пустое устройство), POST { set, del } — сверка. Хозяин — только cookie сейфа (`__Host-nmem`), которую ставит этот маршрут: ID из
  * тела или адреса не читается никогда. Выключен (нет NEXT_PUBLIC_MEMORY_VAULT=on, Redis или секрета) — 404, клиент молчит.
  */
 
@@ -18,7 +18,7 @@ function vaultId(req: Request): string | undefined {
   for (const part of (req.headers.get('cookie') ?? '').split(';')) {
     const i = part.indexOf('=')
     if (i > 0 && part.slice(0, i).trim() === VAULT_COOKIE) {
-      const v = decodeURIComponent(part.slice(i + 1).trim())
+      const v = part.slice(i + 1).trim()
       return isVaultId(v) ? v : undefined
     }
   }
@@ -35,8 +35,10 @@ export function vaultRoutes(getStore: () => VaultStore | null) {
     if (!vault) return fail(404)
     const id = vaultId(req)
     const all = new URL(req.url).searchParams.get('all') === '1'
-    if (!id) return NextResponse.json(all ? { v: {} } : { k: {} }, { headers: noStore })
-    return NextResponse.json(all ? { v: await vault.values(id) } : { k: await vault.prints(id) }, { headers: noStore })
+    if (!id) return NextResponse.json(all ? { v: {}, broken: 0 } : { k: {} }, { headers: noStore })
+    if (!all) return NextResponse.json({ k: await vault.prints(id) }, { headers: noStore })
+    const { values, broken } = await vault.values(id)
+    return NextResponse.json({ v: values, broken }, { headers: noStore })
   })
 
   const POST = handle(async (req) => {
@@ -55,19 +57,20 @@ export function vaultRoutes(getStore: () => VaultStore | null) {
     }
     const id = known ?? newVaultId()
     try {
-      checkWrite(await vault.prints(id), parsed.data.set, parsed.data.del)
+      // проверка потолков и запись — атомарно в хранилище (Lua в Redis): параллельные запросы их не обходят
+      await vault.write(id, parsed.data.set, parsed.data.del)
     } catch (e) {
       if (e instanceof VaultError) return fail(e.status)
       throw e
     }
-    await vault.write(id, parsed.data.set, parsed.data.del)
     const res = new NextResponse(null, { status: 204, headers: noStore })
     // продлевается при каждой записи: пока человек возвращается хоть раз в 400 дней, сейф живёт
     res.cookies.set({
       name: VAULT_COOKIE,
       value: id,
       maxAge: VAULT_TTL_S,
-      path: '/api/vault',
+      // __Host- требует path=/ и запрещает Domain: соседний поддомен не подсунет свою cookie
+      path: '/',
       sameSite: 'strict',
       secure: process.env.NODE_ENV === 'production',
       httpOnly: true,

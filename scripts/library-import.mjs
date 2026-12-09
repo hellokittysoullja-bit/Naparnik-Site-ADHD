@@ -46,8 +46,13 @@ text = text
   .replace(/\n{3,}/g, '\n\n')
   .trim()
 
+// имя файла — только латиница, цифры и дефис: «--name ../../x» не уведёт файл из папки библиотеки
+const oneLine = (v) => (v ?? '').replace(/[\r\n]+/g, ' ').trim()
 const name =
-  opt('name') ??
+  (opt('name') ?? '')
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/^-+|-+$/g, '') ||
   path
     .basename(src, ext)
     .toLowerCase()
@@ -56,5 +61,5 @@ const name =
   `book-${Date.now()}`
 const out = path.join(ROOT, 'content/cat/library', `${name}.md`)
 fs.mkdirSync(path.dirname(out), { recursive: true })
-fs.writeFileSync(out, `---\nназвание: ${opt('title')}\nавтор: ${opt('author') ?? '—'}\nстатус: черновик\n---\n${text}\n`)
+fs.writeFileSync(out, `---\nназвание: ${oneLine(opt('title'))}\nавтор: ${oneLine(opt('author')) || '—'}\nстатус: черновик\n---\n${text}\n`)
 console.log(`${path.relative(ROOT, out)}: ${text.length} знаков. Проверь текст, поставь «статус: включена», запусти node scripts/build-cat.mjs`)

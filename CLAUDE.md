@@ -82,8 +82,9 @@ lib/
 content/cat/       — характер кота (persona.md), знания (knowledge/*.md) и книги (library/*.md, в ход 1–3 найденных
                      отрывка): правит владелец, в код переносит scripts/build-cat.mjs (prebuild, pnpm check).
                      Как добавить знание или книгу — content/cat/README.md
-lib/vault/         — сейф памяти на сервере (09.12): зашифрованная копия naparnik:* в Upstash, возврат на пустое
-                     устройство (lib/vault-sync.ts); включается NEXT_PUBLIC_MEMORY_VAULT=on, тексты политики — вместе с ним
+lib/vault/         — сейф памяти на сервере (09.12): зашифрованная копия naparnik:* в Upstash, слияние на устройство
+                     после стирания (lib/vault-sync.ts); удалять в сейфе можно только со сверенного устройства;
+                     включается NEXT_PUBLIC_MEMORY_VAULT=on + VAULT_SECRET, тексты политики — вместе с ним
 research/          — исследование источников по UI/UX/моушну от владельца (02.11): taste-skill,
                      ui-ux-pro-max, motion-design-agent, Godly, SL UI, Mobbin, Growth.Design, Baymard,
                      NN/g. Начинать с research/README.md; сравнения с Напарником там нет намеренно
