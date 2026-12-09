@@ -20,6 +20,8 @@ export const LINKED = 'naparnik:vaultLinked'
 // пачка — в БАЙТАХ: кириллица в UTF-8 вдвое длиннее, а сервер принимает тело до 1,2 МБ
 const BATCH = 700_000
 const VALUE_MAX = 600_000
+// одно значение идёт отдельной пачкой; тело запроса сервер принимает до 1,2 МБ — с запасом на JSON
+const ONE_MAX = 1_150_000
 const bytes = (s: string) => new TextEncoder().encode(s).length
 
 type Remote = Record<string, string>
@@ -57,14 +59,21 @@ async function call<T>(init?: RequestInit, all = false): Promise<T | null> {
 }
 
 /** что отправить: изменённое и новое — пачками не больше BATCH байт; пропавшее — удалить, только если устройство сверено */
-export function plan(local: Record<string, string>, remote: Remote, linked = true): { batches: Record<string, string>[]; del: string[] } {
+export function plan(
+  local: Record<string, string>,
+  remote: Remote,
+  linked = true,
+  refused?: ReadonlyMap<string, string>,
+): { batches: Record<string, string>[]; del: string[] } {
   const batches: Record<string, string>[] = []
   let cur: Record<string, string> = {}
   let size = 0
   for (const [k, v] of Object.entries(local).sort((a, b) => a[1].length - b[1].length)) {
-    if (remote[k] === vaultPrint(v)) continue
-    if (v.length > VALUE_MAX) continue
+    const print = vaultPrint(v)
+    if (remote[k] === print || refused?.get(k) === print) continue
     const n = bytes(v) + k.length + 8
+    // слишком длинное значение сервер не примет никогда (и пачкой больше его тела) — не слать вовсе
+    if (v.length > VALUE_MAX || n > ONE_MAX) continue
     if (size + n > BATCH && size > 0) {
       batches.push(cur)
       cur = {}
@@ -86,7 +95,36 @@ export const shouldRestoreFrom = (local: Record<string, string>, remote: Remote)
  */
 export function mergeFrom(local: Record<string, string>, remote: Remote, back: { v: Remote; broken: number }): Remote | null {
   if (back.broken > 0 || Object.keys(remote).some((k) => !(k in back.v))) return null
-  return Object.fromEntries(Object.entries(back.v).filter(([k]) => !(k in local) && syncable(k) && k !== LINKED))
+  const out: Remote = {}
+  for (const [k, v] of Object.entries(back.v)) {
+    if (!syncable(k) || k === LINKED) continue
+    if (!(k in local)) out[k] = v
+    else {
+      // ключ уже записан на стёртом устройстве до возврата (человек сразу нажал «Разломать»): список не заменяет
+      // накопленный в сейфе, а дополняет его (ревью 09.12)
+      const joined = union(v, local[k])
+      if (joined !== null && joined !== local[k]) out[k] = joined
+    }
+  }
+  return out
+}
+
+/** два списка одного ключа: сначала сейф, потом новое с устройства, без повторов (по id, если он есть у всех) */
+export function union(older: string, newer: string): string | null {
+  let a: unknown, b: unknown
+  try {
+    a = JSON.parse(older)
+    b = JSON.parse(newer)
+  } catch {
+    return null
+  }
+  if (!Array.isArray(a) || !Array.isArray(b)) return null
+  const all = [...a, ...b]
+  const byId = all.every((x) => typeof x === 'object' && x !== null && typeof (x as { id?: unknown }).id === 'string')
+  const key = (x: unknown) => (byId ? (x as { id: string }).id : JSON.stringify(x))
+  const seen = new Set(b.map(key))
+  const kept = a.filter((x) => !seen.has(key(x)))
+  return kept.length === 0 ? newer : JSON.stringify([...kept, ...b])
 }
 
 let started = false
@@ -169,11 +207,20 @@ async function run() {
 let sync: () => Promise<void> = async () => {}
 
 function startSyncing(remote: Remote) {
+  // отказ сервера: 400/413 при тех же значениях повторять бессмысленно — запоминаем отпечаток и не шлём, пока значение
+  // не изменится; 429, 5xx и сеть — пауза растёт от 40 с до 10 мин (ревью 09.12: слали ту же пачку каждые 20 с)
+  const refused = new Map<string, string>()
+  let pauseUntil = 0
+  let fails = 0
+  const backOff = () => {
+    fails++
+    pauseUntil = Date.now() + Math.min(600_000, 20_000 * 2 ** fails)
+  }
   let busy = false
   let again = false
   let timer = 0
   sync = async () => {
-    if (!writable) return
+    if (!writable || Date.now() < pauseUntil) return
     if (busy) {
       again = true
       return
@@ -182,17 +229,33 @@ function startSyncing(remote: Remote) {
     try {
       const local = localMemory()
       if (!local) return
-      const { batches, del } = plan(local, remote, isLinked())
+      const { batches, del } = plan(local, remote, isLinked(), refused)
       if (batches.length === 0 && del.length === 0) return
       for (let i = 0; i < Math.max(1, batches.length); i++) {
         const body = JSON.stringify({ set: batches[i] ?? {}, del: i === 0 ? del : [] })
-        const ok = await call({ method: 'POST', headers: { 'content-type': 'application/json' }, body, keepalive: body.length < 60_000 })
-        if (!ok) return
+        const res = await fetch('/api/vault', {
+          method: 'POST',
+          credentials: 'same-origin',
+          cache: 'no-store',
+          headers: { 'content-type': 'application/json' },
+          body,
+          keepalive: body.length < 60_000,
+        })
+        if (res.status === 404) {
+          writable = false // сейф выключили на сервере
+          return
+        }
+        if (!res.ok) {
+          if (res.status === 400 || res.status === 413) for (const [k, v] of Object.entries(batches[i] ?? {})) refused.set(k, vaultPrint(v))
+          backOff()
+          return
+        }
+        fails = 0
         for (const [k, v] of Object.entries(batches[i] ?? {})) remote[k] = vaultPrint(v)
         if (i === 0) for (const k of del) delete remote[k]
       }
     } catch {
-      /* следующая сверка попробует снова */
+      backOff() // сеть: следующая сверка попробует снова, но не сразу
     } finally {
       busy = false
       if (again) {

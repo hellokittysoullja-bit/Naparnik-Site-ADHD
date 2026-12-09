@@ -60,6 +60,11 @@ const name =
     .replace(/^-|-$/g, '') ||
   `book-${Date.now()}`
 const out = path.join(ROOT, 'content/cat/library', `${name}.md`)
+if (fs.existsSync(out) && !process.argv.includes('--force')) {
+  // книга уже лежит (может, уже вычищена и включена) — молча не затираем
+  console.error(`${path.relative(ROOT, out)} уже есть. Другое имя — --name, заменить — --force`)
+  process.exit(1)
+}
 fs.mkdirSync(path.dirname(out), { recursive: true })
 fs.writeFileSync(out, `---\nназвание: ${oneLine(opt('title'))}\nавтор: ${oneLine(opt('author')) || '—'}\nстатус: черновик\n---\n${text}\n`)
 console.log(`${path.relative(ROOT, out)}: ${text.length} знаков. Проверь текст, поставь «статус: включена», запусти node scripts/build-cat.mjs`)

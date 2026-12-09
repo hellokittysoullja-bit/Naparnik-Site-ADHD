@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { mergeFrom, plan, shouldRestoreFrom } from '@/lib/vault-sync'
+import { mergeFrom, plan, shouldRestoreFrom, union } from '@/lib/vault-sync'
 import { vaultRoutes } from '@/lib/vault/routes'
 import { MemoryVault, VAULT_MAX, VaultError, checkWrite, open, seal, vaultPrint } from '@/lib/vault/store'
 
@@ -96,7 +96,8 @@ describe('сейф памяти: устройство', () => {
   it('слияние возвращает то, чего нет на устройстве; возврат не целиком — не трогаем ничего', () => {
     const remote = { 'naparnik:facts': 'p1', 'naparnik:starts': 'p2' }
     const back = { v: { 'naparnik:facts': '["x"]', 'naparnik:starts': '[1]' }, broken: 0 }
-    expect(mergeFrom({ 'naparnik:starts': '[2]' }, remote, back)).toEqual({ 'naparnik:facts': '["x"]' })
+    // список, записанный на стёртом устройстве до возврата, дополняется накопленным в сейфе, а не затирает его
+    expect(mergeFrom({ 'naparnik:starts': '[2]' }, remote, back)).toEqual({ 'naparnik:facts': '["x"]', 'naparnik:starts': '[1,2]' })
     // не расшифровалось (сменили секрет) — ничего
     expect(mergeFrom({}, remote, { ...back, broken: 1 })).toBeNull()
     // пришло не всё, что лежит в сейфе
@@ -141,5 +142,24 @@ describe('сейф памяти: защита хранилища', () => {
       statuses.push((await POST(r)).status)
     }
     expect(statuses.filter((s) => s === 429).length).toBeGreaterThan(0)
+  })
+})
+
+describe('ревью 09.12: сейф не теряет накопленное и не долбит сервер', () => {
+  it('старты по id: старые из сейфа + новые с устройства, одинаковый id — версия устройства', () => {
+    const vault = JSON.stringify([{ id: 'a', m: 1 }, { id: 'b', m: 2 }])
+    const device = JSON.stringify([{ id: 'b', m: 9 }, { id: 'c', m: 3 }])
+    expect(JSON.parse(union(vault, device)!)).toEqual([{ id: 'a', m: 1 }, { id: 'b', m: 9 }, { id: 'c', m: 3 }])
+    // не списки (настройки) — решает устройство
+    expect(union('{"a":1}', '{"a":2}')).toBeNull()
+    expect(union('[1]', '[1]')).toBe('[1]')
+  })
+
+  it('значение, которое сервер не примет, не шлётся; отклонённое не шлётся, пока не изменится', () => {
+    const huge = 'я'.repeat(590_000) // меньше потолка в знаках, но 1,18 МБ в UTF-8 — тело больше, чем примет сервер
+    expect(plan({ 'naparnik:chatArchive': huge }, {}).batches).toEqual([])
+    const refused = new Map([['naparnik:facts', vaultPrint('["x"]')]])
+    expect(plan({ 'naparnik:facts': '["x"]' }, {}, true, refused).batches).toEqual([])
+    expect(plan({ 'naparnik:facts': '["y"]' }, {}, true, refused).batches).toEqual([{ 'naparnik:facts': '["y"]' }])
   })
 })

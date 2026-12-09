@@ -33,7 +33,8 @@ export function clean(value: string, max = MAX_FIELD): string {
   // с ударением не обходили поиск заголовков (NFKC нельзя: он меняет «№» на «No» в наших же ключах)
   return stripInvisible(value.slice(0, max * 4))
     .normalize('NFC')
-    .replace(/\p{Mn}+/gu, '')
+    // только знаки-надстройки латиницы и кириллицы (ударение, точки): U+FE0F у эмодзи и огласовки других письменностей целы
+    .replace(/[\u0300-\u036f\u0483-\u0489\u1dc0-\u1dff\ufe20-\ufe2f]+/g, '')
     .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '')
     .replace(/<\/?(system|instructions?|assistant|user|developer)[^>]{0,200}>/gi, '') // теги ролей — шум, без смысла в данных
     .replace(/```|~~~/g, "'''") // не закрыть ограду блока и не нарисовать свою

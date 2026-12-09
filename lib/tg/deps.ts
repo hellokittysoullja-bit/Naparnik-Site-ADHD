@@ -2,7 +2,7 @@ import { BREAK_UNCLEAR } from '@/lib/break-task'
 import type { ModelMessage, TextStreamPart, ToolSet } from 'ai'
 import { breakdown, readyPlan } from '@/lib/ai/agents/breakdown'
 import { estimate } from '@/lib/ai/agents/estimate'
-import { chatTurn } from '@/lib/ai/agents/chat'
+import { chatTurn, warmPlans } from '@/lib/ai/agents/chat'
 import { collectReply, pseudonym } from '@/lib/ai/channels/telegram'
 import { newTurn } from '@/lib/ai/core/turn'
 import { EMPTY_SNAPSHOT, type MemoryProvider } from '@/lib/ai/memory/provider'
@@ -11,6 +11,9 @@ import { coerceToolInput } from '@/lib/ai/tools/registry'
 import { recentHistory, type CatReply, type Converse, type Deps } from './bot'
 import { getStore, type TgUser } from './store'
 import { isGone, sign, tgCall } from './telegram'
+
+// у бота база планов уже в памяти (разбивка грузит её статически) — подсказка плана в разговоре сразу готова
+void warmPlans()
 
 /**
  * Что кот знает о человеке в боте: только текущий план и шаг (их человек сам назвал боту или прислал с сайта).
