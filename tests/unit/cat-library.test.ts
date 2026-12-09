@@ -71,3 +71,25 @@ describe('книги кота: сборка', () => {
     expect(lib).not.toContain('"title": "Б"')
   })
 })
+
+describe('книги кота: конспект про СДВГ (09.12)', () => {
+  const r = buildCat(process.cwd()) as { books: Book[]; errors: string[] }
+  const book = r.books.find((b) => b.id === 'sdvg-nauka')!
+  const hit = (q: string) => searchLibrary([book], q).map((p) => p.text)
+
+  it('собирается без ошибок', () => {
+    expect(r.errors).toEqual([])
+    expect(book.chunks.length).toBeGreaterThan(5)
+  })
+
+  it('живые реплики находят свой отрывок, хотя половины слов в книге нет', () => {
+    expect(hit('почему я всё откладываю, хотя знаю что надо').join(' ')).toMatch(/Откладывание это часто про чувства/)
+    expect(hit('постоянно отвлекаюсь на мысли').join(' ')).toMatch(/Отложить отвлечение/)
+    expect(hit('помогает ли коричневый шум').join(' ')).toMatch(/коричневый шум/)
+  })
+
+  it('«привет, как дела» и «ок» — ничего', () => {
+    expect(hit('привет как дела')).toEqual([])
+    expect(hit('ок')).toEqual([])
+  })
+})
