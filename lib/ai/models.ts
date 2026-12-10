@@ -132,13 +132,15 @@ const ROUTES: Record<TaskName, readonly (keyof typeof PROFILES)[]> = {
   'session-voice': DEFAULT_ROUTE,
   // разбивка — ответ за ≤ 3 с (владелец 16.11, у goblin.tools ~1 с): DeepSeek отвечает 5–7 с и в этот срок не влезает,
   // поэтому страхуют та же Gemini по второму маршруту и Gemini напрямую у Google
-  breakdown: ['primary', 'reserve', 'backup', 'independent'],
+  // Gemini 3 Flash здесь после независимого Google: у быстрых задач срок 2,5–3 с, четвёртое звено стартует за ним
+  // (ревью 09.12); без ключа Google она третья
+  breakdown: ['primary', 'reserve', 'independent', 'backup'],
   'onboarding-first-step': DEFAULT_ROUTE,
   'memory-extract': DEFAULT_ROUTE,
   recall: DEFAULT_ROUTE,
   summarize: DEFAULT_ROUTE,
   // один шаг «Не могу начать» — тот же быстрый маршрут, что у разбивки
-  'one-step': ['primary', 'reserve', 'backup', 'independent'],
+  'one-step': ['primary', 'reserve', 'independent', 'backup'],
 }
 
 /**

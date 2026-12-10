@@ -155,6 +155,13 @@ describe('ревью 09.12: сейф не теряет накопленное и
     expect(union('[1]', '[1]')).toBe('[1]')
   })
 
+  it('«забудь всё» до возврата: факты и навыки из сейфа не воскресают, записи «забудь» складываются', () => {
+    const remote = { 'naparnik:facts': 'p1', 'naparnik:skills': 'p2', 'naparnik:forgotten': 'p3' }
+    const back = { v: { 'naparnik:facts': '[{"id":"f1","text":"боится врачей"}]', 'naparnik:skills': '[{"id":"s1"}]', 'naparnik:forgotten': '[{"id":"a","words":["врач"]}]' }, broken: 0 }
+    const local = { 'naparnik:facts': '[]', 'naparnik:skills': '[]', 'naparnik:forgotten': '[{"id":"b","words":null}]' }
+    expect(mergeFrom(local, remote, back)).toEqual({ 'naparnik:forgotten': '[{"id":"a","words":["врач"]},{"id":"b","words":null}]' })
+  })
+
   it('значение, которое сервер не примет, не шлётся; отклонённое не шлётся, пока не изменится', () => {
     const huge = 'я'.repeat(590_000) // меньше потолка в знаках, но 1,18 МБ в UTF-8 — тело больше, чем примет сервер
     expect(plan({ 'naparnik:chatArchive': huge }, {}).batches).toEqual([])

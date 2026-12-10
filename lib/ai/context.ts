@@ -27,14 +27,26 @@ const titlePattern = (t: string) =>
   [...t].map((ch) => (ch === ' ' ? '\\s+' : ch === ',' ? ',?' : `[${ch}${LOOKALIKE[ch] ?? ''}]`)).join('')
 const BLOCK_TITLES = new RegExp(TITLE_TEXTS.map(titlePattern).join('|'), 'giu')
 
+/**
+ * Надстрочные знаки (\p{Mn}) снимаются у латиницы, кириллицы, греческого и у не-букв — иначе «ПОДСКА́ЗКИ» или
+ * «ПОДСКА⃐ЗКИ» обходят поиск наших заголовков. Не трогаем огласовки других письменностей (хинди, иврит, арабский — без
+ * них слово другое) и знаки эмодзи: U+FE0E/FE0F (вид) и U+20E3 (клавиша «1️⃣») — только после символа или цифры
+ */
+const OUR_SCRIPTS = /[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}]/u
+function dropMarks(_: string, base: string, marks: string): string {
+  if (/\p{L}/u.test(base) && !OUR_SCRIPTS.test(base)) return base + marks
+  // знаки эмодзи — только после символа или цифры (❤️, 1️⃣); после пробела и знаков препинания — невидимка, снимаем
+  if (/[\p{So}\p{Sm}\p{N}#*]/u.test(base)) return base + marks.replace(/[^\ufe0e\ufe0f\u20e3]/gu, '')
+  return base
+}
+
 export function clean(value: string, max = MAX_FIELD): string {
   // сначала укоротить: дальше регулярные выражения идут по ограниченной строке (проверка 09.12: «<system» × 50 тыс.
   // давало квадратичный разбор, 0,1–2 с процессора на запрос); NFC и снятие надстрочных знаков — чтобы «ПОДСКА́ЗКИ»
   // с ударением не обходили поиск заголовков (NFKC нельзя: он меняет «№» на «No» в наших же ключах)
   return stripInvisible(value.slice(0, max * 4))
     .normalize('NFC')
-    // только знаки-надстройки латиницы и кириллицы (ударение, точки): U+FE0F у эмодзи и огласовки других письменностей целы
-    .replace(/[\u0300-\u036f\u0483-\u0489\u1dc0-\u1dff\ufe20-\ufe2f]+/g, '')
+    .replace(/(^|[^\p{Mn}])(\p{Mn}+)/gu, dropMarks)
     .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '')
     .replace(/<\/?(system|instructions?|assistant|user|developer)[^>]{0,200}>/gi, '') // теги ролей — шум, без смысла в данных
     .replace(/```|~~~/g, "'''") // не закрыть ограду блока и не нарисовать свою

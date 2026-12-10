@@ -99,7 +99,7 @@ export function mergeFrom(local: Record<string, string>, remote: Remote, back: {
   for (const [k, v] of Object.entries(back.v)) {
     if (!syncable(k) || k === LINKED) continue
     if (!(k in local)) out[k] = v
-    else {
+    else if (APPEND_ONLY.has(k)) {
       // ключ уже записан на стёртом устройстве до возврата (человек сразу нажал «Разломать»): список не заменяет
       // накопленный в сейфе, а дополняет его (ревью 09.12)
       const joined = union(v, local[k])
@@ -108,6 +108,13 @@ export function mergeFrom(local: Record<string, string>, remote: Remote, back: {
   }
   return out
 }
+
+/**
+ * Складываются только журналы, из которых человек ничего не удаляет: старты, находки, записи «забудь». Факты, навыки,
+ * переписку, дела человек правит и забывает — сложение вернуло бы то, что он стёр в окне до возврата (ревью 09.12,
+ * раунд 2: «забудь всё» до возврата → факты из сейфа воскресали). У них решает устройство, как раньше.
+ */
+const APPEND_ONLY = new Set(['naparnik:starts', 'naparnik:finds', 'naparnik:forgotten'])
 
 /** два списка одного ключа: сначала сейф, потом новое с устройства, без повторов (по id, если он есть у всех) */
 export function union(older: string, newer: string): string | null {
@@ -246,7 +253,9 @@ function startSyncing(remote: Remote) {
           return
         }
         if (!res.ok) {
-          if (res.status === 400 || res.status === 413) for (const [k, v] of Object.entries(batches[i] ?? {})) refused.set(k, vaultPrint(v))
+          // 413 от общего потолка сейфа (4 МБ, 120 ключей) — не про эти значения: метим, только если в пачке одно значение
+          const sent = Object.entries(batches[i] ?? {})
+          if (res.status === 400 || (res.status === 413 && sent.length === 1)) for (const [k, v] of sent) refused.set(k, vaultPrint(v))
           backOff()
           return
         }

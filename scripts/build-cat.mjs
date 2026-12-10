@@ -39,6 +39,7 @@ const STATUS = { включена: true, черновик: false, выключе
 const TEXT_MIN = 30
 const TEXT_MAX = 400
 const TITLE_MAX = 60
+const FUNCTION_WORDS = new Set('чем что как для это все всё еще ещё или при где кто там тут так уже без над под про его она они мне меня тебе себя был была было вот даже надо чего тоже'.split(' '))
 const CUE_MIN = 3
 
 const norm = (s) => s.normalize('NFKC').toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ').trim()
@@ -82,6 +83,8 @@ function parseCard(file, raw) {
   const cues = (head['сигналы'] ?? '').split(',').map(norm).filter(Boolean)
   if (head['сигналы'] && cues.length === 0) errors.push(`${file}: нет ни одного сигнала`)
   for (const c of cues) if (c.replace(/[^\p{L}]/gu, '').length < CUE_MIN) errors.push(`${file}: сигнал «${c}» короче ${CUE_MIN} букв, он совпадёт с чем угодно`)
+  // «дольше, чем» в шапке — это ДВА сигнала («дольше» и «чем»): служебное слово ловит «чемодан» и «а ты чем занят?»
+  for (const c of cues) if (FUNCTION_WORDS.has(c)) errors.push(`${file}: сигнал «${c}» — служебное слово (запятая внутри фразы режет её на два сигнала)`)
   if (new Set(cues).size !== cues.length) errors.push(`${file}: повтор сигнала`)
   if (text.length < TEXT_MIN) errors.push(`${file}: текст короче ${TEXT_MIN} знаков`)
   if (text.length > TEXT_MAX) errors.push(`${file}: текст ${text.length} знаков, предел ${TEXT_MAX} (каждый знак идёт в промпт; длинное — раздели на две карточки)`)
