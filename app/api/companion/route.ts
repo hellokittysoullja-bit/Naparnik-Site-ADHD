@@ -1,6 +1,7 @@
 import { createUIMessageStreamResponse, toUIMessageStream } from 'ai'
 import { z } from 'zod'
-import { chatTurn } from '@/lib/ai/agents/chat'
+import { after } from 'next/server'
+import { chatTurn, warmPlans } from '@/lib/ai/agents/chat'
 import { fromWeb } from '@/lib/ai/channels/web'
 import { HARNESS_UNAVAILABLE } from '@/lib/ai/core/stream-turn'
 import { newTurn } from '@/lib/ai/core/turn'
@@ -48,6 +49,12 @@ export const POST = handle(async (req) => {
     signal: req.signal, // человек закрыл вкладку — генерация останавливается
   })
 
+  // база готовых планов — после ответа: её разбор занял бы главный поток посреди хода (lib/ai/agents/chat.ts)
+  try {
+    after(warmPlans)
+  } catch {
+    // вне запроса Next (юнит-тесты маршрута) прогревать нечего
+  }
   return createUIMessageStreamResponse({
     // клиенту — только маркер: он перейдёт на заготовки (lib/scripted-companion), подробности — в журнале хода
     stream: toUIMessageStream({ stream, onError: () => HARNESS_UNAVAILABLE }),

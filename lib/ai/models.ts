@@ -95,6 +95,13 @@ export const PRIMARY_MODEL = 'gc/gemini-2.5-flash'
  */
 export const RESERVE_MODEL = 'ag/gemini-2.5-flash'
 export const FALLBACK_MODEL = 'ds/deepseek-v4-flash'
+/**
+ * Страховка от сбоя пула Gemini 2.5 у AnyModel (замер 09.12: оба маршрута 2.5 отвечали 429 «provider pool», DeepSeek не
+ * укладывалась в 9 с — 22 из 80 ходов без модели). Gemini 3 Flash идёт через другой пул: в тот же час отвечала за ~1 с,
+ * 12 из 12 ситуаций кота (тон, карточки, кризис, взлом) — research/33-adhd-agent-science/cards-verdict.md. Стоит после
+ * обеих 2.5: при здоровом пуле до неё дело не доходит, основная модель и голос кота прежние.
+ */
+export const BACKUP_MODEL = 'ag/gemini-3-flash'
 
 /** Независимый поставщик: та же Gemini 2.5 Flash напрямую у Google (нужен GOOGLE_GENERATIVE_AI_API_KEY) */
 export const INDEPENDENT_MODEL = 'gemini-2.5-flash'
@@ -102,6 +109,7 @@ export const INDEPENDENT_MODEL = 'gemini-2.5-flash'
 const PROFILES = {
   primary: { provider: 'anymodel', id: PRIMARY_MODEL },
   reserve: { provider: 'anymodel', id: RESERVE_MODEL },
+  backup: { provider: 'anymodel', id: BACKUP_MODEL },
   fallback: { provider: 'anymodel', id: FALLBACK_MODEL },
   independent: { provider: 'google', id: INDEPENDENT_MODEL },
 } satisfies Record<string, Profile>
@@ -111,7 +119,7 @@ const PROFILES = {
  * посредника), и при здоровом AnyModel до него дело не доходит. Когда AnyModel сбоит, предохранитель переносит его
  * звенья в конец, и независимый оказывается первым без ожидания страховки.
  */
-const DEFAULT_ROUTE = ['primary', 'reserve', 'fallback', 'independent'] as const
+const DEFAULT_ROUTE = ['primary', 'reserve', 'backup', 'fallback', 'independent'] as const
 
 /**
  * Маршруты задач (Hermes hermes_cli/config_defaults.py: у каждой вспомогательной задачи свой маршрут). Сейчас у
@@ -124,13 +132,15 @@ const ROUTES: Record<TaskName, readonly (keyof typeof PROFILES)[]> = {
   'session-voice': DEFAULT_ROUTE,
   // разбивка — ответ за ≤ 3 с (владелец 16.11, у goblin.tools ~1 с): DeepSeek отвечает 5–7 с и в этот срок не влезает,
   // поэтому страхуют та же Gemini по второму маршруту и Gemini напрямую у Google
-  breakdown: ['primary', 'reserve', 'independent'],
+  // Gemini 3 Flash здесь после независимого Google: у быстрых задач срок 2,5–3 с, четвёртое звено стартует за ним
+  // (ревью 09.12); без ключа Google она третья
+  breakdown: ['primary', 'reserve', 'independent', 'backup'],
   'onboarding-first-step': DEFAULT_ROUTE,
   'memory-extract': DEFAULT_ROUTE,
   recall: DEFAULT_ROUTE,
   summarize: DEFAULT_ROUTE,
   // один шаг «Не могу начать» — тот же быстрый маршрут, что у разбивки
-  'one-step': ['primary', 'reserve', 'independent'],
+  'one-step': ['primary', 'reserve', 'independent', 'backup'],
 }
 
 /**

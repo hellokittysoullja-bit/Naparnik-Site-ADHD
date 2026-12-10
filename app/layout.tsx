@@ -5,6 +5,7 @@ import type { Metadata, Viewport } from "next";
 import { SITE_URL } from "@/lib/site";
 import { tgBootScript } from "@/lib/tg-webapp-boot";
 import { TgWebApp } from "@/components/tg-webapp";
+import { MemoryVault } from "@/components/memory-vault";
 import "./globals.css";
 
 // Все шрифты — свои (public/fonts, app/fonts.css, генератор design/fonts/build.py): Manrope и Caveat — статические
@@ -86,6 +87,7 @@ export default function RootLayout({
         {/* плашка есть в HTML с первого кадра; кому не нужна — прячет встроенный скрипт до отрисовки (cookie-notice.tsx) */}
         <CookieNotice />
         <TgWebApp />
+        <MemoryVault />
         {process.env.NODE_ENV === "production" && <SiteAnalytics />}
       </body>
     </html>

@@ -1,0 +1,69 @@
+import { dataBlock } from '../context'
+import { readyPlan } from './breakdown'
+
+/**
+ * Готовый план из базы (7947 дел, research/27-breakdown) — коту в разговоре, без модели и без лишнего хода.
+ * Человек пишет «не могу заставить себя помыть посуду» или «надо позвонить маме, но страшно»: дело ищется в реплике
+ * тем же поиском, что у Фокуса и бота, и кот получает проверенные шаги с минутами. Первый шаг он берёт отсюда, а не
+ * придумывает. Не нашлось — блока нет вовсе.
+ *
+ * Где искать в реплике: целиком (короткая реплика) и куски от глагола в неопределённой форме до союза или запятой
+ * («написать курсовую а я лежу» → «написать курсовую»); «начать / сесть за / заставить себя» перед делом снимаются.
+ * Исправление опечаток здесь не берётся (`typo`): посреди разговора оно «чинит» настоящие слова в чужое дело
+ * (урок 20.11: «мыться» → «Умыться»).
+ */
+const STOP = new Set(['а', 'но', 'и', 'или', 'потому', 'так', 'если', 'когда', 'что', 'чтобы', 'хотя', 'лень', 'блин', 'пока'])
+const INF = /^[а-яё-]{2,}(?:ть|ться|ти|чь|тись)$/
+const LEAD = /^(?:начать|начинать|сесть|взяться|заставить|продолжить|доделать|успеть)$/
+const WHOLE_MAX_WORDS = 6
+const STEPS_SHOWN = 8
+
+export function planCandidates(text: string): string[] {
+  const w = text
+    .toLowerCase()
+    .replace(/ё/g, 'е')
+    .replace(/[.,!?;:()«»"…]/g, ' , ')
+    .split(/\s+/)
+    .filter(Boolean)
+  const out: string[] = []
+  const words = w.filter((x) => x !== ',')
+  if (words.length > 0 && words.length <= WHOLE_MAX_WORDS) out.push(words.join(' '))
+  for (let i = 0; i < w.length; i++) {
+    if (!INF.test(w[i])) continue
+    let j = i
+    while (j < w.length && w[j] !== ',' && !(j > i && STOP.has(w[j]))) j++
+    let k = i
+    if (LEAD.test(w[k])) {
+      k++
+      if (w[k] === 'за' || w[k] === 'себя') k++
+    }
+    if (k < j && INF.test(w[k])) out.push(w.slice(k, j).join(' '))
+    if (j - i >= 1) out.push(w.slice(i, j).join(' '))
+  }
+  return [...new Set(out)].slice(0, 8)
+}
+
+export type PlanHint = { title: string; steps: string[]; minutes: (number | undefined)[] }
+
+export function findPlan(text: string): PlanHint | null {
+  if (text.length > 400) return null
+  for (const c of planCandidates(text)) {
+    const hit = readyPlan(c)
+    if (!hit || hit.typo) continue
+    return { title: hit.title, steps: [...hit.value.steps], minutes: [...(hit.value.minutes ?? [])] }
+  }
+  return null
+}
+
+export function renderPlan(p: PlanHint | null): string | undefined {
+  if (!p) return undefined
+  return dataBlock(
+    'plan',
+    {
+      дело: p.title,
+      шаги: p.steps.slice(0, STEPS_SHOWN).map((s, i) => (p.minutes[i] ? `${s} (${p.minutes[i]} мин)` : s)),
+      ...(p.steps.length > STEPS_SHOWN ? { 'ещё шагов': p.steps.length - STEPS_SHOWN } : {}),
+    },
+    200,
+  )
+}

@@ -10,6 +10,9 @@ import type { MemorySnapshot } from '../memory/schema'
 import { assemble } from '../prompt/assemble'
 import { KNOWLEDGE } from '../knowledge/catalog'
 import { renderKnowledge, selectKnowledge } from '../knowledge/select'
+import { BOOKS } from '../library/books.generated'
+import type { PlanHint } from './plan-hint'
+import { renderLibrary, searchLibrary } from '../library/search'
 import { fitConversation } from '../prompt/context-budget'
 import { CHAT_SYSTEM, FOCUS_CHAT_SYSTEM, situation } from '../prompt/tasks/chat'
 import { memoryInput, savePlanInput, tools } from '../tools/catalog'
@@ -17,6 +20,34 @@ import { DEVICE_REFUSED } from '../channels/web'
 import { GREETS, type ClaimKind } from '../guards/output'
 
 type Part = TextStreamPart<ToolSet>
+
+/**
+ * База готовых планов тяжёлая (7947 дел, ~8 МБ кода): её разбор занимает главный поток ~0,4 с, и никакая гонка с
+ * таймером от этого не спасает — разбор синхронный. Поэтому ход её НИКОГДА не грузит: база прогревается после ответа
+ * (`warmPlans` в `after()` маршрута, у бота — сразу, у него база уже в памяти), а ход берёт план, только если она уже
+ * готова. Холодный экземпляр: первый ход без подсказки, следующие — с ней.
+ */
+let planLib: typeof import('./plan-hint') | null = null
+let planLoad: Promise<void> | null = null
+export function warmPlans(): Promise<void> {
+  planLoad ??= import('./plan-hint').then(
+    (m) => {
+      planLib = m
+    },
+    () => {
+      planLoad = null // не вышло — попробуем после следующего ответа
+    },
+  )
+  return planLoad
+}
+function planFor(text: string): { hint: PlanHint | null; render: (p: PlanHint | null) => string | undefined } | null {
+  if (!planLib) return null
+  try {
+    return { hint: planLib.findPlan(text), render: planLib.renderPlan }
+  } catch {
+    return null
+  }
+}
 
 /**
  * Агент «разговор с котом» — одна точка для всех каналов (веб-чат сейчас, бот потом). Канал отвечает только за
@@ -63,14 +94,24 @@ export async function chatTurn(input: {
 }): Promise<ReadableStream<TextStreamPart<ToolSet>>> {
   const snapshot = await prefetchWithin(input.memory, input.ctx)
   const summary = renderSummary(input.summary?.lines, input.summary?.madeOn)
+  // знания под реплику: включённые карточки content/cat/knowledge (нет подходящих — блока нет вовсе)
+  const cards = selectKnowledge(KNOWLEDGE, [input.userTexts.at(-1) ?? ''])
+  // отрывки из книг под реплику: 1–3 лучших, только если правда о том же (нет книг или совпадений — блока нет)
+  const passages = searchLibrary(BOOKS, input.userTexts.at(-1) ?? '')
+  // готовый план дела из базы, о котором говорит человек (нет такого дела — блока нет)
+  const planned = planFor(input.userTexts.at(-1) ?? '')
+  const plan = planned?.hint ?? null
+  const used = [...cards.map((c) => c.id), ...(plan ? ['plan'] : []), ...passages.map((p) => `${p.book.id}#${p.chunk}`)]
+  if (used.length) emit({ type: 'knowledge.used', ids: used }, input.ctx)
   const { instructions, messages } = assemble({
     taskSystem: input.mode === 'focus' ? FOCUS_CHAT_SYSTEM : CHAT_SYSTEM,
     memory: renderMemory(snapshot),
     summary: summary.block,
     skills: renderSkills(snapshot, input.userTexts.at(-1) ?? ''),
     situation: situation(input.clientHour, input.reminders, input.ctx.channel === 'telegram' ? 'telegram' : undefined),
-    // знания под реплику (каталог пуст до утверждения владельцем — тогда блока нет)
-    knowledge: renderKnowledge(selectKnowledge(KNOWLEDGE, [input.userTexts.at(-1) ?? ''])),
+    knowledge: renderKnowledge(cards),
+    plan: planned?.render(plan),
+    library: renderLibrary(passages),
     // бюджет истории (prompt/context-budget.ts): сайт укладывается и так, боту с длинной историей — обязательно
     conversation: fitConversation(input.conversation, HISTORY_TOKENS),
   })

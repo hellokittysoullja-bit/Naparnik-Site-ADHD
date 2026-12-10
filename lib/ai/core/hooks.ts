@@ -33,6 +33,8 @@ export type HarnessEvent =
   | { type: 'memory.proposed'; kind: string }
   /** итог записи серверным хранилищем: сейчас только сбой (accepted: false) */
   | { type: 'memory.write'; kind: string; accepted: boolean }
+  /** какие карточки знаний ушли в этот ход (только наши ID из content/cat/knowledge, без текста) */
+  | { type: 'knowledge.used'; ids: string[] }
   | { type: 'turn.end'; outcome: TurnOutcome; model?: string; ms: number; inTokens?: number; outTokens?: number; attempts?: number; cut?: AttemptResult }
 
 export type Observer = (event: HarnessEvent, ctx: TurnContext) => void
@@ -60,15 +62,24 @@ export function emit(event: HarnessEvent, ctx: TurnContext): void {
  * событий. Подключается один раз при загрузке модуля ядра.
  */
 export function createTurnLogger(write: (line: string) => void = (l) => console.info(l)): Observer {
-  const open = new Map<string, { attempts: Array<{ model: string; ms: number; result: AttemptResult; status?: number; cached?: number }>; injection?: boolean }>()
+  const open = new Map<string, { attempts: Array<{ model: string; ms: number; result: AttemptResult; status?: number; cached?: number }>; injection?: boolean; knowledge?: string[] }>()
+  // агент выбирает знания до того, как ядро откроет ход: держим их, пока не придёт turn.start
+  const early = new Map<string, string[]>()
   return (e, ctx) => {
+    if (e.type === 'knowledge.used' && !open.has(ctx.turnId)) {
+      if (early.size >= 500) early.delete(early.keys().next().value as string)
+      early.set(ctx.turnId, e.ids)
+      return
+    }
     if (e.type === 'turn.start') {
       // ход без turn.end (сбой процесса посреди потока) не должен копиться вечно в тёплом экземпляре
       if (open.size >= 500) open.delete(open.keys().next().value as string)
-      open.set(ctx.turnId, { attempts: [] })
+      open.set(ctx.turnId, { attempts: [], knowledge: early.get(ctx.turnId) })
+      early.delete(ctx.turnId)
     }
     const acc = open.get(ctx.turnId)
     if (!acc) return
+    if (e.type === 'knowledge.used') acc.knowledge = e.ids
     if (e.type === 'guard.input' && e.injection) acc.injection = true
     if (e.type === 'model.end') acc.attempts.push({ model: e.model, ms: e.ms, result: e.result, status: e.status, cached: e.cachedTokens })
     if (e.type === 'turn.end') {
@@ -85,6 +96,7 @@ export function createTurnLogger(write: (line: string) => void = (l) => console.
           ms: e.ms,
           attempts: acc.attempts,
           injection: acc.injection,
+          knowledge: acc.knowledge,
           inTokens: e.inTokens,
           outTokens: e.outTokens,
         }),
