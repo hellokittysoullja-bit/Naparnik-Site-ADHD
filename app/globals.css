@@ -2547,3 +2547,20 @@ html[data-tg-fs] .home-cat {
 html[data-tg-fs] .home-moon {
   width: clamp(94px, 29vw, 126px);
 }
+
+/* Клавиатура сжала окно (мини-апп Telegram на iPhone, Chrome на Android; признак ставит lib/keyboard-open.ts, 13.12):
+   как в нативных приложениях, меню «Дом / Фокус / Мир» не всплывает над клавиатурой и не ложится на кнопки, а прячется;
+   отступ, который экраны держали под меню, отдаётся экрану. В Safari клавиатура окно не сжимает — правила не срабатывают */
+html[data-kb] nav[data-app-nav] {
+  display: none;
+}
+html[data-kb] .kb-pad {
+  padding-bottom: 0.75rem !important;
+}
+html[data-kb] .kb-fit {
+  max-height: calc(100dvh - 0.75rem) !important;
+}
+/* выбор шага в Фокусе: кот уменьшается, чтобы поле, длительность и «Начали» уместились над клавиатурой */
+html[data-kb] .focus-pick-cat {
+  --fcat: clamp(96px, calc(100dvh - 400px), 305px);
+}

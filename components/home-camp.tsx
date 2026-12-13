@@ -115,7 +115,7 @@ export function HomeCamp() {
         <NightScene />
       </div>
 
-      <div className="relative z-10 flex h-full flex-col pb-[calc(4.75rem+var(--sab))]">
+      <div className="kb-pad relative z-10 flex h-full flex-col pb-[calc(4.75rem+var(--sab))]">
         {/* находки острова — тихая плашка, ведёт в Мир; у новичка её нет */}
         <div className="flex min-h-14 items-start justify-end px-5 pt-[max(1rem,var(--sat))] [@media(max-height:620px)]:min-h-10 [@media(max-height:620px)]:pt-2">
           {/* до чтения памяти (обновление страницы) плашку и число показывает CSS по памяти из скрипта первого кадра (lib/app-prepaint.ts) */}

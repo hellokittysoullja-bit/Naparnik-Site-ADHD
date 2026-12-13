@@ -1260,7 +1260,7 @@ export function FocusSession() {
         ? 'Секунду, *разламываю*…'
         : buildSetupLine(prefilledStep, priorSessions, companionName)
     return (
-      <div ref={setupRef} data-rv={reveal ? 'playing' : undefined} data-stage={stage ? '' : undefined} data-vt-arrived="focus" className={`relative z-10 mx-auto flex w-full max-w-md flex-1 flex-col px-4 pb-5 ${deal ? 'pt-2' : 'pt-5'} ${deal && !stage ? 'max-h-[calc(100dvh-4.5rem-var(--sab))] min-h-0' : ''}`}>
+      <div ref={setupRef} data-rv={reveal ? 'playing' : undefined} data-stage={stage ? '' : undefined} data-vt-arrived="focus" className={`relative z-10 mx-auto flex w-full max-w-md flex-1 flex-col px-4 pb-5 ${deal ? 'pt-2' : 'pt-5'} ${deal && !stage ? 'kb-fit max-h-[calc(100dvh-4.5rem-var(--sab))] min-h-0' : ''}`}>
         <h1 className="sr-only">Фокус-сессия: выбери первый шаг</h1>
         {/* Сцена: реплика сверху, кот под ней — крупный и внизу, прямо над полем (владелец 16.11). Размер от высоты экрана:
             на 360×640 кнопка старта не уходит под меню */}
@@ -1304,7 +1304,7 @@ export function FocusSession() {
                   ? `${tall ? 'size-[clamp(80px,calc((var(--cat-vh)_-_670px)*1.05),176px)]' : 'size-[clamp(67px,calc((var(--cat-vh)_-_628px)*1.05),176px)] [@media(max-height:699px)]:size-[67px]'} -mt-3 [@media(max-height:699px)]:mt-0`
                   : // выбор шага: кот +10 % и ещё +5 % (владелец 22.11); пузырь — на 16 px выше ушей при любом размере кота (уши — на 0,32
                     // высоты холста; отступ от высоты экрана в мини-аппе клал пузырь на уши — скриншот владельца 22.11)
-                    '[--fcat:clamp(162px,calc((var(--cat-vh)_-_536px)*1.155),305px)] mb-4 mt-[calc(12px_-_var(--fcat)*0.32)]'
+                    'focus-pick-cat [--fcat:clamp(162px,calc((var(--cat-vh)_-_536px)*1.155),305px)] mb-4 mt-[calc(12px_-_var(--fcat)*0.32)]'
             }`}
           >
             {/* тень кота на выборе шага (владелец 17.11: «как у кота на полене», без земли): своя тень куклы чёрная и на ночном
@@ -1868,7 +1868,7 @@ export function FocusSession() {
     const bs = String(breakLeft % 60).padStart(2, '0')
     return (
       // кот и время — по центру свободного места, кнопки прижаты к низу над меню: в зоне большого пальца (Hoober)
-      <div className="relative z-10 mx-auto flex w-full max-w-md flex-1 flex-col items-center gap-5 px-4 pb-[calc(5.5rem+var(--sab))] pt-8">
+      <div className="kb-pad relative z-10 mx-auto flex w-full max-w-md flex-1 flex-col items-center gap-5 px-4 pb-[calc(5.5rem+var(--sab))] pt-8">
         <h1 className="sr-only">Перерыв</h1>
         <div className="flex flex-1 flex-col items-center justify-center gap-5">
         <MascotSvg expression="sleepy" label="Напарник отдыхает" size={160} />

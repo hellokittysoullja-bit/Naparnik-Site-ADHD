@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useState } from "react";
+import { watchKeyboard } from "@/lib/keyboard-open";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ListChecks, Sprout, Timer } from "lucide-react";
@@ -58,6 +59,9 @@ export function AppNav() {
     getUnseenWorldCount().then((n) => setWorldUnseen(n > 0));
   }, [pathname]);
 
+  // Клавиатура сжала окно (мини-апп на iPhone, Android) — меню прячется, его место отдаётся экрану (lib/keyboard-open.ts)
+  useEffect(() => watchKeyboard(), []);
+
   // Флаг иммерсивного режима ставит только Фокус (и знакомство перед переходом в него); на любом другом экране он
   // устаревший — снимаем до отрисовки, чтобы меню не пропало навсегда после сорванного перехода
   useLayoutEffect(() => {
@@ -71,6 +75,7 @@ export function AppNav() {
   return (
     <nav
       aria-label="Основная навигация"
+      data-app-nav=""
       className="glass-nav fixed inset-x-0 bottom-0 z-50 border-t border-white/10 pb-[var(--sab)]"
     >
       <div className="mx-auto flex max-w-md items-center py-2 pr-3">
