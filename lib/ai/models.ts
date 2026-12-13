@@ -1,5 +1,4 @@
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible'
-import { google } from '@ai-sdk/google'
 import type { LanguageModel, streamText } from 'ai'
 import type { TaskName } from './core/turn'
 
@@ -11,7 +10,7 @@ import type { TaskName } from './core/turn'
  * AnyModel (anymodel.org) — OpenAI-совместимый посредник; ключ только на сервере (ANYMODEL_API_KEY, Vercel Sensitive).
  * У моделей «с рассуждением» по умолчанию весь лимит мог уйти на рассуждение (DeepSeek: пустой ответ за 23 с, замер 11.11),
  * поэтому рассуждение выключено для всех вызовов (reasoning_effort: none).
- * Без ключа AnyModel — прежний путь через Google (как было до обвязки), без обоих — сразу заготовки.
+ * Без ключа AnyModel моделей нет вовсе: кот отвечает заготовками (владелец 13.12: только AnyModel, Google не используем).
  */
 export const ANYMODEL_BASE_URL = 'https://anymodel.org/v1'
 
@@ -49,12 +48,11 @@ function anyModel() {
 type Profile = { provider: ProviderName; id: string; robust?: boolean }
 
 /**
- * Поставщики — независимые точки отказа (свой хост, свой ключ, свой баланс). До 13.11 все три модели шли через один
- * AnyModel: его заминка или кончившийся баланс тихо выключали ИИ у всех (аудит 12.11, находка 25; живой прогон 13.11:
- * в 3 запросах из 12 не ответила ни одна из трёх моделей разом). Второй поставщик включается ключом в окружении, без
- * правки кода; без ключа его звено в цепочку не попадает.
+ * Поставщик — точка отказа со своим ключом и балансом (предохранитель core/breaker.ts размыкает его целиком). Сейчас он
+ * один: AnyModel (владелец 13.12: «ключ только AnyModel, Google не используем»). Прямой Google убран вместе с ключом
+ * GOOGLE_GENERATIVE_AI_API_KEY; второго поставщика добавлять сюда — записью, не веткой кода.
  */
-export type ProviderName = 'anymodel' | 'google'
+export type ProviderName = 'anymodel'
 
 const PROVIDERS: Record<ProviderName, { available: () => boolean; step: (p: Profile) => ModelStep | null }> = {
   anymodel: {
@@ -63,17 +61,6 @@ const PROVIDERS: Record<ProviderName, { available: () => boolean; step: (p: Prof
       const am = anyModel()
       return am && { id: p.id, model: am.chatModel(p.id), provider: 'anymodel', robust: p.robust }
     },
-  },
-  // Gemini напрямую у Google: тот же ответ кота, другой хост и другой счёт. Рассуждение выключено, как у AnyModel
-  google: {
-    available: () => !!process.env.GOOGLE_GENERATIVE_AI_API_KEY,
-    step: (p) => ({
-      id: `google/${p.id}`,
-      model: google(p.id),
-      provider: 'google',
-      robust: p.robust,
-      options: { google: { thinkingConfig: { thinkingBudget: 0 } } },
-    }),
   },
 }
 
@@ -92,25 +79,14 @@ export const PRIMARY_MODEL = 'gc/gemini-2.5-flash'
 export const RESERVE_MODEL = 'ag/gemini-2.5-flash-thinking'
 export const FALLBACK_MODEL = 'glm/glm-5.2'
 
-/**
- * Независимый поставщик вне AnyModel: Gemini 2.5 Flash напрямую у Google (нужен GOOGLE_GENERATIVE_AI_API_KEY) — на случай,
- * когда лежит весь AnyModel; без ключа в цепочку не попадает
- */
-export const INDEPENDENT_MODEL = 'gemini-2.5-flash'
-
 const PROFILES = {
   primary: { provider: 'anymodel', id: PRIMARY_MODEL },
   reserve: { provider: 'anymodel', id: RESERVE_MODEL },
   fallback: { provider: 'anymodel', id: FALLBACK_MODEL },
-  independent: { provider: 'google', id: INDEPENDENT_MODEL },
 } satisfies Record<string, Profile>
 
-/**
- * Порядок по умолчанию. Независимый поставщик стоит последним намеренно: он дороже (цена Google против цены
- * посредника), и при здоровом AnyModel до него дело не доходит. Когда AnyModel сбоит, предохранитель переносит его
- * звенья в конец, и независимый оказывается первым без ожидания страховки.
- */
-const DEFAULT_ROUTE = ['primary', 'reserve', 'fallback', 'independent'] as const
+/** Порядок по умолчанию: основная, резерв другим маршрутом, последней — другая модель */
+const DEFAULT_ROUTE = ['primary', 'reserve', 'fallback'] as const
 
 /**
  * Маршруты задач (Hermes hermes_cli/config_defaults.py: у каждой вспомогательной задачи свой маршрут). Сейчас у
@@ -122,34 +98,17 @@ const ROUTES: Record<TaskName, readonly (keyof typeof PROFILES)[]> = {
   chat: DEFAULT_ROUTE,
   'session-voice': DEFAULT_ROUTE,
   // разбивка — ответ за ≤ 3 с (владелец 16.11, у goblin.tools ~1 с): GLM 5.2 (первое слово ~3,5 с) в этот срок не влезает,
-  // поэтому страхуют Gemini по второму маршруту и Gemini напрямую у Google (если есть ключ)
-  breakdown: ['primary', 'reserve', 'independent'],
+  // поэтому страхует Gemini по второму маршруту
+  breakdown: ['primary', 'reserve'],
   'onboarding-first-step': DEFAULT_ROUTE,
   'memory-extract': DEFAULT_ROUTE,
   recall: DEFAULT_ROUTE,
   summarize: DEFAULT_ROUTE,
   // один шаг «Не могу начать» — тот же быстрый маршрут, что у разбивки
-  'one-step': ['primary', 'reserve', 'independent'],
-}
-
-/**
- * Запасной путь без ключа AnyModel — ТОТ ЖЕ, что был у маршрутов до обвязки, чтобы вливание в main ничего не
- * ухудшило, пока ключ не лежит в Vercel: есть ключ Google — Gemini напрямую (чат на Flash, разовые задачи на
- * Flash-Lite), нет — AI Gateway (на Vercel он работает без ключа; вне Vercel ответ не придёт, и канал возьмёт
- * заготовку, как и раньше). Модели шлюза указаны строкой, провайдер выбирает сам AI SDK.
- */
-function legacyChain(task: TaskName): ModelStep[] {
-  const chat = task === 'chat'
-  if (process.env.GOOGLE_GENERATIVE_AI_API_KEY) {
-    const id = chat ? 'gemini-2.5-flash' : 'gemini-2.5-flash-lite'
-    return [{ id, model: google(id), provider: 'google' }]
-  }
-  const id = chat ? 'google/gemini-3.6-flash' : 'openai/gpt-5.4-nano'
-  return [{ id, model: id }]
+  'one-step': ['primary', 'reserve'],
 }
 
 export function modelChain(task: TaskName): ModelStep[] {
-  if (!PROVIDERS.anymodel.available()) return legacyChain(task)
   return ROUTES[task].flatMap((k) => {
     const p: Profile = PROFILES[k]
     const provider = PROVIDERS[p.provider]

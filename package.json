@@ -20,7 +20,6 @@
     "indexnow": "node scripts/indexnow.mjs"
   },
   "dependencies": {
-    "@ai-sdk/google": "^4.0.114",
     "@ai-sdk/openai-compatible": "^3.0.14",
     "@ai-sdk/react": "^4.0.170",
     "@base-ui/react": "^1.5.0",

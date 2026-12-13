@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { streamText } from 'ai'
 import { aiHealth, aiState, resetHealthForTests } from '@/lib/ai/health'
 import { configuredProviders, modelChain, resetModelsForTests } from '@/lib/ai/models'
 import { GET as healthRoute } from '@/app/api/health/ai/route'
@@ -12,7 +11,6 @@ import { hitsSize, IP_CEILING, rateLimit } from '@/lib/api-guard'
 beforeEach(() => {
   vi.unstubAllEnvs()
   vi.stubEnv('ANYMODEL_API_KEY', '')
-  vi.stubEnv('GOOGLE_GENERATIVE_AI_API_KEY', '')
   vi.stubEnv('AI_BALANCE_LOW', '')
   resetModelsForTests()
   resetHealthForTests()
@@ -32,32 +30,15 @@ describe('цепочка поставщиков', () => {
     ])
     expect(configuredProviders()).toEqual(['anymodel'])
   })
-  it('есть ключ Google: независимый поставщик добавляется последним звеном', () => {
+  it('ключ Google ничего не добавляет, без ключа AnyModel моделей нет (владелец 13.12: только AnyModel)', () => {
+    vi.stubEnv('GOOGLE_GENERATIVE_AI_API_KEY', 'g')
+    expect(modelChain('chat')).toEqual([])
+    expect(configuredProviders()).toEqual([])
     vi.stubEnv('ANYMODEL_API_KEY', 'k')
-    vi.stubEnv('GOOGLE_GENERATIVE_AI_API_KEY', 'g')
-    const chain = modelChain('chat')
-    expect(chain.map((s) => s.provider)).toEqual(['anymodel', 'anymodel', 'anymodel', 'google'])
-    expect(modelChain('breakdown').map((s) => s.provider)).toEqual(['anymodel', 'anymodel', 'google'])
-    expect(chain.at(-1)?.id).toBe('google/gemini-2.5-flash')
-    expect(configuredProviders()).toEqual(['anymodel', 'google'])
-  })
-  it('у прямого Google рассуждение выключено в самом запросе (иначе ответ не уложится во время)', async () => {
-    vi.stubEnv('ANYMODEL_API_KEY', 'k')
-    vi.stubEnv('GOOGLE_GENERATIVE_AI_API_KEY', 'g')
-    const bodies: string[] = []
-    vi.stubGlobal('fetch', async (_url: unknown, init?: { body?: unknown }) => {
-      bodies.push(String(init?.body ?? ''))
-      return new Response('{"error":{"message":"stub"}}', { status: 500, headers: { 'content-type': 'application/json' } })
-    })
-    const step = modelChain('chat').at(-1)!
-    const result = streamText({ model: step.model, providerOptions: step.options, prompt: 'привет', maxRetries: 0, onError: () => {} })
-    for await (const part of result.stream) void part
-    expect(bodies).toHaveLength(1)
-    expect(JSON.parse(bodies[0]).generationConfig.thinkingConfig).toEqual({ thinkingBudget: 0 })
-  })
-  it('без ключа AnyModel — прежний путь, как до обвязки', () => {
-    vi.stubEnv('GOOGLE_GENERATIVE_AI_API_KEY', 'g')
-    expect(modelChain('chat').map((s) => s.id)).toEqual(['gemini-2.5-flash'])
+    resetModelsForTests()
+    expect(modelChain('chat').map((s) => s.provider)).toEqual(['anymodel', 'anymodel', 'anymodel'])
+    expect(modelChain('breakdown').map((s) => s.id)).toEqual(['gc/gemini-2.5-flash', 'ag/gemini-2.5-flash-thinking'])
+    expect(configuredProviders()).toEqual(['anymodel'])
   })
 })
 
@@ -70,9 +51,7 @@ describe('состояние ИИ', () => {
     expect(aiState('low', ['anymodel'])).toBe('low')
     expect(aiState('empty', ['anymodel'])).toBe('down')
     expect(aiState('rejected', ['anymodel'])).toBe('down')
-    expect(aiState('empty', ['anymodel', 'google'])).toBe('degraded')
     expect(aiState('unknown', ['anymodel'])).toBe('ok') // неподтверждённое — не тревога
-    expect(aiState('none', ['google'])).toBe('ok')
     expect(aiState('none', [])).toBe('unconfigured')
   })
   it('баланс читается у поставщика; наружу — только грубое состояние, без суммы и ключа', async () => {

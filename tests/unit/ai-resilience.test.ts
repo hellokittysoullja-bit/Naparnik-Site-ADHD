@@ -95,7 +95,7 @@ describe('предохранитель', () => {
     expect(breakerOpen('a')).toBe(false)
   })
   it('402 размыкает сразу и весь поставщик: у его моделей общий баланс; чужой поставщик становится первым', () => {
-    const steps = [step('gc', 'anymodel'), step('ag', 'anymodel'), step('ds', 'anymodel'), step('g', 'google')]
+    const steps = [step('gc', 'anymodel'), step('ag', 'anymodel'), step('ds', 'anymodel'), step('g', 'second' as never)]
     order(steps) // цепочка сообщает предохранителю, чья какая модель
     end('gc', 'error', { status: 402 })
     expect(order(steps)).toEqual(['g', 'gc', 'ag', 'ds'])
@@ -103,7 +103,7 @@ describe('предохранитель', () => {
     expect(breakerOpen('g')).toBe(false)
   })
   it('ответ любой модели поставщика снимает паузу с поставщика: один отказ ключа не держит остальных (проверка 13.11)', () => {
-    const steps = [step('gc', 'anymodel'), step('ag', 'anymodel'), step('g', 'google')]
+    const steps = [step('gc', 'anymodel'), step('ag', 'anymodel'), step('g', 'second' as never)]
     order(steps)
     end('gc', 'error', { status: 403 })
     expect(breakerOpen('ag')).toBe(true)
@@ -171,7 +171,7 @@ describe('предохранитель в настоящем ходе', () => {
     chain.steps = [
       { id: 'gc', model: failing(402, calls, 'gc'), provider: 'anymodel' },
       { id: 'ag', model: failing(402, calls, 'ag'), provider: 'anymodel' },
-      { id: 'g', model: ok(calls, 'g'), provider: 'google' },
+      { id: 'g', model: ok(calls, 'g'), provider: 'second' as never },
     ]
     const alerts: string[] = []
     setAlertSinkForTests((l) => alerts.push(l))

@@ -350,18 +350,16 @@ describe('номера: только 112 (решение владельца 11.1
   )
 })
 
-describe('без ключа AnyModel маршруты ведут себя как до обвязки (вливание ничего не ухудшает)', () => {
-  it('Google-ключ: чат на Flash, разовые задачи на Flash-Lite; без ключей — AI Gateway', async () => {
+describe('только AnyModel (владелец 13.12: Google не используем)', () => {
+  it('без ключа AnyModel моделей нет — кот на заготовках; ключ Google ничего не добавляет', async () => {
     const { modelChain, resetModelsForTests } = await vi.importActual<typeof import('@/lib/ai/models')>('@/lib/ai/models')
     vi.stubEnv('ANYMODEL_API_KEY', '')
-    resetModelsForTests()
     vi.stubEnv('GOOGLE_GENERATIVE_AI_API_KEY', 'k')
-    expect(modelChain('chat').map((s) => s.id)).toEqual(['gemini-2.5-flash'])
-    expect(modelChain('session-voice').map((s) => s.id)).toEqual(['gemini-2.5-flash-lite'])
-    expect(modelChain('breakdown').map((s) => s.id)).toEqual(['gemini-2.5-flash-lite'])
-    vi.stubEnv('GOOGLE_GENERATIVE_AI_API_KEY', '')
-    expect(modelChain('chat').map((s) => s.id)).toEqual(['google/gemini-3.6-flash'])
-    expect(modelChain('breakdown').map((s) => s.id)).toEqual(['openai/gpt-5.4-nano'])
+    resetModelsForTests()
+    for (const task of ['chat', 'session-voice', 'breakdown'] as const) expect(modelChain(task)).toEqual([])
+    vi.stubEnv('ANYMODEL_API_KEY', 'test-key')
+    resetModelsForTests()
+    expect(modelChain('chat').every((s) => s.provider === 'anymodel' && !s.id.startsWith('google/'))).toBe(true)
     vi.unstubAllEnvs()
     resetModelsForTests()
   })
