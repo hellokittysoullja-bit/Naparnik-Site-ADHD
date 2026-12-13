@@ -109,7 +109,7 @@ export function HomeCamp() {
   };
 
   return (
-    <main className="relative h-[var(--vh,100dvh)] overflow-hidden">
+    <main className="relative h-dvh overflow-hidden">
       <h1 className="sr-only">Дом</h1>
       <div className="absolute inset-0 z-0">
         <NightScene />
@@ -117,7 +117,7 @@ export function HomeCamp() {
 
       <div className="relative z-10 flex h-full flex-col pb-[calc(4.75rem+var(--sab))]">
         {/* находки острова — тихая плашка, ведёт в Мир; у новичка её нет */}
-        <div className="flex min-h-14 items-start justify-end px-5 pt-[max(1rem,var(--sat))] short-620:min-h-10 short-620:pt-2">
+        <div className="flex min-h-14 items-start justify-end px-5 pt-[max(1rem,var(--sat))] [@media(max-height:620px)]:min-h-10 [@media(max-height:620px)]:pt-2">
           {/* до чтения памяти (обновление страницы) плашку и число показывает CSS по памяти из скрипта первого кадра (lib/app-prepaint.ts) */}
           {(data ? data.finds > 0 : true) && (
             <Link
@@ -141,7 +141,7 @@ export function HomeCamp() {
         {/* «Что сейчас висит?» и действия. Блок одной высоты у всех: подпись, поле, три сферы, место под строку над
             кнопкой (две строки, есть всегда), кнопки. Кот сидит прямо над блоком, лишнюю высоту экрана забирает небо;
             размер кота — от свободной высоты (96–196 px). */}
-        <section aria-label="Дело на сейчас" className="relative z-[1] order-last mt-auto px-4 pt-5 text-center short-620:pt-3">
+        <section aria-label="Дело на сейчас" className="relative z-[1] order-last mt-auto px-4 pt-5 text-center [@media(max-height:620px)]:pt-3">
           {/* Затемнение земли начинается над подписью и доходит до полной темноты за ~100 px; isolate — слой затемнения
               над холмом, но под текстом и кнопками. Колонка не шире 448 px, как у Фокуса; затемнение — на всю ширину */}
           <div className="relative isolate mx-auto flex w-full max-w-md flex-col before:pointer-events-none before:absolute before:-inset-x-[50vw] before:-top-5 before:bottom-0 before:-z-10 before:bg-[linear-gradient(to_bottom,rgb(3_11_9/0),rgb(3_11_9/0.8)_52px,rgb(3_11_9)_100px)] before:content-['']">
@@ -236,7 +236,7 @@ export function HomeCamp() {
 
           {/* Этап 2 (research/24 A №9): рядом с «Поговорить с котом» — «Не могу начать»: кот спросит, что происходит, и
               подберёт первый шаг под это (Procrastination Wizard у Amazing Marvin). Две записки в один ряд — блок той же высоты */}
-          <div className="mt-5 grid grid-cols-2 gap-2 short-620:mt-3">
+          <div className="mt-5 grid grid-cols-2 gap-2 [@media(max-height:620px)]:mt-3">
             <Link
               href="/app/chat"
               aria-label="Поговорить с котом"
@@ -288,7 +288,7 @@ export function HomeCamp() {
               fire={data?.fire ?? 1}
               size={190}
               label="Напарник"
-              className="vt-cat home-cat size-[clamp(96px,calc(var(--cat-vh)-480px-var(--sab)),196px)] short-620:size-[clamp(90px,calc(var(--cat-vh)-440px-var(--sab)),196px)]"
+              className="vt-cat home-cat size-[clamp(96px,calc(var(--cat-vh)-480px-var(--sab)),196px)] [@media(max-height:620px)]:size-[clamp(90px,calc(var(--cat-vh)-440px-var(--sab)),196px)]"
             />
           </div>
         </div>
