@@ -281,17 +281,17 @@ describe('запись в память (R6, Hermes memory_tool_store: строг
 })
 
 describe('маршруты задач (Hermes: свой маршрут у каждой задачи)', () => {
-  it('у каждой задачи цепочка: GPT-6 Luna → та же Luna резервным маршрутом → DeepSeek (Hermes: резервный провайдер)', async () => {
+  it('у каждой задачи цепочка: Gemini 2.5 Flash → Gemini 2.5 Flash Thinking другим маршрутом → GLM 5.2 (Hermes: резервный провайдер)', async () => {
     vi.stubEnv('ANYMODEL_API_KEY', 'test-key')
     const { modelChain, resetModelsForTests } = await vi.importActual<typeof import('@/lib/ai/models')>('@/lib/ai/models')
     resetModelsForTests()
     for (const task of ['chat', 'session-voice', 'onboarding-first-step', 'memory-extract', 'recall'] as const) {
       const c = modelChain(task)
-      expect(c.map((s) => s.id)).toEqual(['pg/gpt-6-luna', 'cx/gpt-6-luna', 'ds/deepseek-v4-flash'])
+      expect(c.map((s) => s.id)).toEqual(['gc/gemini-2.5-flash', 'ag/gemini-2.5-flash-thinking', 'glm/glm-5.2'])
     }
-    // разбивка — ответ за ≤ 3 с (владелец 16.11): DeepSeek (15–19 с) в этот срок не влезает и в цепочку не входит
-    expect(modelChain('breakdown').map((s) => s.id)).toEqual(['pg/gpt-6-luna', 'cx/gpt-6-luna'])
-    expect(modelChain('one-step').map((s) => s.id)).toEqual(['pg/gpt-6-luna', 'cx/gpt-6-luna'])
+    // разбивка — ответ за ≤ 3 с (владелец 16.11): GLM 5.2 (~3,5 с до первого слова) в этот срок не влезает и в цепочку не входит
+    expect(modelChain('breakdown').map((s) => s.id)).toEqual(['gc/gemini-2.5-flash', 'ag/gemini-2.5-flash-thinking'])
+    expect(modelChain('one-step').map((s) => s.id)).toEqual(['gc/gemini-2.5-flash', 'ag/gemini-2.5-flash-thinking'])
     vi.unstubAllEnvs()
     resetModelsForTests()
   })

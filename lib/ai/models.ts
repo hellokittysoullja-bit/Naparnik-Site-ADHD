@@ -9,8 +9,8 @@ import type { TaskName } from './core/turn'
  * заготовленная реплика задачи (её даёт harness, не этот файл): кот не молчит никогда.
  *
  * AnyModel (anymodel.org) — OpenAI-совместимый посредник; ключ только на сервере (ANYMODEL_API_KEY, Vercel Sensitive).
- * GPT-6 Luna и DeepSeek V4 Flash — модели «с рассуждением»: у DeepSeek по умолчанию весь лимит уходил на рассуждение и
- * ответ был пустым за 23 с (замер 11.11) — рассуждение выключено для всех вызовов (reasoning_effort: none).
+ * У моделей «с рассуждением» по умолчанию весь лимит мог уйти на рассуждение (DeepSeek: пустой ответ за 23 с, замер 11.11),
+ * поэтому рассуждение выключено для всех вызовов (reasoning_effort: none).
  * Без ключа AnyModel — прежний путь через Google (как было до обвязки), без обоих — сразу заготовки.
  */
 export const ANYMODEL_BASE_URL = 'https://anymodel.org/v1'
@@ -78,23 +78,23 @@ const PROVIDERS: Record<ProviderName, { available: () => boolean; step: (p: Prof
 }
 
 /**
- * Выбор владельца 13.12 по замеру 77 моделей AnyModel на настоящем промпте кота (research/35-anymodel-bench):
- *  - основная GPT-6 Luna через маршрут pg: первое слово 1,3 с (9 из 10 — до 2,0 с), 12 из 12 ответов, ни одной
- *    выдумки, все проверки точности (имя, коричневый шум, выдуманное исследование, память), качество 7,6 из 10;
- *    прежняя основная Gemini 2.5 Flash — 1,0 с, но 6,4 и уверенно выдумывала «исследования коричневого шума»;
- *  - резерв — та же GPT-6 Luna по второму маршруту cx (1,4 с, 12 из 12): другой поставщик внутри AnyModel, тот же
- *    голос кота; платим за него, только когда основная медлит или упала.
- * Gemini через AnyModel убрана из цепочек совсем (владелец 13.12: «везде, где был Gemini, меняй»).
- * Пометку robust не ставим: устойчивость к взлому у пары не сравнивалась.
+ * Выбор владельца 13.12 по двум замерам на настоящем промпте кота — ночью (77 моделей) и днём (10 лучших),
+ * research/35-anymodel-bench:
+ *  - основная Gemini 2.5 Flash по маршруту gc: первое слово ~1 с и ночью, и днём, 9 из 9 ответов в обоих замерах;
+ *  - резерв Gemini 2.5 Flash Thinking по маршруту ag (рассуждение выключено, как у всех): 1,1 с ночью, 1,5 с днём,
+ *    без сбоев — другой маршрут той же семьи;
+ *  - третья GLM 5.2: медленнее (первое слово ~3,5 с), зато лучшее качество ответа среди стабильных и ни одного сбоя;
+ *    заменила DeepSeek V4 Flash (15–19 с до первого слова).
+ * Отброшены: GPT-6 Luna (ночью 1,3 с, днём 14–20 с и обрывы на обоих маршрутах), Gemini 3 Flash (днём «модель занята»
+ * 8 раз из 9). Пометку robust не ставим: устойчивость к взлому у моделей не сравнивалась.
  */
-export const PRIMARY_MODEL = 'pg/gpt-6-luna'
-export const RESERVE_MODEL = 'cx/gpt-6-luna'
-/** Последний рубеж внутри AnyModel — другая модель и другой поставщик: медленная (15–19 с), но жива, когда обе Luna лежат */
-export const FALLBACK_MODEL = 'ds/deepseek-v4-flash'
+export const PRIMARY_MODEL = 'gc/gemini-2.5-flash'
+export const RESERVE_MODEL = 'ag/gemini-2.5-flash-thinking'
+export const FALLBACK_MODEL = 'glm/glm-5.2'
 
 /**
- * Независимый поставщик вне AnyModel: Gemini 2.5 Flash напрямую у Google (нужен GOOGLE_GENERATIVE_AI_API_KEY). Luna у
- * Google нет; это звено — на случай, когда лежит весь AnyModel, и без ключа в цепочку не попадает
+ * Независимый поставщик вне AnyModel: Gemini 2.5 Flash напрямую у Google (нужен GOOGLE_GENERATIVE_AI_API_KEY) — на случай,
+ * когда лежит весь AnyModel; без ключа в цепочку не попадает
  */
 export const INDEPENDENT_MODEL = 'gemini-2.5-flash'
 
@@ -121,8 +121,8 @@ const ROUTES: Record<TaskName, readonly (keyof typeof PROFILES)[]> = {
   test: DEFAULT_ROUTE,
   chat: DEFAULT_ROUTE,
   'session-voice': DEFAULT_ROUTE,
-  // разбивка — ответ за ≤ 3 с (владелец 16.11, у goblin.tools ~1 с): DeepSeek отвечает 15–19 с и в этот срок не влезает,
-  // поэтому страхуют та же Luna по второму маршруту и Gemini напрямую у Google (если есть ключ)
+  // разбивка — ответ за ≤ 3 с (владелец 16.11, у goblin.tools ~1 с): GLM 5.2 (первое слово ~3,5 с) в этот срок не влезает,
+  // поэтому страхуют Gemini по второму маршруту и Gemini напрямую у Google (если есть ключ)
   breakdown: ['primary', 'reserve', 'independent'],
   'onboarding-first-step': DEFAULT_ROUTE,
   'memory-extract': DEFAULT_ROUTE,

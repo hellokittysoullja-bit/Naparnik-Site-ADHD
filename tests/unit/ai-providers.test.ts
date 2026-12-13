@@ -23,14 +23,13 @@ afterEach(() => {
 })
 
 describe('цепочка поставщиков', () => {
-  it('только AnyModel: GPT-6 Luna основная, та же Luna вторым маршрутом резерв, DeepSeek последней (владелец 13.12)', () => {
+  it('только AnyModel: Gemini 2.5 Flash, резерв Gemini 2.5 Flash Thinking другим маршрутом, GLM 5.2 последней (владелец 13.12)', () => {
     vi.stubEnv('ANYMODEL_API_KEY', 'k')
     expect(modelChain('chat').map((s) => [s.id, s.provider])).toEqual([
-      ['pg/gpt-6-luna', 'anymodel'],
-      ['cx/gpt-6-luna', 'anymodel'],
-      ['ds/deepseek-v4-flash', 'anymodel'],
+      ['gc/gemini-2.5-flash', 'anymodel'],
+      ['ag/gemini-2.5-flash-thinking', 'anymodel'],
+      ['glm/glm-5.2', 'anymodel'],
     ])
-    expect(modelChain('chat').some((s) => s.id.includes('gemini'))).toBe(false)
     expect(configuredProviders()).toEqual(['anymodel'])
   })
   it('есть ключ Google: независимый поставщик добавляется последним звеном', () => {
