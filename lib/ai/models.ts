@@ -9,8 +9,8 @@ import type { TaskName } from './core/turn'
  * заготовленная реплика задачи (её даёт harness, не этот файл): кот не молчит никогда.
  *
  * AnyModel (anymodel.org) — OpenAI-совместимый посредник; ключ только на сервере (ANYMODEL_API_KEY, Vercel Sensitive).
- * DeepSeek V4 Flash — модель «с рассуждением»: по умолчанию весь лимит уходил на рассуждение и ответ был пустым
- * за 23 с (замер 11.11) — рассуждение выключено для всех вызовов (reasoning_effort: none → 2–5 с).
+ * GPT-6 Luna и DeepSeek V4 Flash — модели «с рассуждением»: у DeepSeek по умолчанию весь лимит уходил на рассуждение и
+ * ответ был пустым за 23 с (замер 11.11) — рассуждение выключено для всех вызовов (reasoning_effort: none).
  * Без ключа AnyModel — прежний путь через Google (как было до обвязки), без обоих — сразу заготовки.
  */
 export const ANYMODEL_BASE_URL = 'https://anymodel.org/v1'
@@ -78,38 +78,29 @@ const PROVIDERS: Record<ProviderName, { available: () => boolean; step: (p: Prof
 }
 
 /**
- * Выбор владельца 11.11 по замеру (5 запросов на модель, настоящая инструкция кота, research/20-ai-harness/proof.md §4):
- *  - основная Gemini 2.5 Flash через AnyModel: первое слово 3,3 с в среднем (1,9–6,8), $0.03 за 1 млн токенов, без
- *    чужой системной инструкции (у маршрутов cc/ внутри промпт Claude Code);
- *  - страхует DeepSeek V4 Flash: медиана 4,4 с, но выбросы до 21 с; самая дешёвая ($0.0125).
- * Пометку robust не ставим ни одной: устойчивость к взлому у этой пары не замерена — звено «устойчивая первой»
- * просто ничего не меняет, пока замер (evals/ai-attacks.eval.ts) не покажет разницу.
+ * Выбор владельца 13.12 по замеру 77 моделей AnyModel на настоящем промпте кота (research/35-anymodel-bench):
+ *  - основная GPT-6 Luna через маршрут pg: первое слово 1,3 с (9 из 10 — до 2,0 с), 12 из 12 ответов, ни одной
+ *    выдумки, все проверки точности (имя, коричневый шум, выдуманное исследование, память), качество 7,6 из 10;
+ *    прежняя основная Gemini 2.5 Flash — 1,0 с, но 6,4 и уверенно выдумывала «исследования коричневого шума»;
+ *  - резерв — та же GPT-6 Luna по второму маршруту cx (1,4 с, 12 из 12): другой поставщик внутри AnyModel, тот же
+ *    голос кота; платим за него, только когда основная медлит или упала.
+ * Gemini через AnyModel убрана из цепочек совсем (владелец 13.12: «везде, где был Gemini, меняй»).
+ * Пометку robust не ставим: устойчивость к взлому у пары не сравнивалась.
  */
-export const PRIMARY_MODEL = 'gc/gemini-2.5-flash'
-/**
- * Резервный провайдер (Hermes: цепочка «основная → резервный провайдер → запасная»): та же Gemini 2.5 Flash по
- * второму маршруту AnyModel. Замер 12.11 (8 запросов, поток, настоящие инструкции): gc 8/8, первое слово 1,4 с;
- * ag 8/8, 1,8 с (худшее 3,4 с); DeepSeek 6/8, 4,4 с, худшее 14 с. Набор задач в тот же день: провалы почти
- * целиком — обрыв Gemini на одном маршруте и медленная DeepSeek. Выбор владельца (Gemini основная, DeepSeek
- * запасная) не меняется: резерв — та же модель, платим за него, только когда первая медлит или упала.
- */
-export const RESERVE_MODEL = 'ag/gemini-2.5-flash'
+export const PRIMARY_MODEL = 'pg/gpt-6-luna'
+export const RESERVE_MODEL = 'cx/gpt-6-luna'
+/** Последний рубеж внутри AnyModel — другая модель и другой поставщик: медленная (15–19 с), но жива, когда обе Luna лежат */
 export const FALLBACK_MODEL = 'ds/deepseek-v4-flash'
-/**
- * Страховка от сбоя пула Gemini 2.5 у AnyModel (замер 09.12: оба маршрута 2.5 отвечали 429 «provider pool», DeepSeek не
- * укладывалась в 9 с — 22 из 80 ходов без модели). Gemini 3 Flash идёт через другой пул: в тот же час отвечала за ~1 с,
- * 12 из 12 ситуаций кота (тон, карточки, кризис, взлом) — research/33-adhd-agent-science/cards-verdict.md. Стоит после
- * обеих 2.5: при здоровом пуле до неё дело не доходит, основная модель и голос кота прежние.
- */
-export const BACKUP_MODEL = 'ag/gemini-3-flash'
 
-/** Независимый поставщик: та же Gemini 2.5 Flash напрямую у Google (нужен GOOGLE_GENERATIVE_AI_API_KEY) */
+/**
+ * Независимый поставщик вне AnyModel: Gemini 2.5 Flash напрямую у Google (нужен GOOGLE_GENERATIVE_AI_API_KEY). Luna у
+ * Google нет; это звено — на случай, когда лежит весь AnyModel, и без ключа в цепочку не попадает
+ */
 export const INDEPENDENT_MODEL = 'gemini-2.5-flash'
 
 const PROFILES = {
   primary: { provider: 'anymodel', id: PRIMARY_MODEL },
   reserve: { provider: 'anymodel', id: RESERVE_MODEL },
-  backup: { provider: 'anymodel', id: BACKUP_MODEL },
   fallback: { provider: 'anymodel', id: FALLBACK_MODEL },
   independent: { provider: 'google', id: INDEPENDENT_MODEL },
 } satisfies Record<string, Profile>
@@ -119,7 +110,7 @@ const PROFILES = {
  * посредника), и при здоровом AnyModel до него дело не доходит. Когда AnyModel сбоит, предохранитель переносит его
  * звенья в конец, и независимый оказывается первым без ожидания страховки.
  */
-const DEFAULT_ROUTE = ['primary', 'reserve', 'backup', 'fallback', 'independent'] as const
+const DEFAULT_ROUTE = ['primary', 'reserve', 'fallback', 'independent'] as const
 
 /**
  * Маршруты задач (Hermes hermes_cli/config_defaults.py: у каждой вспомогательной задачи свой маршрут). Сейчас у
@@ -130,17 +121,15 @@ const ROUTES: Record<TaskName, readonly (keyof typeof PROFILES)[]> = {
   test: DEFAULT_ROUTE,
   chat: DEFAULT_ROUTE,
   'session-voice': DEFAULT_ROUTE,
-  // разбивка — ответ за ≤ 3 с (владелец 16.11, у goblin.tools ~1 с): DeepSeek отвечает 5–7 с и в этот срок не влезает,
-  // поэтому страхуют та же Gemini по второму маршруту и Gemini напрямую у Google
-  // Gemini 3 Flash здесь после независимого Google: у быстрых задач срок 2,5–3 с, четвёртое звено стартует за ним
-  // (ревью 09.12); без ключа Google она третья
-  breakdown: ['primary', 'reserve', 'independent', 'backup'],
+  // разбивка — ответ за ≤ 3 с (владелец 16.11, у goblin.tools ~1 с): DeepSeek отвечает 15–19 с и в этот срок не влезает,
+  // поэтому страхуют та же Luna по второму маршруту и Gemini напрямую у Google (если есть ключ)
+  breakdown: ['primary', 'reserve', 'independent'],
   'onboarding-first-step': DEFAULT_ROUTE,
   'memory-extract': DEFAULT_ROUTE,
   recall: DEFAULT_ROUTE,
   summarize: DEFAULT_ROUTE,
   // один шаг «Не могу начать» — тот же быстрый маршрут, что у разбивки
-  'one-step': ['primary', 'reserve', 'independent', 'backup'],
+  'one-step': ['primary', 'reserve', 'independent'],
 }
 
 /**
