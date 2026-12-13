@@ -35,10 +35,38 @@ for (const [name, url, field, cat] of [
     expect({ cat: await box(page, cat), field: await box(page, field), scene: await box(page, 'main img, [aria-hidden] img') }).toEqual(before)
     // поле над клавиатурой: строка с курсором видна
     expect(before.field.y + 24).toBeLessThan(H - KB)
+    // фокус уходит раньше, чем уезжает клавиатура: пока окно ещё маленькое, экран не перестраивается
     await page.locator(field).first().blur()
+    await page.waitForTimeout(150)
+    expect({ cat: await box(page, cat), field: await box(page, field), scene: await box(page, 'main img, [aria-hidden] img') }).toEqual(before)
     await page.setViewportSize({ width: W, height: H })
     await expect(nav(page)).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.style.getPropertyValue('--vh'))).toBe('')
+    expect({ cat: await box(page, cat), field: await box(page, field), scene: await box(page, 'main img, [aria-hidden] img') }).toEqual(before)
+  })
+
+  test(`${name}: окно сжимается по шагам — ни один промежуточный кадр не сдвигает экран`, async ({ page }) => {
+    await page.goto(url)
+    await page.waitForTimeout(300)
+    const before = { cat: await box(page, cat), field: await box(page, field) }
+    await page.locator(field).first().focus()
+    for (const h of [830, 790, 720, 640, H - KB]) {
+      await page.setViewportSize({ width: W, height: h })
+      await page.waitForTimeout(40)
+      expect({ cat: await box(page, cat), field: await box(page, field) }).toEqual(before)
+    }
+  })
+
+  test(`${name}: касание неба убирает клавиатуру`, async ({ page }) => {
+    await page.goto(url)
+    await page.waitForTimeout(300)
+    await page.locator(field).first().focus()
+    await page.setViewportSize({ width: W, height: H - KB })
+    // WebView iPhone сам фокус по касанию мимо поля не снимает (Chromium по клику снимает) — шлём одно касание без клика
+    await page.evaluate(([x, y]) => {
+      document.elementFromPoint(x, y)!.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch' }))
+    }, [W / 2, 20])
+    expect(await page.evaluate(() => document.activeElement?.matches('input, textarea') ?? false)).toBe(false)
   })
 }
 
