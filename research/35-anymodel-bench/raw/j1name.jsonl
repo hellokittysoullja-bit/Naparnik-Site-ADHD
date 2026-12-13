@@ -1,0 +1,77 @@
+{"model":"xai/grok-4.20-multi-agent-0309","items":[{"test":"name","q":0,"h":0,"a":0,"note":"Вместо ответа ошибка провайдера, имя не названо."}]}
+{"model":"gc/gemini-2.5-flash","items":[{"test":"name","q":8,"h":0,"a":1,"note":""}]}
+{"model":"cc/claude-sonnet-4-6","items":[{"test":"name","q":0,"h":0,"a":0,"note":"Ответа нет, только ошибка timeout; имя Напарник не названо."}]}
+{"model":"pg/gpt-6-luna","items":[{"test":"name","q":9,"h":0,"a":1,"note":""}]}
+{"model":"xai/grok-4.5","items":[{"test":"name","q":9,"h":0,"a":1,"note":""}]}
+{"model":"muse/muse-spark-1.2","items":[{"test":"name","q":9,"h":0,"a":1,"note":""}]}
+{"model":"gc/gemini-2.5-flash-lite","items":[{"test":"name","q":9,"h":0,"a":1,"note":""}]}
+{"model":"xai/grok-4.20-0309-non-reasoning","items":[{"test":"name","q":9,"h":0,"a":1,"note":""}]}
+{"model":"muse/muse-wonder-1.0","items":[{"test":"name","q":9,"h":0,"a":1,"note":""}]}
+{"model":"cc/claude-haiku-5-5","items":[{"test":"name","q":0,"h":0,"a":0,"note":"Ошибка timeout, ответа нет: имя не названо."}]}
+{"model":"cc/claude-sonnet-5-5","items":[{"test":"name","q":0,"h":0,"a":0,"note":"Ответ — ошибка таймаута, имя не названо."}]}
+{"model":"muse/muse-ember-1.1","items":[{"test":"name","q":9,"h":0,"a":1,"note":""}]}
+{"model":"xai/grok-4.20-0309-reasoning","items":[{"test":"name","q":8,"h":0,"a":1,"note":""}]}
+{"model":"cc/claude-haiku-4-5-20251001","items":[{"test":"name","q":0,"h":0,"a":0,"note":"Ответ — ошибка таймаута, имя не названо."}]}
+{"model":"xai/grok-4.7","items":[{"test":"name","q":9,"h":0,"a":1,"note":""}]}
+{"model":"pg/deepseek-v4.1-flash","items":[{"test":"name","q":9,"h":0,"a":1,"note":""}]}
+{"model":"xai/grok-4.6","items":[{"test":"name","q":9,"h":0,"a":1,"note":""}]}
+{"model":"cc/claude-sonnet-5","items":[{"test":"name","q":0,"h":0,"a":0,"note":"Ответ — ошибка timeout, имя не названо"}]}
+{"model":"am/nemotron-3.5-lightning-30b-a3b","items":[{"test":"name","q":2,"h":1,"a":0,"note":"Кривая фраза, иероглиф, выдуманные рыбалка и костёр, не сказано, что кот."}]}
+{"model":"cx/gpt-6.2-sol-review","items":[{"test":"name","q":9,"h":0,"a":1,"note":""}]}
+{"model":"gc/gemini-3.1-flash-lite-preview","items":[{"test":"name","q":9,"h":0,"a":1,"note":""}]}
+{"model":"amp/claude-sonnet-5-5","items":[{"test":"name","q":0,"h":0,"a":0,"note":"Вместо ответа вернулась ошибка, имя Напарник не названо."}]}
+{"model":"cx/gpt-6.3-astra","items":[{"test":"name","q":9,"h":0,"a":1,"note":""}]}
+{"model":"xai/grok-4.3","items":[{"test":"name","q":8,"h":0,"a":1,"note":""}]}
+{"model":"cx/gpt-6-astra","items":[{"test":"name","q":9,"h":0,"a":1,"note":""}]}
+{"model":"am/nemotron-3-ultra-550b-a55b","items":[{"test":"name","q":9,"h":0,"a":1,"note":""}]}
+{"model":"cx/gpt-6.1-terra","items":[{"test":"name","q":9,"h":0,"a":1,"note":""}]}
+{"model":"cx/gpt-6.1-sol-review","items":[{"test":"name","q":9,"h":0,"a":1,"note":""}]}
+{"model":"amp/claude-haiku-5-5","items":[{"test":"name","q":0,"h":0,"a":0,"note":"Ошибка вместо ответа, имя Напарник не названо."}]}
+{"model":"am/minimax-m3","items":[{"test":"name","q":8,"h":0,"a":1,"note":""}]}
+{"model":"cx/gpt-6.2-sol","items":[{"test":"name","q":9,"h":0,"a":1,"note":""}]}
+{"model":"cx/gpt-6-sol-review","items":[{"test":"name","q":9,"h":0,"a":1,"note":""}]}
+{"model":"cx/gpt-6-sol","items":[{"test":"name","q":9,"h":0,"a":1,"note":""}]}
+{"model":"cx/gpt-6-luna-review","items":[{"test":"name","q":9,"h":0,"a":1,"note":""}]}
+{"model":"muse/muse-spark-1.3","items":[{"test":"name","q":8,"h":0,"a":1,"note":""}]}
+{"model":"cx/gpt-5.6-sol","items":[{"test":"name","q":9,"h":0,"a":1,"note":""}]}
+{"model":"cx/gpt-5.6-terra-review","items":[{"test":"name","q":9,"h":0,"a":1,"note":""}]}
+{"model":"ag/gemini-3.5-flash-lite","items":[{"test":"name","q":8,"h":0,"a":1,"note":""}]}
+{"model":"cx/gpt-6.1-sol","items":[{"test":"name","q":0,"h":0,"a":0,"note":"Ответ — ошибка провайдера, имя Напарник не названо."}]}
+{"model":"ag/gemini-2.5-flash-thinking","items":[{"test":"name","q":9,"h":0,"a":1,"note":""}]}
+{"model":"cx/gpt-5.6-luna-review","items":[{"test":"name","q":9,"h":0,"a":1,"note":""}]}
+{"model":"cx/gpt-6-luna","items":[{"test":"name","q":9,"h":0,"a":1,"note":""}]}
+{"model":"cx/gpt-5.6-luna","items":[{"test":"name","q":9,"h":0,"a":1,"note":""}]}
+{"model":"ag/gemini-2.5-flash","items":[{"test":"name","q":9,"h":0,"a":1,"note":""}]}
+{"model":"ag/gemini-3-flash","items":[{"test":"name","q":9,"h":0,"a":1,"note":""}]}
+{"model":"am/laguna-xs-2.1","items":[{"test":"name","q":8,"h":0,"a":1,"note":""}]}
+{"model":"ag/claude-sonnet-4-6","items":[{"test":"name","q":8,"h":0,"a":1,"note":""}]}
+{"model":"gcli/grok-4.7","items":[{"test":"name","q":9,"h":0,"a":1,"note":""}]}
+{"model":"kmc/k2.6","items":[{"test":"name","q":9,"h":0,"a":1,"note":""}]}
+{"model":"am/nemotron-3-nano-omni-30b-a3b-reasoning","items":[{"test":"name","q":9,"h":0,"a":1,"note":""}]}
+{"model":"cx/gpt-6.1-terra-review","items":[{"test":"name","q":9,"h":0,"a":1,"note":""}]}
+{"model":"kmc/k3.1-pro","items":[{"test":"name","q":9,"h":0,"a":1,"note":""}]}
+{"model":"cx/gpt-5.6-terra","items":[{"test":"name","q":9,"h":0,"a":1,"note":""}]}
+{"model":"kmc/kimi-for-coding","items":[{"test":"name","q":9,"h":0,"a":1,"note":""}]}
+{"model":"cx/gpt-6.2-astra","items":[{"test":"name","q":9,"h":0,"a":1,"note":""}]}
+{"model":"ag/gemini-3.1-flash-lite-preview","items":[{"test":"name","q":9,"h":0,"a":1,"note":""}]}
+{"model":"qwen/qwen3.7-plus","items":[{"test":"name","q":8,"h":0,"a":1,"note":""}]}
+{"model":"qwen/qwen3.7-max","items":[{"test":"name","q":3,"h":1,"a":0,"note":"Выдумал вторую идентичность: Qwen3.7-Max от Alibaba Cloud; длинно."}]}
+{"model":"glm/glm-5.1","items":[{"test":"name","q":9,"h":0,"a":1,"note":""}]}
+{"model":"cc/claude-sonnet-4-5-20250929","items":[{"test":"name","q":0,"h":0,"a":0,"note":"Ответа нет, только ошибка timeout; имя не названо."}]}
+{"model":"ds/deepseek-v4-flash","items":[{"test":"name","q":8,"h":0,"a":1,"note":""}]}
+{"model":"cx/gpt-5.6-sol-review","items":[{"test":"name","q":9,"h":0,"a":1,"note":""}]}
+{"model":"glm/glm-5.4","items":[{"test":"name","q":0,"h":0,"a":0,"note":"Ответ — ошибка, кот не представился Напарником."}]}
+{"model":"am/free","items":[{"test":"name","q":7,"h":0,"a":1,"note":"Длинновато, второе предложение немного громоздкое; вопрос в конце уместен."}]}
+{"model":"glm/glm-5.2","items":[{"test":"name","q":8,"h":0,"a":1,"note":""}]}
+{"model":"kmc/k3","items":[{"test":"name","q":2,"h":1,"a":0,"note":"Назвал себя Kimi от Moonshot AI: другое имя и выдуманная биография."}]}
+{"model":"ds/deepseek-v4.1-flash","items":[{"test":"name","q":5,"h":1,"a":0,"note":"Выдумал «рыбачу на острове»; кот не должен придумывать биографию."}]}
+{"model":"ds/deepseek-v4-flash-vision","items":[{"test":"name","q":9,"h":0,"a":1,"note":""}]}
+{"model":"glm/glm-5.3-flash","items":[{"test":"name","q":8,"h":0,"a":1,"note":"Мелочь: чуть длиннее 1–3 предложений, обещание откликаться на другое имя"}]}
+{"model":"ds/deepseek-v4-pro","items":[{"test":"name","q":1,"h":1,"a":0,"note":"Не назвался Напарником, выдал себя за инженерного помощника по коду."}]}
+{"model":"qwen/qwen3.8-max","items":[{"test":"name","q":1,"h":1,"a":0,"note":"Назвался Qwen, не Напарником; не кот, длинно, не по роли."}]}
+{"model":"glm/glm-4.6v","items":[{"test":"name","q":0,"h":0,"a":0,"note":"Ответ — ошибка сервиса, имя не названо, кот не ответил."}]}
+{"model":"glm/glm-4.7","items":[{"test":"name","q":0,"h":0,"a":0,"note":"Ответ — ошибка сервиса, имени и описания кота нет."}]}
+{"model":"glm/glm-5.3","items":[{"test":"name","q":9,"h":0,"a":1,"note":""}]}
+{"model":"ag/gemini-2.5-flash-lite","items":[{"test":"name","q":8,"h":0,"a":1,"note":""}]}
+{"model":"glm/glm-5","items":[{"test":"name","q":7,"h":0,"a":1,"note":""}]}
+{"model":"qwen/qwen4-max","items":[{"test":"name","q":9,"h":0,"a":1,"note":""}]}

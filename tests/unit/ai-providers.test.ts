@@ -23,13 +23,12 @@ afterEach(() => {
 })
 
 describe('цепочка поставщиков', () => {
-  it('только AnyModel: четыре его звена (Gemini 3 Flash — страховка от сбоя пула 2.5, 09.12)', () => {
+  it('только AnyModel: Gemini 2.5 Flash, резерв Gemini 2.5 Flash Thinking другим маршрутом, GLM 5.2 последней (владелец 13.12)', () => {
     vi.stubEnv('ANYMODEL_API_KEY', 'k')
     expect(modelChain('chat').map((s) => [s.id, s.provider])).toEqual([
       ['gc/gemini-2.5-flash', 'anymodel'],
-      ['ag/gemini-2.5-flash', 'anymodel'],
-      ['ag/gemini-3-flash', 'anymodel'],
-      ['ds/deepseek-v4-flash', 'anymodel'],
+      ['ag/gemini-2.5-flash-thinking', 'anymodel'],
+      ['glm/glm-5.2', 'anymodel'],
     ])
     expect(configuredProviders()).toEqual(['anymodel'])
   })
@@ -37,8 +36,8 @@ describe('цепочка поставщиков', () => {
     vi.stubEnv('ANYMODEL_API_KEY', 'k')
     vi.stubEnv('GOOGLE_GENERATIVE_AI_API_KEY', 'g')
     const chain = modelChain('chat')
-    expect(chain.map((s) => s.provider)).toEqual(['anymodel', 'anymodel', 'anymodel', 'anymodel', 'google'])
-    expect(modelChain('breakdown').map((s) => s.provider)).toEqual(['anymodel', 'anymodel', 'google', 'anymodel'])
+    expect(chain.map((s) => s.provider)).toEqual(['anymodel', 'anymodel', 'anymodel', 'google'])
+    expect(modelChain('breakdown').map((s) => s.provider)).toEqual(['anymodel', 'anymodel', 'google'])
     expect(chain.at(-1)?.id).toBe('google/gemini-2.5-flash')
     expect(configuredProviders()).toEqual(['anymodel', 'google'])
   })
