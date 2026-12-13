@@ -2,44 +2,45 @@ import { expect, test, type Page } from '@playwright/test'
 
 /**
  * Клавиатура, которая сжимает окно (13.12, запись экрана владельца из мини-аппа на iPhone): Telegram на iPhone уменьшает
- * само окно, и меню «Дом / Фокус / Мир» всплывало над клавиатурой — на Фокусе ложилось на «Начали», на Доме кот
- * обрезался сверху. Теперь, пока клавиатура открыта, меню спрятано (lib/keyboard-open.ts). Клавиатуру стенд изображает
- * так же, как Telegram: фокус в поле и окно ниже на высоту клавиатуры iPhone.
+ * само окно, экраны высотой «весь экран» сжимались — мир уезжал вверх, кот обрезался, меню «Дом / Фокус / Мир»
+ * всплывало над клавиатурой. Владелец: «ничего не меняется в дизайне, мир не двигается, пока пишу». Теперь экран держит
+ * прежнюю высоту, клавиатура ложится поверх, меню прячется (lib/keyboard-open.ts). Клавиатуру стенд изображает так же,
+ * как Telegram: фокус в поле и окно ниже на высоту клавиатуры iPhone.
  */
 const W = 393
 const H = 852
 const KB = 336
 
-async function openKeyboard(page: Page, field: string) {
-  await page.locator(field).first().focus()
-  await page.setViewportSize({ width: W, height: H - KB })
-}
-
 const nav = (page: Page) => page.locator('nav[data-app-nav]')
+const box = async (page: Page, sel: string) => {
+  const b = (await page.locator(sel).first().boundingBox())!
+  return { x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.width), h: Math.round(b.height) }
+}
 
 test.use({ viewport: { width: W, height: H } })
 
-test('Фокус: клавиатура сжала окно — меню спрятано, «Начали» целиком над клавиатурой; закрыли — меню на месте', async ({ page }) => {
-  await page.goto('/app/session')
-  await expect(nav(page)).toBeVisible()
-  await openKeyboard(page, 'input[aria-label]')
-  await expect(nav(page)).toBeHidden()
-  const start = await page.getByRole('button', { name: /Начали/ }).first().boundingBox()
-  expect(start!.y + start!.height).toBeLessThanOrEqual(H - KB)
-  await page.locator('input[aria-label]').first().blur()
-  await page.setViewportSize({ width: W, height: H })
-  await expect(nav(page)).toBeVisible()
-})
-
-test('Дом: клавиатура сжала окно — меню спрятано, кот не обрезан сверху', async ({ page }) => {
-  await page.goto('/app')
-  await openKeyboard(page, '#home-task')
-  await expect(nav(page)).toBeHidden()
-  const cat = await page.locator('.home-cat').first().boundingBox()
-  expect(cat!.y).toBeGreaterThanOrEqual(0)
-  const go = await page.getByRole('link', { name: /Разломать на шаг/ }).boundingBox()
-  expect(go!.y + go!.height).toBeLessThanOrEqual(H - KB)
-})
+for (const [name, url, field, cat] of [
+  ['Дом', '/app', '#home-task', '.home-cat'],
+  ['Фокус', '/app/session', 'input[aria-label]', '.vt-cat'],
+] as const) {
+  test(`${name}: клавиатура сжала окно — кот, поле и сцена стоят где стояли, меню спрятано; закрыли — всё как было`, async ({ page }) => {
+    await page.goto(url)
+    await expect(nav(page)).toBeVisible()
+    await page.waitForTimeout(300)
+    const before = { cat: await box(page, cat), field: await box(page, field), scene: await box(page, 'main img, [aria-hidden] img') }
+    await page.locator(field).first().focus()
+    await page.setViewportSize({ width: W, height: H - KB })
+    await expect(nav(page)).toBeHidden()
+    await page.waitForTimeout(300)
+    expect({ cat: await box(page, cat), field: await box(page, field), scene: await box(page, 'main img, [aria-hidden] img') }).toEqual(before)
+    // поле над клавиатурой: строка с курсором видна
+    expect(before.field.y + 24).toBeLessThan(H - KB)
+    await page.locator(field).first().blur()
+    await page.setViewportSize({ width: W, height: H })
+    await expect(nav(page)).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.style.getPropertyValue('--vh'))).toBe('')
+  })
+}
 
 test('в браузере, где клавиатура окно не сжимает (Safari), меню остаётся как было', async ({ page }) => {
   await page.goto('/app/session')
