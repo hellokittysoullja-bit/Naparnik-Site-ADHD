@@ -12,7 +12,7 @@ export const metadata: Metadata = {
 export default function SessionPage() {
   preloadCatPoster() // кот — самый крупный элемент экрана, а сам экран появляется только после загрузки кода
   return (
-    <main className="session-main app-page-enter flex min-h-dvh flex-col pb-[calc(4.5rem+var(--sab))]">
+    <main className="session-main app-page-enter flex min-h-[var(--vh,100dvh)] flex-col pb-[calc(4.5rem+var(--sab))]">
       <FocusScene />
       <Suspense fallback={null}>
         <FocusSession />

@@ -1,5 +1,6 @@
 'use client'
 
+import { KB_EVENT, layoutHeight } from '@/lib/keyboard-open'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { flushSync } from 'react-dom'
 import { useFirstFrameReady } from '@/lib/first-frame'
@@ -176,15 +177,20 @@ async function spliceQueue(task: string, rest: string[]) {
   await saveStepQueue(task, rest)
 }
 
-/** экран не ниже px (по CSS-высоте окна); подписка на смену — поворот, строка Safari */
+/** экран не ниже px (по CSS-высоте окна; под клавиатурой — по высоте до неё, lib/keyboard-open.ts); подписка на смену —
+ *  поворот, строка Safari, клавиатура */
 function useMinHeight(px: number) {
   return useSyncExternalStore(
     (cb) => {
       const m = window.matchMedia(`(min-height: ${px}px)`)
       m.addEventListener('change', cb)
-      return () => m.removeEventListener('change', cb)
+      window.addEventListener(KB_EVENT, cb)
+      return () => {
+        m.removeEventListener('change', cb)
+        window.removeEventListener(KB_EVENT, cb)
+      }
     },
-    () => window.matchMedia(`(min-height: ${px}px)`).matches,
+    () => layoutHeight() >= px,
     () => true,
   )
 }
@@ -1260,20 +1266,20 @@ export function FocusSession() {
         ? 'Секунду, *разламываю*…'
         : buildSetupLine(prefilledStep, priorSessions, companionName)
     return (
-      <div ref={setupRef} data-rv={reveal ? 'playing' : undefined} data-stage={stage ? '' : undefined} data-vt-arrived="focus" className={`relative z-10 mx-auto flex w-full max-w-md flex-1 flex-col px-4 pb-5 ${deal ? 'pt-2' : 'pt-5'} ${deal && !stage ? 'max-h-[calc(100dvh-4.5rem-var(--sab))] min-h-0' : ''}`}>
+      <div ref={setupRef} data-rv={reveal ? 'playing' : undefined} data-stage={stage ? '' : undefined} data-vt-arrived="focus" className={`relative z-10 mx-auto flex w-full max-w-md flex-1 flex-col px-4 pb-5 ${deal ? 'pt-2' : 'pt-5'} ${deal && !stage ? 'max-h-[calc(var(--vh,100dvh)-4.5rem-var(--sab))] min-h-0' : ''}`}>
         <h1 className="sr-only">Фокус-сессия: выбери первый шаг</h1>
         {/* Сцена: реплика сверху, кот под ней — крупный и внизу, прямо над полем (владелец 16.11). Размер от высоты экрана:
             на 360×640 кнопка старта не уходит под меню */}
         {/* В «деле» на низком экране (ниже 700 px — iPhone с панелями Safari) кот маленький и сбоку от пузыря, иначе — под ним:
             так весь экран дела с кнопкой старта помещается над меню (владелец 17.11). Место пузыря — на две строки всегда:
             смена реплики («Сейчас расколю!» → квитанция) ничего не сдвигает. Справа сверху луна — пузырь её не закрывает */}
-        <div className={stage ? 'flex flex-1 flex-col items-center justify-center pb-[117px]' : deal ? 'flex flex-none flex-col items-center justify-end gap-1 [@media(max-height:699px)]:flex-row-reverse [@media(max-height:699px)]:items-end [@media(max-height:699px)]:gap-2' : 'flex flex-1 flex-col items-center justify-end gap-1'}>
+        <div className={stage ? 'flex flex-1 flex-col items-center justify-center pb-[117px]' : deal ? 'flex flex-none flex-col items-center justify-end gap-1 short-699:flex-row-reverse short-699:items-end short-699:gap-2' : 'flex flex-1 flex-col items-center justify-end gap-1'}>
           {/* Пузырь стоит на месте, меняется только реплика в нём (16.11, покадровая съёмка): раньше он целиком уходил и
               приходил заново (AnimatePresence mode="wait"), и между репликами ~0,25 с кот был без пузыря */}
           {/* в деле пузырь стоит над своим местом (absolute): его высота не влияет на раскладку вообще — ни смена реплики,
               ни лишняя строка (на медленном CI старая и новая реплика на миг стояли вместе и сдвигали экран) */}
-          <div className={stage ? 'relative h-[4.25rem] w-full shrink-0' : deal ? 'relative h-[4.25rem] w-full [@media(max-height:699px)]:min-w-0 [@media(max-height:699px)]:flex-1' : 'contents'}>
-          <p data-rv-bubble className={`glass text-balance rounded-2xl px-4 py-2 text-center font-sans text-[0.95rem] leading-relaxed ${stage ? 'absolute inset-x-0 bottom-1 mx-auto w-fit max-w-[min(20rem,calc(100%-2rem))]' : deal ? 'absolute inset-x-0 bottom-0 mx-auto w-fit max-w-[min(20rem,calc(100%-9rem))] [@media(max-height:699px)]:right-[3.75rem] [@media(max-height:699px)]:mx-0 [@media(max-height:699px)]:max-w-none [@media(max-height:699px)]:px-3 [@media(max-height:699px)]:text-left' : 'max-w-80'}`}>
+          <div className={stage ? 'relative h-[4.25rem] w-full shrink-0' : deal ? 'relative h-[4.25rem] w-full short-699:min-w-0 short-699:flex-1' : 'contents'}>
+          <p data-rv-bubble className={`glass text-balance rounded-2xl px-4 py-2 text-center font-sans text-[0.95rem] leading-relaxed ${stage ? 'absolute inset-x-0 bottom-1 mx-auto w-fit max-w-[min(20rem,calc(100%-2rem))]' : deal ? 'absolute inset-x-0 bottom-0 mx-auto w-fit max-w-[min(20rem,calc(100%-9rem))] short-699:right-[3.75rem] short-699:mx-0 short-699:max-w-none short-699:px-3 short-699:text-left' : 'max-w-80'}`}>
             {/* реплика сменяется на месте: новая сразу вместо старой и коротко проявляется. Раньше старая уходила через
                 AnimatePresence и на миг стояла вместе с новой — в пузыре было две реплики сразу (скриншот владельца 17.11) */}
             <motion.span
@@ -1301,7 +1307,7 @@ export function FocusSession() {
               stage
                 ? `${CAT_STAGE} z-10 -mb-[14px] -mt-10`
                 : deal
-                  ? `${tall ? 'size-[clamp(80px,calc((var(--cat-vh)_-_670px)*1.05),176px)]' : 'size-[clamp(67px,calc((var(--cat-vh)_-_628px)*1.05),176px)] [@media(max-height:699px)]:size-[67px]'} -mt-3 [@media(max-height:699px)]:mt-0`
+                  ? `${tall ? 'size-[clamp(80px,calc((var(--cat-vh)_-_670px)*1.05),176px)]' : 'size-[clamp(67px,calc((var(--cat-vh)_-_628px)*1.05),176px)] short-699:size-[67px]'} -mt-3 short-699:mt-0`
                   : // выбор шага: кот +10 % и ещё +5 % (владелец 22.11); пузырь — на 16 px выше ушей при любом размере кота (уши — на 0,32
                     // высоты холста; отступ от высоты экрана в мини-аппе клал пузырь на уши — скриншот владельца 22.11)
                     '[--fcat:clamp(162px,calc((var(--cat-vh)_-_536px)*1.155),305px)] mb-4 mt-[calc(12px_-_var(--fcat)*0.32)]'
@@ -1720,7 +1726,7 @@ export function FocusSession() {
               убывает, на её конце искра). Видимое, убывающее количество времени — приём Time Timer при слепоте ко времени.
               Трек и дуга — два отдельных <svg>: свечение — фильтр на целом <svg> дуги, его применяет видеокарта (14.11);
               искра — HTML-обёртка, которая поворачивается вместе со временем (transform, без перерисовки). */}
-          <div className="focus-ring-wrap relative mt-[clamp(1.25rem,5dvh,4.5rem)] mb-[clamp(0.5rem,3dvh,2rem)] flex items-center justify-center [@media(max-height:600px)]:mt-5 [@media(max-height:600px)]:mb-1">
+          <div className="focus-ring-wrap relative mt-[clamp(1.25rem,5dvh,4.5rem)] mb-[clamp(0.5rem,3dvh,2rem)] flex items-center justify-center short-600:mt-5 short-600:mb-1">
             <svg className="pointer-events-none absolute -left-4 -top-4 size-[calc(100%+2rem)]" viewBox="0 0 156 156" aria-hidden="true">
               <circle cx="78" cy="78" r="72" fill="none" stroke="color-mix(in oklab, var(--foreground) 14%, transparent)" strokeWidth="6.5" />
             </svg>
@@ -1787,7 +1793,7 @@ export function FocusSession() {
           {/* Под цифрами — как у Tiimo: «+5» и пауза рядом с временем, всегда на месте (в прототипе «+5» появлялась только
               в последние 5 минут — у источника она есть всю сессию: продлить хочется в любой момент, когда пошло).
               Третья — «мысль»: отвлёкся — записал, таймер идёт. Подписи под значками: значок без слова пришлось бы угадывать */}
-          <div className="mt-2 flex items-start justify-center gap-5 [@media(max-height:600px)]:mt-0">
+          <div className="mt-2 flex items-start justify-center gap-5 short-600:mt-0">
             <RoundControl label="+5 мин" onClick={plusFive} ariaLabel="Добавить пять минут">
               <span className="font-mono text-[15px] font-bold">+5</span>
             </RoundControl>
@@ -1805,7 +1811,7 @@ export function FocusSession() {
               <NotebookPen className="size-[19px]" aria-hidden="true" />
             </RoundControl>
           </div>
-          <div className={`mt-2 flex min-h-[52px] w-full items-center justify-center ${thoughtOpen ? '' : '[@media(max-height:600px)]:hidden'}`}>
+          <div className={`mt-2 flex min-h-[52px] w-full items-center justify-center ${thoughtOpen ? '' : 'short-600:hidden'}`}>
             {thoughtOpen ? (
               // «Отвлёкся»: мысль не держим в голове и не бросаем дело — кладём в записку, таймер идёт
               <form

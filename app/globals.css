@@ -3,6 +3,39 @@
 @import "./shadcn-tailwind.css";
 
 @custom-variant dark (&:is(.dark *));
+/* «Низкий экран» по высоте окна (было [@media(max-height:N)]). Пока клавиатура сжала окно (lib/keyboard-open.ts, 13.12),
+   решает высота окна ДО клавиатуры (атрибуты data-kb-N), иначе раскладка Дома и Фокуса перестраивалась бы под клавиатурой */
+@custom-variant short-600 {
+  @media (max-height: 600px) {
+    html:not([data-kb]) & {
+      @slot;
+    }
+  }
+  html[data-kb-600] & {
+    @slot;
+  }
+}
+@custom-variant short-620 {
+  @media (max-height: 620px) {
+    html:not([data-kb]) & {
+      @slot;
+    }
+  }
+  html[data-kb-620] & {
+    @slot;
+  }
+}
+@custom-variant short-699 {
+  @media (max-height: 699px) {
+    html:not([data-kb]) & {
+      @slot;
+    }
+  }
+  html[data-kb-699] & {
+    @slot;
+  }
+}
+
 
 /* Шрифты сайта (Manrope, Caveat, вшитые подмножества первого экрана, запасные) — app/fonts.css,
    генерирует design/fonts/build.py */
@@ -70,7 +103,7 @@
   /* высота, от которой считается размер кота (22.11, владелец: «в мини-аппе кот такой же, как на сайте»). В браузере —
      100dvh, как было; в мини-аппе на весь экран — без шапки и кнопок Telegram сверху, полоски «домой» снизу и ещё
      50px (столько у Safari на iPhone съедает нижняя панель сверх полоски «домой»), иначе кот там на треть крупнее */
-  --cat-vh: 100dvh;
+  --cat-vh: var(--vh, 100dvh);
   --background: oklch(0.17 0.008 130);
   --foreground: oklch(0.96 0.008 110);
   --card: oklch(0.21 0.01 130);
@@ -1679,7 +1712,7 @@ body[data-focus-immersive] .session-main {
   /* Идёт сессия — экран ровно по видимой высоте и не прокручивается (iPhone владельца 13.11: справа была полоса
      прокрутки). dvh — видимая область Safari вместе с адресной строкой; vh там больше видимого, и любой отступ в vh
      делал страницу длиннее экрана. Всё содержимое Фокуса помещается по замерам от 375×553 (e2e/onboarding-v2). */
-  height: 100dvh;
+  height: var(--vh, 100dvh);
   min-height: 0;
   overflow: hidden;
 }
@@ -2520,7 +2553,7 @@ html[data-tg] {
   --sab: max(env(safe-area-inset-bottom, 0px), var(--tg-sab, 0px));
 }
 html[data-tg-fs] {
-  --cat-vh: calc(100dvh - var(--sat) - var(--sab) - 50px);
+  --cat-vh: calc(var(--vh, 100dvh) - var(--sat) - var(--sab) - 50px);
 }
 
 /* Предметы перед котом (components/cat-props.tsx, 22.11): дышат вместе с котом, свет экрана мерцает в ритме печати,
@@ -2541,9 +2574,26 @@ html[data-tg-fs] {
    кот был даже меньше, чем на сайте (~154 px против ~180). Здесь кот до 230 px от свободной высоты (низ блока тот же),
    луна чуть крупнее. В браузере ничего не меняется */
 html[data-tg-fs] .home-cat {
-  width: clamp(96px, calc(100dvh - var(--sat) - var(--sab) - 488px), 230px);
-  height: clamp(96px, calc(100dvh - var(--sat) - var(--sab) - 488px), 230px);
+  width: clamp(96px, calc(var(--vh, 100dvh) - var(--sat) - var(--sab) - 488px), 230px);
+  height: clamp(96px, calc(var(--vh, 100dvh) - var(--sat) - var(--sab) - 488px), 230px);
 }
 html[data-tg-fs] .home-moon {
   width: clamp(94px, 29vw, 126px);
+}
+
+/* Клавиатура сжала окно (мини-апп Telegram на iPhone, Chrome на Android; признак и --vh ставит lib/keyboard-open.ts,
+   13.12, владелец: «ничего не меняется в дизайне, мир не двигается, пока пишу»). Экраны держат прежнюю высоту
+   (--vh — высота окна до клавиатуры, вместо 100dvh), клавиатура ложится поверх, как в Safari. Меню, прибитое к низу окна,
+   иначе всплыло бы над клавиатурой — прячется, как оно и так было бы скрыто под ней */
+html[data-kb] nav[data-app-nav] {
+  display: none;
+}
+/* фон-сцена, прибитая к окну, тоже держит прежнюю высоту: картинка не пересчитывает кадр */
+html[data-kb] .kb-freeze {
+  bottom: auto;
+  height: var(--vh);
+}
+/* переписка и «Не могу начать» — как в мессенджере: поле поднимается над клавиатурой, отступ под меню не нужен */
+html[data-kb] .kb-pad {
+  padding-bottom: 0.75rem !important;
 }
