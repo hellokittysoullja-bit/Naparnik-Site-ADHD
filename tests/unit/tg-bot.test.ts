@@ -274,7 +274,9 @@ describe('бот: «Разбей …» — база готовых планов 
     expect(talked).toBe(0)
     const planMsg = r.sent.find((s) => String(s.body.text).startsWith('<b>🐾 '))!
     expect(planMsg.body.parse_mode).toBe('HTML')
-    expect(planMsg.body.text).toBe('<b>🐾 Помыть посуду</b>\n\n🪄 Котик разломал на <b>3 микрошага:</b>\n\n<b>1. Собрать посуду в раковину</b> (первый шаг)\n<b>2. Помыть тарелки</b>\n<b>3. Вытереть стол</b>\n\n🐈 Начнём с первого. Котик рядом')
+    expect(planMsg.body.text).toBe('<b>🐾 Помыть посуду</b>\n🪄 Котик разломал на <b>3 микрошага</b>\n░░░░░░░░░░ 0 из 3\n\n👉 <b>1. Собрать посуду в раковину</b> (первый шаг)\n2. Помыть тарелки\n3. Вытереть стол')
+    // под разбивкой нет вопроса про напоминания (владелец 13.12)
+    expect(r.texts()).not.toContain(T.askRemind)
     const u = await r.store.getUser(CHAT)
     expect(u?.task).toBe('Помыть посуду')
     expect(u?.steps).toHaveLength(3)
@@ -292,7 +294,7 @@ describe('бот: «Разбей …» — база готовых планов 
     expect(edits).toHaveLength(1)
     expect(edits[0].body.message_id).toBe(77)
     expect(edits[0].body.reply_markup).toEqual(planMsg.body.reply_markup)
-    expect(String(edits[0].body.text)).toContain('<b>1. Собрать посуду в раковину</b> (первый шаг) · 2\u00a0мин')
+    expect(String(edits[0].body.text)).toContain('👉 <b>1. Собрать посуду в раковину</b> (первый шаг) · <b>2\u00a0мин</b>\n2. Помыть тарелки · <b>10\u00a0мин</b>')
     expect(String(edits[0].body.text)).toMatch(/⏱ Всего около 1\u00a0ч\u00a042\u00a0мин\. Начнёшь сейчас, управишься примерно к \d\d:\d\d/)
     expect(r.sent.slice(before).some((s) => s.method === 'sendMessage')).toBe(false)
     // второе нажатие на уже оценённом — текст тот же, правки нет
@@ -351,8 +353,8 @@ describe('бот: «Разбей …» — база готовых планов 
     await r.msg('Разбей помыть посуду')
     const want = readyPlan('помыть посуду')!.value
     const plan = r.texts().find((t) => t.startsWith('<b>🐾 Помыть посуду</b>'))!
-    expect(plan).toContain(`<b>1. ${want.steps[0]}</b> (первый шаг)`)
-    expect(plan.split('\n').filter((l) => /^<b>\d+\. /.test(l))).toHaveLength(want.steps.length)
+    expect(plan).toContain(`👉 <b>1. ${want.steps[0]}</b> (первый шаг)`)
+    expect(plan.split('\n').filter((l) => /^(👉 <b>)?\d+\. /u.test(l))).toHaveLength(want.steps.length)
     // минут в плане нет — они только после «Оценить время» (владелец 22.11)
     expect(plan).not.toMatch(/мин|<i>/)
   })
@@ -390,7 +392,7 @@ describe('бот: нижняя кнопка «🐾 Разбить задачу»
     await r.msg('помыть посуду')
     expect(asked).toEqual(['помыть посуду'])
     expect(talked).toBe(0)
-    expect(r.texts().some((t) => t.startsWith('<b>🐾 помыть посуду</b>\n\n🪄 Котик разломал на <b>3 микрошага:</b>'))).toBe(true)
+    expect(r.texts().some((t) => t.startsWith('<b>🐾 помыть посуду</b>\n🪄 Котик разломал на <b>3 микрошага</b>\n░░░░░░░░░░ 0 из 3'))).toBe(true)
     // ожидание снято: следующее сообщение снова разговор с котом
     expect((await r.store.getUser(CHAT))?.awaiting).toBeNull()
     await r.msg('спасибо')
@@ -413,14 +415,15 @@ describe('бот: нижняя кнопка «🐾 Разбить задачу»
 })
 
 describe('бот: оформление плана (владелец 22.11)', () => {
-  it('без минут: жирное название, «Котик разломал на N микрошагов:», жирные шаги, «(первый шаг)» обычным; без курсива', async () => {
+  it('без минут (13.12): название и «Котик разломал» без пустой строки и двоеточия, шкала 0 из N, жирный только первый шаг с 👉, без «Начнём с первого»', async () => {
     const { planText } = await import('@/lib/tg/bot')
     expect(planText('Покакать', ['Дойти до туалета', 'Раздеться и сесть'])).toBe(
-      '<b>🐾 Покакать</b>\n\n🪄 Котик разломал на <b>2 микрошага:</b>\n\n<b>1. Дойти до туалета</b> (первый шаг)\n<b>2. Раздеться и сесть</b>\n\n🐈 Начнём с первого. Котик рядом',
+      '<b>🐾 Покакать</b>\n🪄 Котик разломал на <b>2 микрошага</b>\n░░░░░░░░░░ 0 из 2\n\n👉 <b>1. Дойти до туалета</b> (первый шаг)\n2. Раздеться и сесть',
     )
     expect(planText('Д', ['a'])).not.toContain('<i>')
-    expect(planText('Д', ['a'])).toContain('1 микрошаг:')
-    expect(planText('Дело', Array.from({ length: 12 }, (_, i) => `Шаг ${i + 1}`))).toContain('<b>12 микрошагов:</b>\n\n<b>1. Шаг 1</b>')
+    expect(planText('Д', ['a'])).toContain('<b>1 микрошаг</b>\n')
+    expect(planText('Д', ['a'])).not.toContain('Начнём')
+    expect(planText('Дело', Array.from({ length: 12 }, (_, i) => `Шаг ${i + 1}`))).toContain('<b>12 микрошагов</b>\n░░░░░░░░░░ 0 из 12\n\n👉 <b>1. Шаг 1</b> (первый шаг)\n2. Шаг 2\n')
   })
   it('«Оценить время»: долгое ожидание отдельно от работы, «управишься к» тогда не обещаем (22.11)', async () => {
     const { planText, timing } = await import('@/lib/tg/bot')
@@ -436,16 +439,20 @@ describe('бот: оформление плана (владелец 22.11)', () 
     const { planText } = await import('@/lib/tg/bot')
     const t = planText('<b>я</b> & ты', ['Открыть <a href="x">ссылку</a>', 'Два'])
     expect(t).toContain('<b>🐾 &lt;b&gt;я&lt;/b&gt; &amp; ты</b>')
-    expect(t).toContain('<b>1. Открыть &lt;a href="x"&gt;ссылку&lt;/a&gt;</b> (первый шаг)')
+    expect(t).toContain('👉 <b>1. Открыть &lt;a href="x"&gt;ссылку&lt;/a&gt;</b> (первый шаг)')
   })
   it('план читается обратно из текста сообщения — и после оценки времени тоже', async () => {
     const { planText, parsePlanMessage } = await import('@/lib/tg/bot')
     const plain = (h: string) => h.replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')
     const steps = ['Собрать посуду (всю)', 'Помыть · быстро', 'Вытереть стол']
-    const want = { title: 'Помыть посуду', steps }
+    const want = { title: 'Помыть посуду', steps, done: 0 }
     expect(parsePlanMessage(plain(planText('Помыть посуду', steps)))).toEqual(want)
     expect(parsePlanMessage(plain(planText('Помыть посуду', steps, { minutes: [2, 10, 90], total: 102, at: '15:40' })))).toEqual(want)
     expect(parsePlanMessage('Шаг 2 из 3: «Помыть».')).toBeNull()
+    // шкала переживает «Оценить время»; старый вид плана (до 13.12) тоже читается
+    expect(parsePlanMessage(plain(planText('Помыть посуду', steps, undefined, 2)))?.done).toBe(2)
+    expect(planText('Д', ['a', 'b', 'c', 'd', 'e'], undefined, 2)).toContain('▓▓▓▓░░░░░░ 2 из 5')
+    expect(parsePlanMessage('🐾 Помыть посуду\n\n🪄 Котик разломал на 3 микрошага:\n\n1. Собрать посуду (всю) (первый шаг)\n2. Помыть · быстро\n3. Вытереть стол\n\n🐈 Начнём с первого. Котик рядом')).toEqual(want)
   })
 })
 
@@ -524,7 +531,7 @@ describe('бот: полоска «котик разбивает задачу» 
     const first = ev.find((s) => s.method === 'sendMessage')!
     expect(first.body.text).toBe('🐈 котик разбивает задачу...\n[░░░░░░░░░░] 0%')
     const edits = ev.filter((s) => s.method === 'editMessageText')
-    expect(edits.map((e) => String(e.body.text).split('\n').filter(Boolean)[1] ?? '')).toEqual(['[▓▓▓░░░░░░░] 30%', '[▓▓▓▓▓▓░░░░] 60%', '[▓▓▓▓▓▓▓▓▓░] 90%', '[▓▓▓▓▓▓▓▓▓▓] 100%', '🪄 Котик разломал на <b>3 микрошага:</b>'])
+    expect(edits.map((e) => String(e.body.text).split('\n').filter(Boolean)[1] ?? '')).toEqual(['[▓▓▓░░░░░░░] 30%', '[▓▓▓▓▓▓░░░░] 60%', '[▓▓▓▓▓▓▓▓▓░] 90%', '[▓▓▓▓▓▓▓▓▓▓] 100%', '🪄 Котик разломал на <b>3 микрошага</b>'])
     // все правки — того же сообщения; последняя — план с разметкой и кнопками
     expect(new Set(edits.map((e) => e.body.message_id)).size).toBe(1)
     const last = edits.at(-1)!
