@@ -53,26 +53,27 @@ const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
 const dur = (m: number) => shortDuration(m).replace(/ /g, '\u00a0')
 
 /**
- * Весь план (владелец 22.11), разметка HTML; минуты — только после «Оценить время» (тогда и итог с часом конца):
+ * Весь план (владелец 22.11, вид — 13.12), разметка HTML; минуты — только после «Оценить время» (жирные, с итогом и часом конца):
  * <b>🐾 Помыть посуду</b>
+ * 🪄 Котик разломал на <b>7 микрошагов</b>
+ * ░░░░░░░░░░ 0 из 7
  *
- * 🪄 Котик разломал на <b>7 микрошагов:</b>
- *
- * <b>1. Собрать всю грязную посуду</b> (первый шаг)
- * <b>2. …</b>
- *
- * 🐈 Начнём с первого. Котик рядом
+ * 👉 <b>1. Собрать всю грязную посуду</b> (первый шаг)
+ * 2. …
  */
 export const PLAN_HEAD = '🐾 '
 const FIRST = ' (первый шаг)'
 const MIN_SEP = ' · '
+const POINT = '👉 '
 export type PlanTiming = { minutes: number[]; total: number; at?: string; wait?: number }
 
-export function planText(title: string, steps: string[], timing?: PlanTiming) {
+export function planText(title: string, steps: string[], timing?: PlanTiming, done = 0) {
   const n = steps.length
   const lines = steps.map((s, i) => {
     const m = timing?.minutes[i]
-    return `<b>${i + 1}. ${esc(s)}</b>${i === 0 ? FIRST : ''}${m ? `${MIN_SEP}${dur(m)}` : ''}`
+    const time = m ? `${MIN_SEP}<b>${dur(m)}</b>` : ''
+    // жирный только первый шаг, перед ним палец (владелец 13.12)
+    return i === 0 ? `${POINT}<b>1. ${esc(s)}</b>${FIRST}${time}` : `${i + 1}. ${esc(s)}${time}`
   })
   // долгое ожидание (сохнет ночь, ждать решения) — не твоё время: отдельно, и «управишься к» тогда не обещаем
   const total = timing
@@ -80,22 +81,35 @@ export function planText(title: string, steps: string[], timing?: PlanTiming) {
       ? `\n⏱ Твоей работы около ${dur(timing.total)}, и ждать ещё около ${dur(timing.wait)}`
       : `\n⏱ Всего около ${dur(timing.total)}${timing.at ? `. Начнёшь сейчас, управишься примерно к ${timing.at}` : ''}`
     : ''
-  return `<b>${PLAN_HEAD}${esc(title)}</b>\n\n🪄 Котик разломал на <b>${n} ${plural(n, 'микрошаг', 'микрошага', 'микрошагов')}:</b>\n\n${lines.join('\n')}${total}\n\n🐈 Начнём с первого. Котик рядом`
+  return `<b>${PLAN_HEAD}${esc(title)}</b>\n🪄 Котик разломал на <b>${n} ${plural(n, 'микрошаг', 'микрошага', 'микрошагов')}</b>\n${planBar(done, n)}\n\n${lines.join('\n')}${total}`
+}
+
+/** Шкала дела под заголовком: «░░░░░░░░░░ 0 из 7», всегда 10 делений — длинный план не растягивает строку */
+export function planBar(done: number, n: number) {
+  const k = n > 0 ? Math.round((Math.min(done, n) / n) * 10) : 0
+  return `${'▓'.repeat(k)}${'░'.repeat(10 - k)} ${Math.min(done, n)} из ${n}`
 }
 
 /**
  * План обратно из текста самого сообщения (Telegram отдаёт его без разметки): «Оценить время» считает ровно тот план,
  * под которым нажата кнопка, а не тот, что сейчас в записи человека — нажатие на старом плане не перепутает дела
  */
-export function parsePlanMessage(text: string | undefined): { title: string; steps: string[] } | null {
+export function parsePlanMessage(text: string | undefined): { title: string; steps: string[]; done: number } | null {
   if (!text) return null
   // пустые строки «воздуха» между названием, подзаголовком и шагами не считаются
   const lines = text.split('\n').filter((l) => l.trim())
   if (!lines[0]?.startsWith(PLAN_HEAD) || !/^🪄 Котик разломал на /.test(lines[1] ?? '')) return null
   const title = lines[0].slice(PLAN_HEAD.length).trim()
   const steps: string[] = []
+  let done = 0
   for (const line of lines.slice(2)) {
-    const m = line.match(/^(\d+)\. (.+)$/)
+    // шкала «▓▓░░ 1 из 7» под заголовком (с 13.12) — не шаг
+    const bar = !steps.length && line.match(/^[▓░]+ (\d+) из \d+$/)
+    if (bar) {
+      done = Number(bar[1])
+      continue
+    }
+    const m = line.replace(/^👉 /u, '').match(/^(\d+)\. (.+)$/)
     if (!m) break
     if (Number(m[1]) !== steps.length + 1) return null
     // хвост «· 2 мин» прошлой оценки и пометка первого шага — не часть шага
@@ -103,7 +117,7 @@ export function parsePlanMessage(text: string | undefined): { title: string; ste
     if (step.endsWith(FIRST)) step = step.slice(0, -FIRST.length)
     steps.push(step.trim())
   }
-  return title && steps.length ? { title, steps } : null
+  return title && steps.length ? { title, steps, done } : null
 }
 
 /** Минуты и час конца: та же оценка, что у сайта (deps.estimate → lib/ai/agents/estimate.ts) */
@@ -770,12 +784,10 @@ async function breakAndOffer(d: Deps, u: TgUser, task: string, whole: boolean) {
   // ответ остаётся в переписке: «а второй шаг какой?» кот поймёт из истории
   if (whole) remember(u, 'cat', plain(msg), d.now())
   await d.store.saveUser(u)
-  // полоска превращается в план тем же сообщением; не вышло (сообщение удалили, сеть) — план приходит новым
-  if (progress && (await progress.become(msg, stepKeyboard(d, u), true))) {
-    if (u.hour === undefined) await say(d, chat, T.askRemind, remindKeyboard())
-    return
-  }
-  await offerStep(d, u, msg, whole)
+  // полоска превращается в план тем же сообщением; не вышло (сообщение удалили, сеть) — план приходит новым.
+  // Вопроса «Хочешь, буду звать раз в день?» под разбивкой нет (владелец 13.12: «не спамить, когда разбиваю задачу»)
+  if (progress && (await progress.become(msg, stepKeyboard(d, u), true))) return
+  await say(d, chat, msg, stepKeyboard(d, u), whole)
 }
 
 /** Фраза похожа на дело, а не на чувство: первое слово — глагол в неопределённой форме («помыть», «записаться») */
@@ -906,7 +918,7 @@ async function estimateHere(d: Deps, q: NonNullable<TgUpdate['callback_query']>,
   let text: string | null = null
   if (plan) {
     const t = timing(d, plan.title, plan.steps, u.tz, now)
-    if (t) html = planText(plan.title, plan.steps, t)
+    if (t) html = planText(plan.title, plan.steps, t, plan.done)
   } else {
     const line = estimateLine(d, u, now)
     // строка прошлой оценки заменяется, а не копится
