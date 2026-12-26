@@ -1,7 +1,8 @@
 /**
  * Сцены идущей сессии (владелец 26.12: «сделай день при фокусе, свою сцену и ещё 5 вариантов в стиле фото»; образец — Cat on
  * Chair: сцена и есть экран, кот сидит на своём месте). Рисунки — public/scene/day, мелки и гуашь, кота на них НЕТ:
- * кот всюду один, кукла из эталона, он садится поверх. `night` — прежний экран с кольцом на ночной сцене,
+ * кот всюду один, кукла из эталона, он садится поверх. `night` — экран с кольцом, по умолчанию: его фоны
+ * чередуются сами (lib/ring-bg.ts),
  * `calm` — «Без фона»: ровная бумага, ничего не движется (components/focus-calm.tsx).
  *
  * seat — где у кота лапы: доли ширины и высоты рисунка (941×1672). top/bottom — цвет краёв: им красится шапка Telegram
@@ -32,7 +33,7 @@ export const DAY_SCENES: readonly DayScene[] = [
 ]
 
 export const FOCUS_SCENE_KEY = 'naparnik:focusScene'
-export const DEFAULT_SCENE: FocusSceneKey = 'glade'
+export const DEFAULT_SCENE: FocusSceneKey = 'night'
 
 export const dayScene = (key: FocusSceneKey): DayScene | null => DAY_SCENES.find((s) => s.key === key) ?? null
 export const sceneSrc = (key: DayScene['key'], size: '' | 'mini' | 'wide' = '') => `/scene/day/${key}${size && `-${size}`}.webp`

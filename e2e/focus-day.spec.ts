@@ -12,15 +12,85 @@ async function running(page: Page, scene?: string) {
   await expect(page.getByRole('timer')).toBeVisible({ timeout: 10_000 })
 }
 
-test('старт: день по умолчанию, кот запрыгивает и остаётся тем же котом', async ({ page }) => {
+// Старт (владелец 26.12): кот едет с экрана выбора шага прямо на место в сессии — тот же холст, без прыжка в центр, без
+// исчезновения и загрузки постера; цифры и кнопки появляются, когда он доехал. Каждый кадр, процессор ×4
+for (const scene of ['night', 'glade', 'calm'])
+  test(`старт (${scene}): кот плавно едет на своё место, остальное — когда доехал`, async ({ page }) => {
+    await page.addInitScript((s) => localStorage.setItem('naparnik:focusScene', s), scene)
+    await page.goto('/app/session?step=' + encodeURIComponent('Открыть файл') + '&d=15')
+    await expect(page.locator('.focus-cat-host canvas').first()).toBeVisible({ timeout: 15_000 })
+    await page.waitForTimeout(500)
+    const cdp = await page.context().newCDPSession(page)
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 })
+    await page.evaluate(() => {
+      type F = { x: number; y: number; w: number; same: boolean; poster: boolean; ui: boolean; flying: boolean }
+      const w = window as unknown as { frames: F[] }
+      w.frames = []
+      const canvas = document.querySelector('.focus-cat-host canvas')
+      document.addEventListener('click', () => {
+        const tick = () => {
+          const host = document.querySelector('.focus-cat-host')
+          if (host) {
+            const r = host.getBoundingClientRect()
+            const done = [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Сделал')
+            w.frames.push({ x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, same: host.querySelector('canvas') === canvas, poster: !!host.querySelector('img'), ui: !!done?.checkVisibility({ visibilityProperty: true }), flying: host.getAnimations().length > 0 })
+          }
+          if (w.frames.length < 400) requestAnimationFrame(tick)
+        }
+        requestAnimationFrame(tick)
+      }, { capture: true, once: true })
+    })
+    await page.getByRole('button', { name: /Начали/ }).click()
+    await expect(page.getByRole('timer')).toBeVisible({ timeout: 10_000 })
+    const frames = await page.evaluate(() => (window as unknown as { frames: { x: number; y: number; w: number; same: boolean; poster: boolean; ui: boolean; flying: boolean }[] }).frames)
+    const fly = frames.filter((f) => f.flying)
+    expect(fly.length).toBeGreaterThan(8)
+    expect(frames.every((f) => f.same && !f.poster), 'тот же холст, без постера').toBe(true)
+    expect(fly.some((f) => f.ui), 'кнопки ждут, пока кот доедет').toBe(false)
+    // всю дорогу — по прямой от старта к месту: ни один кадр не в стороне и не назад
+    const [a, z] = [frames[0], fly[fly.length - 1]]
+    const L = Math.hypot(z.x - a.x, z.y - a.y)
+    // трогается с того самого места, где сидел: первый кадр переезда без скачка
+    expect(Math.hypot(fly[0].x - a.x, fly[0].y - a.y)).toBeLessThan(Math.max(6, L * 0.12))
+    // и садится без скачка: дальше кот стоит
+    const rest = frames[frames.length - 1]
+    if (scene !== 'calm') expect(Math.hypot(rest.x - z.x, rest.y - z.y)).toBeLessThan(6)
+    let last = -1
+    for (const f of fly) {
+      const t = ((f.x - a.x) * (z.x - a.x) + (f.y - a.y) * (z.y - a.y)) / (L || 1)
+      const off = Math.abs((f.x - a.x) * (z.y - a.y) - (f.y - a.y) * (z.x - a.x)) / (L || 1)
+      expect(off).toBeLessThan(3)
+      expect(t).toBeGreaterThanOrEqual(last - 0.6)
+      last = t
+    }
+  })
+
+test('старт с «уменьшить движение»: сразу сессия, без переезда', async ({ browser }) => {
+  const ctx = await browser.newContext({ reducedMotion: 'reduce' })
+  const page = await ctx.newPage()
   await page.goto('/app/session?step=' + encodeURIComponent('Открыть файл') + '&d=15')
   await page.getByRole('button', { name: /Начали/ }).click()
-  await expect(page.locator('[data-day-scene="glade"] .day-hop')).toBeVisible()
-  await page.locator('.day-cat').evaluate((el) => ((el as HTMLElement & { same?: boolean }).same = true))
-  await expect(page.getByRole('timer')).toHaveText(/14:5\d/, { timeout: 10_000 })
-  expect(await page.locator('.day-cat').evaluate((el) => (el as HTMLElement & { same?: boolean }).same)).toBe(true)
-  await page.getByRole('button', { name: 'Добавить пять минут' }).click()
-  await expect(page.getByRole('timer')).toHaveText(/19:\d\d/)
+  await expect(page.getByRole('timer')).toHaveText(/1[45]:\d\d/)
+  expect(await page.evaluate(() => document.querySelector('.focus-cat-host')!.getAnimations().length)).toBe(0)
+  await ctx.close()
+})
+
+test('фон кольца меняется с каждой сессией и не повторяется подряд; обновление страницы его не меняет', async ({ page }) => {
+  const seen: string[] = []
+  for (let i = 0; i < 4; i++) {
+    await page.goto('/app/session?step=' + encodeURIComponent('Открыть файл') + '&d=15')
+    await page.getByRole('button', { name: /Начали/ }).click()
+    await expect(page.getByRole('timer')).toBeVisible({ timeout: 10_000 })
+    const now = await page.locator('[data-ring]').getAttribute('data-ring')
+    await expect.poll(() => page.evaluate(() => !!localStorage.getItem('naparnik:activeSession'))).toBe(true)
+    await page.reload()
+    await expect(page.getByRole('timer')).toBeVisible({ timeout: 10_000 })
+    expect(await page.locator('[data-ring]').getAttribute('data-ring')).toBe(now)
+    seen.push(now!)
+    await page.evaluate(() => localStorage.removeItem('naparnik:activeSession'))
+  }
+  for (let i = 1; i < seen.length; i++) expect(seen[i]).not.toBe(seen[i - 1])
+  expect(new Set(seen.slice(0, 3)).size).toBe(3)
 })
 
 test('фон выбирается, меняется сразу и запоминается', async ({ page }) => {

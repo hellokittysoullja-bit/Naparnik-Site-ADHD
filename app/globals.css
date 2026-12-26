@@ -2172,11 +2172,6 @@ body:is([data-home-camp], [data-own-scene]) .glass-nav {
   clip-path: polygon(50% 0, 60% 40%, 100% 50%, 60% 60%, 50% 100%, 40% 60%, 0 50%, 40% 40%);
 }
 
-/* Затемнение мира на время сессии (Focus Friend: комната гаснет в серый, остаются персонаж и цифры) */
-@keyframes focus-dim-in { from { opacity: 0; } to { opacity: 1; } }
-.focus-dim { animation: focus-dim-in 1100ms ease-out both; }
-@media (prefers-reduced-motion: reduce) { .focus-dim { animation: none; } }
-
 /* Карточка дела в ленте дня: плотная, без размытия (карточек много, размытие каждой — дорого на слабом телефоне) */
 .deal-card {
   background: linear-gradient(160deg, oklch(0.26 0.016 130 / 0.94) 0%, oklch(0.215 0.014 130 / 0.94) 100%);
@@ -2563,19 +2558,8 @@ html[data-tg-fs] .home-moon {
 /* точка места кота; кот стоит на ней лапами: середина тела — 41 % ширины его окна, лапы — 98 % высоты */
 .day-seat { position: absolute; left: calc(var(--x) * 100%); top: calc(var(--y) * 100%); width: 54%; aspect-ratio: 1; transform: translate(-41%, -98%); }
 @media (min-width: 700px) and (min-aspect-ratio: 1/1) { .day-seat { left: calc(var(--wx) * 100%); top: calc(var(--wy) * 100%); width: 18.5%; } }
-.day-seat > div, .day-cat { width: 100% !important; height: 100% !important; }
+.day-cat { width: 100%; height: 100%; }
 .day-seat .cat-shadow { opacity: 0.55; }
-/* кот прибегает снизу справа и запрыгивает на место: присел — взлетел — приземлился мягко */
-.day-hop { transform-origin: 41% 98%; animation: day-hop 1150ms both; }
-@keyframes day-hop {
-  0% { transform: translate(62%, 34%) scale(1.12); opacity: 0; animation-timing-function: ease-out; }
-  18% { transform: translate(34%, 32%) scale(1.12); opacity: 1; }
-  34% { transform: translate(34%, 34%) scale(1.2, 1); animation-timing-function: cubic-bezier(0.2, 0.7, 0.4, 1); }
-  62% { transform: translate(10%, -20%) scale(0.98, 1.06); animation-timing-function: cubic-bezier(0.5, 0, 0.9, 0.5); }
-  80% { transform: translate(0, 0) scale(1.07, 0.92); animation-timing-function: ease-out; }
-  91% { transform: translate(0, 0) scale(0.98, 1.03); }
-  100% { transform: none; opacity: 1; }
-}
 .day-in { animation: day-in 450ms ease-out both; }
 @keyframes day-in { from { opacity: 0.01; } to { opacity: 1; } }
 
@@ -2628,7 +2612,7 @@ html[data-tg-fs] .home-moon {
 @keyframes day-dust { 0%, 100% { transform: translate(0, 0); opacity: 0; } 50% { transform: translate(24px, -34px); opacity: 0.75; } }
 @keyframes day-rain { from { transform: translateY(-30px); } to { transform: translateY(32dvh); } }
 @media (prefers-reduced-motion: reduce) {
-  .day-hop, .day-in { animation: none; }
+  .day-in { animation: none; }
   .day-air { display: none; }
   .day-left > span { transition: none; }
 }
@@ -2658,3 +2642,29 @@ body[data-night-covered] [data-focus-night] { display: none; }
 .focus-calm .day-done:active { transform: none; background: rgb(75 64 54 / 0.1); }
 .focus-calm .day-control > span { box-shadow: none; border-width: 2px; }
 .focus-calm .day-control > span[data-active] { background: #d8cbb4; }
+
+/* Старт сессии (26.12, components/focus-cat.tsx): нажал — выбор шага гаснет, кот едет на своё место, доехал — проявилось всё
+   остальное. Только opacity и transform */
+.focus-cat-host { width: 100%; height: 100%; transform-origin: 0 0; }
+[data-leaving] { pointer-events: none; }
+[data-leaving] > *:not([data-cat-block]),
+[data-leaving] > [data-cat-block] > *:not(.vt-cat),
+[data-leaving] [data-rv-bubble],
+[data-leaving] .focus-cat-glow { opacity: 0; transition: opacity 110ms linear; }
+body[data-focus-leaving] nav[aria-label="Основная навигация"] { opacity: 0; pointer-events: none; transition: opacity 110ms linear; }
+.sui { transition: opacity 240ms ease-out; }
+[data-arriving] .sui { opacity: 0; visibility: hidden; transition: none; }
+.focus-cat-host .cat-props { animation: day-in 240ms ease-out both; }
+.calm-arrival { position: absolute; left: -3.75%; top: -31.8%; width: 107.1%; aspect-ratio: 1; }
+.focus-calm[data-arriving] .calm-cat > img, .focus-calm[data-arriving] .calm-cat::before { visibility: hidden; }
+@media (prefers-reduced-motion: reduce) {
+  .sui { transition: none; }
+  .focus-cat-host .cat-props { animation: none; }
+}
+
+/* Экран с кольцом на цветном фоне: подписи кремовые вместо серых, кнопки и пузырь — на своей тёмной подложке, без размытия */
+.focus-ring-ui { --muted-foreground: #f3ecdc; }
+/* мелкие подписи стоят и на светлой полосе заката */
+.ring-label { color: #fff; font-weight: 600; text-shadow: 0 0 3px rgb(24 12 44 / 0.75), 0 1px 1px rgb(24 12 44 / 0.6); }
+.focus-ring-ui .ring-chip, .ring-top > .relative > button { background: rgb(10 12 28 / 0.42); }
+.ring-line { background: rgb(10 12 28 / 0.5); border: 1px solid rgb(255 255 255 / 0.14); }

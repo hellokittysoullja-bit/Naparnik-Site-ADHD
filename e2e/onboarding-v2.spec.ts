@@ -193,7 +193,7 @@ for (const height of [553, 650, 664, 844]) {
     }, shot)
     expect(bright, 'светлые пиксели таймера').toBeGreaterThan(200)
     const geo = await page.evaluate(() => {
-      const controls = document.querySelector('.day-control')!.getBoundingClientRect()
+      const controls = document.querySelector('button[aria-label="Добавить пять минут"]')!.getBoundingClientRect()
       const cat = document.querySelector('[aria-label="Напарник работает рядом"]')!.getBoundingClientRect()
       const quit = [...document.querySelectorAll('button')].find((b) => /^Сделал$/.test((b.textContent ?? '').trim()))!.getBoundingClientRect()
       // экран сессии не прокручивается (overflow: hidden), поэтому проверяем, что ничего и не обрезано: выход виден целиком
@@ -212,7 +212,7 @@ for (const height of [553, 650, 664, 844]) {
 test('кольцо сессии симметрично вокруг кота', async ({ browser }) => {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 650 }, reducedMotion: 'reduce' })
   const page = await ctx.newPage()
-  await page.addInitScript(() => localStorage.setItem('naparnik:focusScene', 'night')) // кольцо — только в «Ночи» (26.12)
+  await page.addInitScript(() => localStorage.setItem('naparnik:focusScene', 'night'))
   await page.goto('/app/start?step=9&s=home&h=month&b=fear&m=relief&c=q15&f=0')
   await page.getByRole('button', { name: 'Начать первую сессию' }).focus()
   await page.keyboard.press('Enter')

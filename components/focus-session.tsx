@@ -14,9 +14,11 @@ import { RevealIsland, type RevealNewItem } from '@/components/reveal-island'
 import { ChevronLeft, Eye, EyeOff, Image as ImageIcon, LayoutList, NotebookPen, Pause, Play, Sparkles, Timer } from 'lucide-react'
 import dynamic from 'next/dynamic'
 import { SoundChip, type SoundChoice } from '@/components/sound-chip'
-import { FocusCalm } from '@/components/focus-calm'
-import { FocusDay, ScenePicker, useScenePreload } from '@/components/focus-day'
-import { dayScene, readFocusScene, saveFocusScene, type FocusSceneKey } from '@/lib/focus-scenes'
+import { CALM_CAT, FocusCalm } from '@/components/focus-calm'
+import { FLIGHT_MS, FocusCat, FocusCatStage, useFocusCat } from '@/components/focus-cat'
+import { FocusDay, preloadScene, RingBackdrop, ScenePicker } from '@/components/focus-day'
+import { dayScene, readFocusScene, saveFocusScene, sceneSrc, type FocusSceneKey } from '@/lib/focus-scenes'
+import { currentRing, ringSrc, takeRing, upcomingRing } from '@/lib/ring-bg'
 import type { Fineness } from '@/components/breakdown-prefs'
 import type { Template } from '@/lib/templates'
 
@@ -195,7 +197,19 @@ function useMinHeight(px: number) {
 /** Кот в «ожидании» (крупно над поленом) — и размер его тела в «деле», где оно уменьшено масштабом */
 const CAT_STAGE = 'size-[clamp(170px,calc(var(--cat-vh)_-_470px),245px)]'
 
+/** экран выбора шага гаснет за это время, потом кот трогается с места */
+const LEAVE_MS = 130
+
 export function FocusSession() {
+  return (
+    <FocusCatStage>
+      <FocusScreens />
+    </FocusCatStage>
+  )
+}
+
+function FocusScreens() {
+  const cat = useFocusCat()
   const reducedMotion = useReducedMotion()
   // экран рисуется только на устройстве: первый показанный кадр — уже он (lib/first-frame.ts)
   useFirstFrameReady(true)
@@ -255,9 +269,6 @@ export function FocusSession() {
   // устройстве (см. ниже про useSearchParams), поэтому память доступна уже здесь; эффект восстановления ниже доделывает
   // остальное (адрес, «Дела», голос) так же, как раньше
   const [restored] = useState(() => (typeof window === 'undefined' ? null : peekActiveSession()))
-  // сессия восстановлена при открытии — экран идущей сессии стоит сразу, без проявления; проявление остаётся только после
-  // хореографии старта (16.11, покадровый аудит: после обновления таймер 0,6 с проявлялся из прозрачного)
-  const [openedRunning, setOpenedRunning] = useState(restored !== null)
   const [phase, setPhase] = useState<Phase>(restored ? 'running' : autoStart ? 'starting' : 'setup')
   // открытая разбивка после обновления страницы (`?view=plan`): тот же экран, без полена и конфетти (владелец 21.11).
   // Читаем до первого кадра, как идущую сессию: иначе на миг был бы виден выбор шага
@@ -772,10 +783,16 @@ export function FocusSession() {
     const immersive = phase === 'starting' || phase === 'running' || (phase === 'done' && !restRevealed)
     if (immersive) document.body.dataset.focusImmersive = 'true'
     else delete document.body.dataset.focusImmersive
-    return () => {
-      delete document.body.dataset.focusImmersive
-    }
   }, [phase, restRevealed])
+  // уборка — только при уходе с экрана: снятый на миг между фазами флаг менял высоту экрана ровно тогда, когда кот
+  // замеряет своё новое место, и переезд начинался со скачка (26.12, «Без фона», 36 px)
+  useLayoutEffect(
+    () => () => {
+      delete document.body.dataset.focusImmersive
+      delete document.body.dataset.focusLeaving
+    },
+    [],
+  )
 
 
   // Обратный отсчёт для СДВГ — давление дедлайна. Цифры можно спрятать:
@@ -812,7 +829,17 @@ export function FocusSession() {
   const [sceneKey, setSceneKey] = useState<FocusSceneKey>(readFocusScene)
   const [scenePicker, setScenePicker] = useState(false)
   const day = dayScene(sceneKey)
-  useScenePreload(day)
+  // фон кольца — свой у каждой сессии; после обновления страницы — тот же
+  const [ring, setRing] = useState(() => (autoStart && !restored ? upcomingRing() : currentRing()))
+  const dayKey = day?.key
+  useEffect(() => {
+    if (phase !== 'setup') return
+    if (dayKey) preloadScene((size) => sceneSrc(dayKey, size))
+    else if (sceneKey === 'night') {
+      const next = upcomingRing().key
+      preloadScene((size) => ringSrc(next, size))
+    } else preloadScene(() => CALM_CAT)
+  }, [phase, dayKey, sceneKey])
   function chooseScene(k: FocusSceneKey) {
     setSceneKey(k)
     saveFocusScene(k)
@@ -965,10 +992,6 @@ export function FocusSession() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  useEffect(() => {
-    if (phase !== 'running') setOpenedRunning(false)
-  }, [phase])
-
   // Завершение по нулю — отдельным эффектом, а не изнутри setState-апдейтера
   useEffect(() => {
     if (phase === 'running' && secondsLeft === 0 && totalRef.current > 0) {
@@ -977,12 +1000,39 @@ export function FocusSession() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [secondsLeft, phase])
 
-  // Хореография старта: 2.2 секунды — существо садится рядом, потом сессия
+  // Старт (владелец 26.12): нажал — всё лишнее гаснет, кот с места едет прямо туда, где сидит во время сессии, и как
+  // только доехал (arrive), проявляется остальное. Из знакомства кот приезжает переходом между экранами — ехать неоткуда,
+  // там ждём срок; он же — страховка, если анимация не доиграла (вкладка ушла в фон)
+  const [leaving, setLeaving] = useState(false)
+  const leaveTimer = useRef(0)
+  const flying = useRef(false)
+  const arrive = useCallback(() => setPhase((p) => (p === 'starting' ? 'running' : p)), [])
   useEffect(() => {
     if (phase !== 'starting') return
-    const t = window.setTimeout(() => setPhase('running'), 2200)
+    const t = window.setTimeout(arrive, FLIGHT_MS + (flying.current ? 700 : 50))
     return () => window.clearTimeout(t)
-  }, [phase])
+  }, [phase, arrive])
+  useEffect(() => () => window.clearTimeout(leaveTimer.current), [])
+  function goToSession() {
+    if (sceneKey === 'night') setRing(takeRing())
+    if (reducedMotion || phase !== 'setup') {
+      setPhase(reducedMotion ? 'running' : 'starting')
+      return
+    }
+    setLeaving(true)
+    document.body.dataset.focusLeaving = ''
+    leaveTimer.current = window.setTimeout(() => {
+      flying.current = true
+      cat.depart()
+      // раскладка экрана сессии — до его замеров: место кота считается сразу по ней
+      document.body.dataset.focusImmersive = 'true'
+      flushSync(() => {
+        setLeaving(false)
+        setPhase('starting')
+      })
+      delete document.body.dataset.focusLeaving
+    }, LEAVE_MS)
+  }
 
   // Живое присутствие: на каждой четверти пути котик коротко радуется
   const lastQuarterRef = useRef(0)
@@ -1035,7 +1085,7 @@ export function FocusSession() {
   // двойной тап по «Закончить раньше»: второй вызов писал бы минуты и награду повторно
   const finishingRef = useRef(false)
   async function start(label: string = task) {
-    if (!label.trim()) return
+    if (!label.trim() || leaving) return
     // сессия по разбивке началась — после неё Фокус ведёт к следующему шагу сам, открытая разбивка больше не нужна
     clearFocusPlan()
     if (label !== task) setTask(label)
@@ -1060,10 +1110,8 @@ export function FocusSession() {
     // раздробленного шага и остальные шаги дела пропадали (e2e «дробление следующего шага не стирает очередь»)
     if (brokenSteps) void spliceQueue(dealTitle ?? task_, brokenSteps.map((b) => b.text).filter((t) => t !== task_))
     setVoice(fallbackVoice.start)
-    // Хореография: интерфейс растворяется, существо садится рядом,
-    // таймер проявляется. При reduced-motion — сразу к делу.
-    setPhase(reducedMotion ? 'running' : 'starting')
     startedAtRef.current = Date.now()
+    goToSession()
 
     // Старт записывается в момент старта: инициация — и есть валюта
     const entry = await recordStart({ label: task_, fromPlan, planned: minutes })
@@ -1274,14 +1322,14 @@ export function FocusSession() {
         ? 'Секунду, *разламываю*…'
         : buildSetupLine(prefilledStep, priorSessions, companionName)
     return (
-      <div ref={setupRef} data-rv={reveal ? 'playing' : undefined} data-stage={stage ? '' : undefined} data-vt-arrived="focus" className={`relative z-10 mx-auto flex w-full max-w-md flex-1 flex-col px-4 pb-5 ${deal ? 'pt-2' : 'pt-5'} ${deal && !stage ? 'max-h-[calc(100dvh-4.5rem-var(--sab))] min-h-0' : ''}`}>
+      <div ref={setupRef} data-rv={reveal ? 'playing' : undefined} data-stage={stage ? '' : undefined} data-leaving={leaving ? '' : undefined} data-vt-arrived="focus" className={`relative z-10 mx-auto flex w-full max-w-md flex-1 flex-col px-4 pb-5 ${deal ? 'pt-2' : 'pt-5'} ${deal && !stage ? 'max-h-[calc(100dvh-4.5rem-var(--sab))] min-h-0' : ''}`}>
         <h1 className="sr-only">Фокус-сессия: выбери первый шаг</h1>
         {/* Сцена: реплика сверху, кот под ней — крупный и внизу, прямо над полем (владелец 16.11). Размер от высоты экрана:
             на 360×640 кнопка старта не уходит под меню */}
         {/* В «деле» на низком экране (ниже 700 px — iPhone с панелями Safari) кот маленький и сбоку от пузыря, иначе — под ним:
             так весь экран дела с кнопкой старта помещается над меню (владелец 17.11). Место пузыря — на две строки всегда:
             смена реплики («Сейчас расколю!» → квитанция) ничего не сдвигает. Справа сверху луна — пузырь её не закрывает */}
-        <div className={stage ? 'flex flex-1 flex-col items-center justify-center pb-[117px]' : deal ? 'flex flex-none flex-col items-center justify-end gap-1 [@media(max-height:699px)]:flex-row-reverse [@media(max-height:699px)]:items-end [@media(max-height:699px)]:gap-2' : 'flex flex-1 flex-col items-center justify-end gap-1'}>
+        <div data-cat-block className={stage ? 'flex flex-1 flex-col items-center justify-center pb-[117px]' : deal ? 'flex flex-none flex-col items-center justify-end gap-1 [@media(max-height:699px)]:flex-row-reverse [@media(max-height:699px)]:items-end [@media(max-height:699px)]:gap-2' : 'flex flex-1 flex-col items-center justify-end gap-1'}>
           {/* Пузырь стоит на месте, меняется только реплика в нём (16.11, покадровая съёмка): раньше он целиком уходил и
               приходил заново (AnimatePresence mode="wait"), и между репликами ~0,25 с кот был без пузыря */}
           {/* в деле пузырь стоит над своим местом (absolute): его высота не влияет на раскладку вообще — ни смена реплики,
@@ -1326,9 +1374,9 @@ export function FocusSession() {
             {!deal && !stage && <span aria-hidden="true" className="focus-cat-glow" />}
             {/* в «деле» тело кота — крупное (размер «ожидания») и уменьшено масштабом до места кота (cat-fit) */}
             <div ref={catBodyRef} className={deal && !stage ? 'cat-fit absolute left-0 top-0 origin-top-left' : deal ? 'absolute left-0 top-0 origin-top-left' : ''}>
-              <MascotSvg
-                expression={cheer ? 'excited' : 'calm'}
-                action={cheer ? 'celebrate' : busy || reveal ? 'think' : 'idle'}
+              <FocusCat
+                expression={leaving ? 'happy' : cheer ? 'excited' : 'calm'}
+                action={leaving ? 'wave' : cheer ? 'celebrate' : busy || reveal ? 'think' : 'idle'}
                 // на удар кот смотрит, не моргая: моргание на кульминации выглядело как «кот потемнел» (17.11)
                 awake={!!reveal}
                 label={companionName ?? 'Напарник'}
@@ -1666,6 +1714,7 @@ export function FocusSession() {
   if (sceneKey !== 'night' && (phase === 'starting' || phase === 'running')) {
     const view = {
       starting: phase === 'starting',
+      onArrive: arrive,
       task,
       mm,
       ss,
@@ -1697,66 +1746,29 @@ export function FocusSession() {
     )
   }
 
-  if (phase === 'starting') {
-    // Хореография: мир затихает, существо садится рядом, сессия проявляется
-    return (
-      <div data-vt-arrived="session" className="vt-session relative z-10 mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center gap-5 px-4 py-8">
-        <h1 className="sr-only">Напарник садится рядом</h1>
-        <motion.div
-          className="vt-cat"
-          initial={{ scale: 1.06 }}
-          animate={{ scale: 1 }}
-          transition={{ duration: 1.8, ease: 'easeOut' }}
-        >
-          <MascotSvg expression="happy" action="wave" label="Напарник садится рядом" size={170} />
-        </motion.div>
-        <motion.p
-          className="font-sans text-lg text-muted-foreground"
-          initial={{ opacity: 0, y: 8 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.6, duration: 0.7 }}
-        >
-          <EmphasisText text="*Сажусь рядом*. Начали." />
-        </motion.p>
-        <motion.p
-          className="font-mono text-xs uppercase tracking-widest text-primary"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ delay: 1.3, duration: 0.6 }}
-        >
-          старт засчитан
-        </motion.p>
-      </div>
-    )
-  }
-
-  if (phase === 'running') {
+  if (phase === 'starting' || phase === 'running') {
+    const starting = phase === 'starting'
     const C = 2 * Math.PI * 72
     return (
       <>
-        {/* Мир гаснет на время сессии — как у Focus Friend: комната уходит в серый, на экране остаются персонаж, цифры и
-            одна кнопка (research/25-deep-teardowns/img/focusfriend-appstore-strip.jpg, последний кадр). Затемнение на весь
-            экран, а не на нижнюю треть: гряда с ориентирами, очаг и существо у костра не тянут взгляд. Контраст текста
-            от этого только выше (фон темнее коридора 0,152–0,172 не становится: 0,135 поверх сцены даёт ~0,14–0,15). */}
-        {/* key: иначе React переиспользовал корневой <div> экрана «starting» под это затемнение и давал сдвиг вёрстки */}
-        <div key="running-scrim" aria-hidden="true" className="focus-dim pointer-events-none fixed inset-0 bg-[oklch(0.135_0.012_130/0.8)]" />
-        <motion.div
-          className="relative z-10 mx-auto flex w-full max-w-md flex-1 flex-col items-center px-4 pt-[max(0.75rem,var(--sat))] pb-[max(1rem,var(--sab))]"
-          initial={reducedMotion || openedRunning ? false : { opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ duration: 0.6 }}
+        <RingBackdrop bg={ring} starting={starting} />
+        {/* старт и сессия — один экран: пока кот едет (data-arriving), всё, кроме него (.sui), стоит на местах невидимым */}
+        <div
+          data-vt-arrived="session"
+          data-arriving={starting ? '' : undefined}
+          className="focus-ring-ui relative z-10 mx-auto flex w-full max-w-md flex-1 flex-col items-center px-4 pt-[max(0.75rem,var(--sat))] pb-[max(1rem,var(--sab))]"
         >
-          <h1 className="sr-only">Идёт фокус-сессия</h1>
+          <h1 className="sr-only">{starting ? 'Напарник садится рядом' : 'Идёт фокус-сессия'}</h1>
           {/* Верхний ряд — как у таймера Tiimo: слева плашка звука, справа круглая кнопка вида (у нас — спрятать цифры) */}
-          <div className="flex w-full items-center justify-between">
+          <div className="sui ring-top flex w-full items-center justify-between">
             <SoundChip value={sound} onChange={chooseSound} />
             <div className="flex gap-2">
             <button
               type="button"
               onClick={() => setScenePicker(true)}
               aria-haspopup="dialog"
-              aria-label="Фон: Ночь"
-              className="press grid size-11 place-items-center rounded-full border border-white/10 text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              aria-label={`Фон: ${ring.name}`}
+              className="ring-chip press grid size-11 place-items-center rounded-full border border-white/10 text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <ImageIcon className="size-[18px]" aria-hidden="true" />
             </button>
@@ -1765,7 +1777,7 @@ export function FocusSession() {
               onClick={toggleDigits}
               aria-pressed={hideDigits}
               aria-label={hideDigits ? 'Показать цифры' : 'Спрятать цифры'}
-              className="press grid size-11 place-items-center rounded-full border border-white/10 text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="ring-chip press grid size-11 place-items-center rounded-full border border-white/10 text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               {hideDigits ? <EyeOff className="size-[18px]" aria-hidden="true" /> : <Eye className="size-[18px]" aria-hidden="true" />}
             </button>
@@ -1774,7 +1786,7 @@ export function FocusSession() {
           </div>
           {/* Название дела — над кругом (Tiimo: «Laundry» над таймером; Focus Friend: строка над персонажем). Не больше
               двух строк, перенос по любому месту: вставленная ссылка иначе растягивала страницу */}
-          <p className="mt-[clamp(0.25rem,2.5dvh,1.5rem)] line-clamp-2 max-w-full text-center font-mono text-[13px] font-semibold uppercase tracking-widest text-foreground/85 [overflow-wrap:anywhere]">
+          <p className="sui mt-[clamp(0.25rem,2.5dvh,1.5rem)] line-clamp-2 max-w-full text-center font-mono text-[13px] font-semibold uppercase tracking-widest text-foreground/85 [overflow-wrap:anywhere]">
             «{task}»
           </p>
           {/* Круг с котом. Дуга показывает ОСТАВШЕЕСЯ время и тает по часовой стрелке от 12 часов (Tiimo: сиреневая дуга
@@ -1782,10 +1794,10 @@ export function FocusSession() {
               Трек и дуга — два отдельных <svg>: свечение — фильтр на целом <svg> дуги, его применяет видеокарта (14.11);
               искра — HTML-обёртка, которая поворачивается вместе со временем (transform, без перерисовки). */}
           <div className="focus-ring-wrap relative mt-[clamp(1.25rem,5dvh,4.5rem)] mb-[clamp(0.5rem,3dvh,2rem)] flex items-center justify-center [@media(max-height:600px)]:mt-5 [@media(max-height:600px)]:mb-1">
-            <svg className="pointer-events-none absolute -left-4 -top-4 size-[calc(100%+2rem)]" viewBox="0 0 156 156" aria-hidden="true">
+            <svg className="sui pointer-events-none absolute -left-4 -top-4 size-[calc(100%+2rem)]" viewBox="0 0 156 156" aria-hidden="true">
               <circle cx="78" cy="78" r="72" fill="none" stroke="color-mix(in oklab, var(--foreground) 14%, transparent)" strokeWidth="6.5" />
             </svg>
-            <svg className="focus-ring-arc pointer-events-none absolute -left-4 -top-4 size-[calc(100%+2rem)]" viewBox="0 0 156 156" aria-hidden="true">
+            <svg className="sui focus-ring-arc pointer-events-none absolute -left-4 -top-4 size-[calc(100%+2rem)]" viewBox="0 0 156 156" aria-hidden="true">
               <circle
                 cx="78"
                 cy="78"
@@ -1805,7 +1817,7 @@ export function FocusSession() {
             </svg>
             {progress < 0.995 && (
               <div
-                className="focus-ring-head"
+                className="sui focus-ring-head"
                 aria-hidden="true"
                 style={{ transform: `rotate(${progress * 360}deg)`, transition: reducedMotion ? 'none' : 'transform 1s linear' }}
               >
@@ -1814,27 +1826,25 @@ export function FocusSession() {
             )}
             {/* Кот в своём квадрате стоит низко — подъём уравнивает зазоры до кольца (замер ringgap.mjs, 11.11) */}
             <div className="-translate-y-[12%]">
-              {/* кот сидит на месте и только дышит (дыхание — в самой кукле). Раньше вся обёртка качалась вверх-вниз и
-                  поворачивалась по кругу 7 с — кот «плавал, будто в воде» (владелец 22.11); такого покачивания нигде нет */}
-              <div>
-                <MascotSvg
-                  expression={paused ? 'sleepy' : cheering || backFromDrift ? 'happy' : 'focused'}
-                  // «работаем вместе» (владелец 22.11): кот всегда за ноутбуком и печатает; на паузе дремлет
-                  activity={paused || cheering || backFromDrift ? 'none' : 'laptop'}
-                  label="Напарник работает рядом"
-                  size={188}
-                  className="size-[var(--focus-cat)]"
-                />
-              </div>
+              {/* кот сидит на месте и только дышит (дыхание — в самой кукле): обёртка не качается (владелец 22.11) */}
+              <FocusCat
+                expression={paused ? 'sleepy' : starting || cheering || backFromDrift ? 'happy' : 'focused'}
+                action={starting ? 'wave' : 'idle'}
+                // «работаем вместе» (владелец 22.11): кот всегда за ноутбуком и печатает; на паузе дремлет
+                activity={starting || paused || cheering || backFromDrift ? 'none' : 'laptop'}
+                label={starting ? 'Напарник садится рядом' : 'Напарник работает рядом'}
+                onArrive={arrive}
+                className="size-[var(--focus-cat)]"
+              />
             </div>
           </div>
           {hideDigits ? (
-            <p className="flex h-[68px] items-center font-sans text-lg text-muted-foreground">
+            <p className="sui flex h-[68px] items-center font-sans text-lg text-muted-foreground">
               <EmphasisText text={paused ? 'пауза' : 'время идёт, я *слежу*'} />
             </p>
           ) : (
             // без aria-live: role="timer" по умолчанию молчит, иначе скринридер объявлял бы каждую секунду
-            <div className="flex h-[68px] flex-col items-center">
+            <div className="sui flex h-[68px] flex-col items-center">
               <div role="timer" className="text-5xl font-bold tabular-nums tracking-tight">
                 {mm}:{ss}
               </div>
@@ -1848,7 +1858,7 @@ export function FocusSession() {
           {/* Под цифрами — как у Tiimo: «+5» и пауза рядом с временем, всегда на месте (в прототипе «+5» появлялась только
               в последние 5 минут — у источника она есть всю сессию: продлить хочется в любой момент, когда пошло).
               Третья — «мысль»: отвлёкся — записал, таймер идёт. Подписи под значками: значок без слова пришлось бы угадывать */}
-          <div className="mt-2 flex items-start justify-center gap-5 [@media(max-height:600px)]:mt-0">
+          <div className="sui mt-2 flex items-start justify-center gap-5 [@media(max-height:600px)]:mt-0">
             <RoundControl label="+5 мин" onClick={plusFive} ariaLabel="Добавить пять минут">
               <span className="font-mono text-[15px] font-bold">+5</span>
             </RoundControl>
@@ -1866,7 +1876,7 @@ export function FocusSession() {
               <NotebookPen className="size-[19px]" aria-hidden="true" />
             </RoundControl>
           </div>
-          <div className={`mt-2 flex min-h-[52px] w-full items-center justify-center ${thoughtOpen ? '' : '[@media(max-height:600px)]:hidden'}`}>
+          <div className={`sui mt-2 flex min-h-[52px] w-full items-center justify-center ${thoughtOpen ? '' : '[@media(max-height:600px)]:hidden'}`}>
             {thoughtOpen ? (
               // «Отвлёкся»: мысль не держим в голове и не бросаем дело — кладём в записку, таймер идёт
               <form
@@ -1898,7 +1908,7 @@ export function FocusSession() {
               // Реплика кота — ответ на событие (старт, четверть пути, возврат, пауза), а не постоянная табличка: через
               // 8 секунд она гаснет, место под неё остаётся — ничего не прыгает (контингентность, CLAUDE.md §3)
               <p
-                className={`glass max-w-72 text-balance rounded-2xl px-4 py-2 text-center font-sans text-[0.95rem] leading-relaxed transition-opacity duration-500 ${
+                className={`ring-line max-w-72 text-balance rounded-2xl px-4 py-2 text-center font-sans text-[0.95rem] leading-relaxed transition-opacity duration-500 ${
                   lineShown || paused ? 'opacity-100' : 'opacity-0'
                 }`}
                 aria-hidden={!(lineShown || paused)}
@@ -1913,13 +1923,13 @@ export function FocusSession() {
             type="button"
             onClick={() => finish(progress < 0.6, true)}
             onTouchStart={() => {}}
-            className="btn-chunky mt-auto block w-full select-none rounded-[16px] outline-none"
+            className="sui btn-chunky mt-auto block w-full select-none rounded-[16px] outline-none"
           >
             <span className="btn-face flex h-[56px] items-center justify-center rounded-[16px] bg-primary px-6 text-[18px] font-bold tracking-[-0.01em] text-primary-foreground">
               Сделал
             </span>
           </button>
-        </motion.div>
+        </div>
       </>
     )
   }
@@ -2212,7 +2222,7 @@ function RoundControl({
       >
         {children}
       </span>
-      <span className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">{label}</span>
+      <span className="ring-label font-mono text-[10px] uppercase tracking-widest text-muted-foreground">{label}</span>
     </button>
   )
 }
