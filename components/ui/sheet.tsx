@@ -17,12 +17,15 @@ export function Sheet({
   onClose,
   title,
   caption,
+  light = false,
   children,
 }: {
   open: boolean
   onClose: () => void
   title: string
   caption?: string
+  /** почти не затемнять экран за листом: выбор виден на нём сразу (сцены Фокуса) */
+  light?: boolean
   children: React.ReactNode
 }) {
   const reduce = useReducedMotion()
@@ -54,7 +57,7 @@ export function Sheet({
             aria-label="Закрыть"
             tabIndex={-1}
             onClick={onClose}
-            className="absolute inset-0 bg-[oklch(0.1_0.01_130/0.72)]"
+            className={`absolute inset-0 ${light ? 'bg-[oklch(0.1_0.01_130/0.12)]' : 'bg-[oklch(0.1_0.01_130/0.72)]'}`}
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}

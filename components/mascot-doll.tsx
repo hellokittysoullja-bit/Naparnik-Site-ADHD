@@ -35,6 +35,8 @@ type Props = {
   fire?: number;
   /** чем кот занят: «laptop» — за ноутбуком, «book» — читает книгу (функция 1, «работаем вместе»). По умолчанию ничем */
   activity?: DollActivity;
+  /** не ниже этой детальности слоёв (px): кот меняет размер на ходу — слои не должны грузиться заново (Фокус, 26.12) */
+  detail?: number;
 };
 
 const BASE = "/mascot/doll/";
@@ -84,7 +86,7 @@ export function MascotDoll(props: Props) {
   return <DollCanvas {...props} />;
 }
 
-function DollCanvas({ expression = "calm", action = "idle", size = 160, label, className, interactive = true, inlinePoster, awake = false, fire = 1, activity = "none" }: Props) {
+function DollCanvas({ expression = "calm", action = "idle", size = 160, label, className, interactive = true, inlinePoster, awake = false, fire = 1, activity = "none", detail = 0 }: Props) {
   const reduce = useReducedMotion();
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);   // кот: WebGL прямо здесь
@@ -168,7 +170,7 @@ function DollCanvas({ expression = "calm", action = "idle", size = 160, label, c
   // WebGL-контекст на свежем холсте, пока кот в кадре и есть слот; потеря контекста (фон на Android, чужой лимит) —
   // снова постер и новый холст через 300 мс; WebGL нет — эталонный постер навсегда (state static)
   // детальность слоёв — ступенями степени двойки от размера холста: пересоздаём контекст только при смене ступени
-  const texPx = px ? 2 ** Math.ceil(Math.log2(px)) : 0;
+  const texPx = px ? Math.max(detail, 2 ** Math.ceil(Math.log2(px))) : 0;
   useEffect(() => {
     if (state !== "doll" || !wantLive || !texPx) return;
     const cv = canvas.current, rg = rig.current;

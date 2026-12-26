@@ -96,6 +96,8 @@ test('просьба к коту и размер шагов уходят в др
 })
 
 test('сессия: дуга показывает оставшееся время, «+5» продлевает, одна главная кнопка, звук на выбор', async ({ page }) => {
+  // кольцо и дуга — на ночной сцене; днём остаток показывает полоска (e2e/focus-day.spec.ts)
+  await page.addInitScript(() => localStorage.setItem('naparnik:focusScene', 'night'))
   await mockAi(page)
   await page.goto('/app/session?step=' + encodeURIComponent('Открыть файл') + '&d=15')
   await page.getByRole('button', { name: /Начали/ }).click()
