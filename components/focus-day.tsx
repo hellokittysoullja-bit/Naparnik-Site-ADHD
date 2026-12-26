@@ -70,7 +70,6 @@ export function FocusDay(p: FocusDayProps) {
   useNightCovered()
   const src = asset(sceneSrc(scene.key))
   const wide = asset(sceneSrc(scene.key, 'wide'))
-  const showLine = p.lineShown || paused
   // фон проявляется только на старте: после обновления страницы он стоит с первого кадра
   const [fade] = useState(starting ? 'day-in' : '')
 
@@ -131,7 +130,7 @@ export function FocusDay(p: FocusDayProps) {
         </p>
         {!p.hideDigits && (
           <div role="timer" className="day-digits sui">
-            {p.mm}:{p.ss}
+            <OutlinedTime text={`${p.mm}:${p.ss}`} />
           </div>
         )}
         {/* сколько осталось — полоска тает справа налево: количество времени видно и без цифр (SS01, SS22) */}
@@ -145,7 +144,7 @@ export function FocusDay(p: FocusDayProps) {
           {p.thoughtOpen ? (
             <ThoughtForm value={p.thought} onChange={p.onThought} onSave={p.onThoughtSave} />
           ) : (
-            <p className="day-paper day-line" data-on={showLine ? '' : undefined} aria-hidden={!showLine}>
+            <p className="day-paper day-line" data-on={p.lineShown ? '' : undefined} aria-hidden={!p.lineShown}>
               <EmphasisText text={p.line} />
             </p>
           )}
@@ -177,6 +176,20 @@ export function FocusDay(p: FocusDayProps) {
 
       <ScenePicker open={picker} value={scene.key} onClose={() => setPicker(false)} onPick={p.onScene} />
     </div>
+  )
+}
+
+/**
+ * Цифры с толстой обводкой. SVG, а не -webkit-text-stroke: у того нельзя ограничить острые углы — над «5» торчал шип.
+ * Размер и цвета — от родителя (font-size, --paper, --ink)
+ */
+export function OutlinedTime({ text }: { text: string }) {
+  return (
+    <svg className="outlined-time">
+      <text x="50%" y="0.86em" textAnchor="middle">
+        {text}
+      </text>
+    </svg>
   )
 }
 

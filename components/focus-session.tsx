@@ -16,7 +16,7 @@ import dynamic from 'next/dynamic'
 import { SoundChip, type SoundChoice } from '@/components/sound-chip'
 import { CALM_CAT, FocusCalm } from '@/components/focus-calm'
 import { FLIGHT_MS, FocusCat, FocusCatStage, useFocusCat } from '@/components/focus-cat'
-import { FocusDay, preloadScene, RingBackdrop, ScenePicker } from '@/components/focus-day'
+import { FocusDay, preloadScene, RingBackdrop, ScenePicker, OutlinedTime } from '@/components/focus-day'
 import { dayScene, readFocusScene, saveFocusScene, sceneSrc, type FocusSceneKey } from '@/lib/focus-scenes'
 import { currentRing, ringSrc, takeRing, upcomingRing } from '@/lib/ring-bg'
 import type { Fineness } from '@/components/breakdown-prefs'
@@ -72,7 +72,7 @@ import {
   type Rarity,
 } from '@/lib/island-elements'
 import { playStartSigh } from '@/lib/reward-sound'
-import { startAmbient, stopAmbient } from '@/lib/ambient'
+import { startAmbient, stopAmbient, wakeAmbient } from '@/lib/ambient'
 import { hapticDone, hapticReaction, hapticReward, hapticStart, hapticThreshold } from '@/lib/haptics'
 import { celebrateCat, nextBreakCount, playLogReveal, preloadReveal, wordCount } from '@/components/break-reveal/log-reveal'
 import { NoteDeco, WaitLog, WoodWords } from '@/components/break-reveal/note-parts'
@@ -199,6 +199,8 @@ const CAT_STAGE = 'size-[clamp(170px,calc(var(--cat-vh)_-_470px),245px)]'
 
 /** экран выбора шага гаснет за это время, потом кот трогается с места */
 const LEAVE_MS = 130
+
+const PAUSE_LINE = 'Пауза. Я *подожду*.'
 
 export function FocusSession() {
   return (
@@ -848,6 +850,7 @@ function FocusScreens() {
   }
   function chooseSound(v: SoundChoice) {
     stopAmbient()
+    if (v !== 'off') wakeAmbient()
     setSound(v)
     try {
       localStorage.setItem(SOUND_KEY, v)
@@ -1059,14 +1062,36 @@ function FocusScreens() {
     [],
   )
 
-  // реплика кота во время сессии видна 8 секунд после каждого события, потом гаснет
-  const [lineShown, setLineShown] = useState(true)
+  // Реплика кота: событие (старт, четверть пути, возврат, мысль, пауза) показывает её на 4 секунды, потом она тает (владелец
+  // 26.12). Конец события — не событие: раньше «Я тут. Продолжаем?» истекало через 6 секунд, и посреди таяния снова
+  // всплывала прежняя фраза. Поэтому текст запоминается, а не вычисляется из флагов каждый раз
+  const event = thoughtSaved
+    ? 'Положил в Дела. *Возвращаемся*.'
+    : paused
+      ? PAUSE_LINE
+      : backFromDrift
+        ? 'Я тут. *Продолжаем?*'
+        : cheering
+          ? '*Четверть пути* позади. Идём.'
+          : null
+  const [bubble, setBubble] = useState<{ text: string; on: boolean } | null>(null)
   useEffect(() => {
     if (phase !== 'running') return
-    setLineShown(true)
-    const t = window.setTimeout(() => setLineShown(false), 8000)
+    if (event) setBubble({ text: event, on: true })
+    // сняли с паузы раньше 4 секунд — «Пауза. Я подожду» уже неправда
+    else setBubble((b) => (b?.on && b.text === PAUSE_LINE ? { ...b, on: false } : b))
+  }, [phase, event])
+  useEffect(() => {
+    if (phase === 'running') setBubble({ text: voice, on: true })
+    else if (phase !== 'starting') setBubble(null)
+  }, [phase, voice])
+  useEffect(() => {
+    if (phase !== 'running' || !bubble?.on) return
+    const t = window.setTimeout(() => setBubble((b) => b && { ...b, on: false }), 4000)
     return () => window.clearTimeout(t)
-  }, [phase, voice, cheering, backFromDrift, thoughtSaved, paused])
+  }, [phase, bubble])
+  const line = bubble?.text ?? voice
+  const lineShown = bubble?.on ?? true
 
   // «закончишь к 19:40»: считается от часов в эффекте (чтение времени при рендере — нечистая функция)
   const [endLabel, setEndLabel] = useState('')
@@ -1086,6 +1111,8 @@ function FocusScreens() {
   const finishingRef = useRef(false)
   async function start(label: string = task) {
     if (!label.trim() || leaving) return
+    // звук начнётся, когда кот доедет, а разрешение браузер даёт только в самом касании
+    if (sound !== 'off') wakeAmbient()
     // сессия по разбивке началась — после неё Фокус ведёт к следующему шагу сам, открытая разбивка больше не нужна
     clearFocusPlan()
     if (label !== task) setTask(label)
@@ -1701,16 +1728,6 @@ function FocusScreens() {
     )
   }
 
-  const line = thoughtSaved
-    ? 'Положил в Дела. *Возвращаемся*.'
-    : paused
-      ? 'Пауза. Я *подожду*.'
-      : backFromDrift
-        ? 'Я тут. *Продолжаем?*'
-        : cheering
-          ? '*Четверть пути* позади. Идём.'
-          : voice
-
   if (sceneKey !== 'night' && (phase === 'starting' || phase === 'running')) {
     const view = {
       starting: phase === 'starting',
@@ -1793,7 +1810,7 @@ function FocusScreens() {
               убывает, на её конце искра). Видимое, убывающее количество времени — приём Time Timer при слепоте ко времени.
               Трек и дуга — два отдельных <svg>: свечение — фильтр на целом <svg> дуги, его применяет видеокарта (14.11);
               искра — HTML-обёртка, которая поворачивается вместе со временем (transform, без перерисовки). */}
-          <div className="focus-ring-wrap relative mt-[clamp(1.25rem,5dvh,4.5rem)] mb-[clamp(0.5rem,3dvh,2rem)] flex items-center justify-center [@media(max-height:600px)]:mt-5 [@media(max-height:600px)]:mb-1">
+          <div className="focus-ring-wrap relative mt-[clamp(1.25rem,5dvh,4.5rem)] mb-[clamp(0.5rem,3dvh,2rem)] flex items-center justify-center [@media(max-height:600px)]:mt-5 [@media(max-height:600px)]:mb-4">
             <svg className="sui pointer-events-none absolute -left-4 -top-4 size-[calc(100%+2rem)]" viewBox="0 0 156 156" aria-hidden="true">
               <circle cx="78" cy="78" r="72" fill="none" stroke="color-mix(in oklab, var(--foreground) 14%, transparent)" strokeWidth="6.5" />
             </svg>
@@ -1839,18 +1856,18 @@ function FocusScreens() {
             </div>
           </div>
           {hideDigits ? (
-            <p className="sui flex h-[68px] items-center font-sans text-lg text-muted-foreground">
+            <p className="ring-time sui flex items-center font-sans text-lg text-muted-foreground">
               <EmphasisText text={paused ? 'пауза' : 'время идёт, я *слежу*'} />
             </p>
           ) : (
             // без aria-live: role="timer" по умолчанию молчит, иначе скринридер объявлял бы каждую секунду
-            <div className="sui flex h-[68px] flex-col items-center">
-              <div role="timer" className="text-5xl font-bold tabular-nums tracking-tight">
-                {mm}:{ss}
+            <div className="ring-time sui flex flex-col items-center">
+              <div role="timer" className="ring-digits">
+                <OutlinedTime text={`${mm}:${ss}`} />
               </div>
               {/* время окончания словами: при слепоте ко времени «к 19:40» понятнее, чем «осталось 12:31» */}
               {/* шрифт и цвет — как подпись «Какое дело сейчас висит?» на Доме (владелец 19.11) */}
-              <p className="mt-0.5 h-[18px] text-[16px] font-extrabold leading-[18px] text-[oklch(0.93_0.04_90)]">
+              <p className="mt-1.5 h-[18px] text-[16px] font-extrabold leading-[18px] text-[oklch(0.93_0.04_90)]">
                 {paused ? 'На паузе' : endLabel ? `Закончишь к ${endLabel}` : ''}
               </p>
             </div>
@@ -1858,7 +1875,7 @@ function FocusScreens() {
           {/* Под цифрами — как у Tiimo: «+5» и пауза рядом с временем, всегда на месте (в прототипе «+5» появлялась только
               в последние 5 минут — у источника она есть всю сессию: продлить хочется в любой момент, когда пошло).
               Третья — «мысль»: отвлёкся — записал, таймер идёт. Подписи под значками: значок без слова пришлось бы угадывать */}
-          <div className="sui mt-2 flex items-start justify-center gap-5 [@media(max-height:600px)]:mt-0">
+          <div className="sui mt-2 flex items-start justify-center gap-5">
             <RoundControl label="+5 мин" onClick={plusFive} ariaLabel="Добавить пять минут">
               <span className="font-mono text-[15px] font-bold">+5</span>
             </RoundControl>
@@ -1906,13 +1923,8 @@ function FocusScreens() {
               </form>
             ) : (
               // Реплика кота — ответ на событие (старт, четверть пути, возврат, пауза), а не постоянная табличка: через
-              // 8 секунд она гаснет, место под неё остаётся — ничего не прыгает (контингентность, CLAUDE.md §3)
-              <p
-                className={`ring-line max-w-72 text-balance rounded-2xl px-4 py-2 text-center font-sans text-[0.95rem] leading-relaxed transition-opacity duration-500 ${
-                  lineShown || paused ? 'opacity-100' : 'opacity-0'
-                }`}
-                aria-hidden={!(lineShown || paused)}
-              >
+              // 4 секунды она тает (владелец 26.12), место под неё остаётся — ничего не прыгает (контингентность, CLAUDE.md §3)
+              <p className="day-paper day-line ring-line" data-on={lineShown ? '' : undefined} aria-hidden={!lineShown}>
                 <EmphasisText text={line} />
               </p>
             )}

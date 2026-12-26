@@ -135,3 +135,27 @@ test('«Без фона»: ничего не движется, время мин
   await page.mouse.click(195, 300)
   await expect(page.getByRole('button', { name: 'Пауза' })).toBeVisible()
 })
+
+for (const scene of ['night', 'glade'])
+  test(`реплика кота (${scene}): видна 4 секунды, тает и сама не возвращается; следующее событие показывает её снова`, async ({ page }) => {
+    // без ответа модели: её фраза, придя позже, — своё событие и начинала бы отсчёт заново
+    await page.route('**/api/session-voice', (r) => r.abort())
+    await running(page, scene)
+    const line = page.locator('.day-line')
+    await expect(line).toHaveAttribute('data-on', '')
+    await expect(line).not.toHaveAttribute('data-on', { timeout: 6000 })
+    await expect(line).toHaveCSS('opacity', '0')
+    // флаг «мысль записана» живёт 5 секунд — после таяния всплывала прежняя фраза
+    await page.getByRole('button', { name: /записать мысль/ }).click()
+    await page.locator('#thought').fill('Купить корм')
+    await page.getByRole('button', { name: 'В Дела' }).click()
+    await expect(line).toHaveText('Положил в Дела. Возвращаемся.')
+    await expect(line).toHaveAttribute('data-on', '')
+    await page.evaluate(() => {
+      const el = document.querySelector('.day-line')!
+      ;(window as never as { on: string[] }).on = []
+      new MutationObserver(() => (window as never as { on: string[] }).on.push(`${el.hasAttribute('data-on')}`)).observe(el, { attributes: true, attributeFilter: ['data-on'] })
+    })
+    await page.waitForTimeout(7000)
+    expect(await page.evaluate(() => (window as never as { on: string[] }).on)).toEqual(['false'])
+  })
