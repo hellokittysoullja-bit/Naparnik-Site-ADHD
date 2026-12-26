@@ -11,9 +11,12 @@ import { Button } from '@/components/ui/button'
 import { MascotDoll as MascotSvg } from '@/components/mascot-doll'
 import { EmphasisText } from '@/components/emphasis-text'
 import { RevealIsland, type RevealNewItem } from '@/components/reveal-island'
-import { ChevronLeft, Eye, EyeOff, LayoutList, NotebookPen, Pause, Play, Sparkles, Timer } from 'lucide-react'
+import { ChevronLeft, Eye, EyeOff, Image as ImageIcon, LayoutList, NotebookPen, Pause, Play, Sparkles, Timer } from 'lucide-react'
 import dynamic from 'next/dynamic'
 import { SoundChip, type SoundChoice } from '@/components/sound-chip'
+import { FocusCalm } from '@/components/focus-calm'
+import { FocusDay, ScenePicker, useScenePreload } from '@/components/focus-day'
+import { dayScene, readFocusScene, saveFocusScene, type FocusSceneKey } from '@/lib/focus-scenes'
 import type { Fineness } from '@/components/breakdown-prefs'
 import type { Template } from '@/lib/templates'
 
@@ -805,6 +808,17 @@ export function FocusSession() {
     else stopAmbient()
     return () => stopAmbient()
   }, [phase, sound])
+  // Сцена сессии: шесть дневных рисунков или прежняя ночь (lib/focus-scenes.ts); выбор — до первого кадра, как звук
+  const [sceneKey, setSceneKey] = useState<FocusSceneKey>(readFocusScene)
+  const [scenePicker, setScenePicker] = useState(false)
+  const day = dayScene(sceneKey)
+  useScenePreload(day)
+  function chooseScene(k: FocusSceneKey) {
+    setSceneKey(k)
+    saveFocusScene(k)
+    // ночь — другой экран: открытый лист выбора переезжает на него и остаётся открытым
+    setScenePicker(k === 'night')
+  }
   function chooseSound(v: SoundChoice) {
     stopAmbient()
     setSound(v)
@@ -1639,6 +1653,50 @@ export function FocusSession() {
     )
   }
 
+  const line = thoughtSaved
+    ? 'Положил в Дела. *Возвращаемся*.'
+    : paused
+      ? 'Пауза. Я *подожду*.'
+      : backFromDrift
+        ? 'Я тут. *Продолжаем?*'
+        : cheering
+          ? '*Четверть пути* позади. Идём.'
+          : voice
+
+  if (sceneKey !== 'night' && (phase === 'starting' || phase === 'running')) {
+    const view = {
+      starting: phase === 'starting',
+      task,
+      mm,
+      ss,
+      progress,
+      endLabel,
+      hideDigits,
+      onToggleDigits: toggleDigits,
+      sound,
+      onSound: chooseSound,
+      onScene: chooseScene,
+      paused,
+      pauseUsed,
+      onPause: togglePause,
+      onPlusFive: plusFive,
+      happy: cheering || backFromDrift,
+      line,
+      lineShown,
+      thoughtOpen,
+      onThoughtToggle: () => setThoughtOpen((v) => !v),
+      thought,
+      onThought: setThought,
+      onThoughtSave: saveThought,
+      onDone: () => finish(progress < 0.6, true),
+    }
+    return (
+      <div data-vt-arrived="session" className="contents">
+        {day ? <FocusDay scene={day} {...view} /> : <FocusCalm {...view} secondsLeft={secondsLeft} />}
+      </div>
+    )
+  }
+
   if (phase === 'starting') {
     // Хореография: мир затихает, существо садится рядом, сессия проявляется
     return (
@@ -1674,15 +1732,6 @@ export function FocusSession() {
 
   if (phase === 'running') {
     const C = 2 * Math.PI * 72
-    const line = thoughtSaved
-      ? 'Положил в Дела. *Возвращаемся*.'
-      : paused
-        ? 'Пауза. Я *подожду*.'
-        : backFromDrift
-          ? 'Я тут. *Продолжаем?*'
-          : cheering
-            ? '*Четверть пути* позади. Идём.'
-            : voice
     return (
       <>
         {/* Мир гаснет на время сессии — как у Focus Friend: комната уходит в серый, на экране остаются персонаж, цифры и
@@ -1701,6 +1750,16 @@ export function FocusSession() {
           {/* Верхний ряд — как у таймера Tiimo: слева плашка звука, справа круглая кнопка вида (у нас — спрятать цифры) */}
           <div className="flex w-full items-center justify-between">
             <SoundChip value={sound} onChange={chooseSound} />
+            <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => setScenePicker(true)}
+              aria-haspopup="dialog"
+              aria-label="Фон: Ночь"
+              className="press grid size-11 place-items-center rounded-full border border-white/10 text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <ImageIcon className="size-[18px]" aria-hidden="true" />
+            </button>
             <button
               type="button"
               onClick={toggleDigits}
@@ -1710,6 +1769,8 @@ export function FocusSession() {
             >
               {hideDigits ? <EyeOff className="size-[18px]" aria-hidden="true" /> : <Eye className="size-[18px]" aria-hidden="true" />}
             </button>
+            </div>
+            <ScenePicker open={scenePicker} value={sceneKey} onClose={() => setScenePicker(false)} onPick={chooseScene} />
           </div>
           {/* Название дела — над кругом (Tiimo: «Laundry» над таймером; Focus Friend: строка над персонажем). Не больше
               двух строк, перенос по любому месту: вставленная ссылка иначе растягивала страницу */}

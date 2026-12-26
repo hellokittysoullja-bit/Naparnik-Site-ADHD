@@ -165,7 +165,7 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const) {
 // iPhone владельца (11.11): во время сессии фон приложения (fixed, без z-index) рисовался поверх названия дела,
 // таймера и переключателей — на экране была пустота; кольцо было меньше кота; страница прокручивалась.
 for (const height of [553, 650, 664, 844]) {
-  test(`сессия из знакомства: таймер виден, кольцо вокруг кота, без прокрутки (390×${height})`, async ({ browser }) => {
+  test(`сессия из знакомства: таймер виден, кот над кнопками, без прокрутки (390×${height})`, async ({ browser }) => {
     const ctx = await browser.newContext({ viewport: { width: 390, height } })
     const page = await ctx.newPage()
     await page.goto('/app/start?step=9&s=home&h=month&b=fear&m=relief&c=q15&f=0')
@@ -193,14 +193,14 @@ for (const height of [553, 650, 664, 844]) {
     }, shot)
     expect(bright, 'светлые пиксели таймера').toBeGreaterThan(200)
     const geo = await page.evaluate(() => {
-      const ring = document.querySelector('svg circle[r="72"]')!.closest('svg')!.getBoundingClientRect()
+      const controls = document.querySelector('.day-control')!.getBoundingClientRect()
       const cat = document.querySelector('[aria-label="Напарник работает рядом"]')!.getBoundingClientRect()
       const quit = [...document.querySelectorAll('button')].find((b) => /^Сделал$/.test((b.textContent ?? '').trim()))!.getBoundingClientRect()
       // экран сессии не прокручивается (overflow: hidden), поэтому проверяем, что ничего и не обрезано: выход виден целиком
-      return { ring: ring.width, cat: cat.width, scroll: document.querySelector('[data-app-scroll]')!.scrollHeight - innerHeight, quitBottom: quit.bottom }
+      return { controls: controls.top, paws: cat.top + cat.height * 0.98, scroll: document.querySelector('[data-app-scroll]')!.scrollHeight - innerHeight, quitBottom: quit.bottom }
     })
     expect(geo.quitBottom, '«Сделал» виден целиком').toBeLessThanOrEqual(height)
-    expect(geo.ring).toBeGreaterThanOrEqual(geo.cat + 25)
+    expect(geo.paws).toBeLessThanOrEqual(geo.controls)
     expect(geo.scroll).toBeLessThanOrEqual(0)
     await ctx.close()
   })
@@ -212,6 +212,7 @@ for (const height of [553, 650, 664, 844]) {
 test('кольцо сессии симметрично вокруг кота', async ({ browser }) => {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 650 }, reducedMotion: 'reduce' })
   const page = await ctx.newPage()
+  await page.addInitScript(() => localStorage.setItem('naparnik:focusScene', 'night')) // кольцо — только в «Ночи» (26.12)
   await page.goto('/app/start?step=9&s=home&h=month&b=fear&m=relief&c=q15&f=0')
   await page.getByRole('button', { name: 'Начать первую сессию' }).focus()
   await page.keyboard.press('Enter')

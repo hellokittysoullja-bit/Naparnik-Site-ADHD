@@ -2547,3 +2547,114 @@ html[data-tg-fs] .home-cat {
 html[data-tg-fs] .home-moon {
   width: clamp(94px, 29vw, 126px);
 }
+
+/* ==========================================================================
+   Дневные сцены сессии (26.12, components/focus-day.tsx, lib/focus-scenes.ts)
+   ========================================================================== */
+/* коробка с пропорциями рисунка (941×1672): накрывает экран телефона целиком; на широком экране — во всю высоту по центру */
+.day-stage {
+  --h: max(100dvh, calc(100vw * 1.7769));
+  position: absolute; left: 50%; top: 50%; height: var(--h); width: calc(var(--h) / 1.7769);
+  transform: translate(-50%, -50%);
+}
+@media (min-width: 700px) and (min-aspect-ratio: 1/1) {
+  .day-stage { --h: max(100dvh, calc(100vw * 0.5625)); width: calc(var(--h) * 1.7778); }
+}
+/* точка места кота; кот стоит на ней лапами: середина тела — 41 % ширины его окна, лапы — 98 % высоты */
+.day-seat { position: absolute; left: calc(var(--x) * 100%); top: calc(var(--y) * 100%); width: 54%; aspect-ratio: 1; transform: translate(-41%, -98%); }
+@media (min-width: 700px) and (min-aspect-ratio: 1/1) { .day-seat { left: calc(var(--wx) * 100%); top: calc(var(--wy) * 100%); width: 18.5%; } }
+.day-seat > div, .day-cat { width: 100% !important; height: 100% !important; }
+.day-seat .cat-shadow { opacity: 0.55; }
+/* кот прибегает снизу справа и запрыгивает на место: присел — взлетел — приземлился мягко */
+.day-hop { transform-origin: 41% 98%; animation: day-hop 1150ms both; }
+@keyframes day-hop {
+  0% { transform: translate(62%, 34%) scale(1.12); opacity: 0; animation-timing-function: ease-out; }
+  18% { transform: translate(34%, 32%) scale(1.12); opacity: 1; }
+  34% { transform: translate(34%, 34%) scale(1.2, 1); animation-timing-function: cubic-bezier(0.2, 0.7, 0.4, 1); }
+  62% { transform: translate(10%, -20%) scale(0.98, 1.06); animation-timing-function: cubic-bezier(0.5, 0, 0.9, 0.5); }
+  80% { transform: translate(0, 0) scale(1.07, 0.92); animation-timing-function: ease-out; }
+  91% { transform: translate(0, 0) scale(0.98, 1.03); }
+  100% { transform: none; opacity: 1; }
+}
+.day-in { animation: day-in 450ms ease-out both; }
+@keyframes day-in { from { opacity: 0.01; } to { opacity: 1; } }
+
+.focus-day { --ink: #2a1f17; --paper: #fff8ea; --on: var(--ink); }
+.focus-day[data-ink='light'] { --on: #fff3dc; }
+.day-paper { background: var(--paper); color: var(--ink); border: 2.5px solid var(--ink); border-radius: 18px; }
+.day-paper strong, .day-paper b, .day-paper em, .day-paper .text-primary { color: #b8400c; }
+.day-line { max-width: 18rem; padding: 0.45rem 1rem; text-align: center; font-size: 15px; font-weight: 600; line-height: 1.35; text-wrap: balance; opacity: 0; transition: opacity 500ms; }
+.day-line[data-on] { opacity: 1; }
+/* хвостик пузыря — к коту */
+.day-line { position: relative; }
+.day-line::after { content: ''; position: absolute; left: 50%; bottom: -8px; width: 12px; height: 12px; margin-left: -8px; background: var(--paper); border: solid var(--ink); border-width: 0 2.5px 2.5px 0; border-bottom-right-radius: 3px; transform: rotate(45deg); }
+/* низкий экран (iPhone с панелями Safari, 360×640): дело в одну строку и плотнее, чтобы пузырь не ложился на уши */
+@media (max-height: 700px) {
+  .day-task > span { -webkit-line-clamp: 1; }
+  .day-line { padding-block: 0.25rem; font-size: 14px; }
+}
+.day-task { max-width: 100%; border-radius: 9px; padding: 3px 12px 4px; background: var(--paper); color: var(--ink); border: 2.5px solid var(--ink); text-align: center; font-size: 15px; font-weight: 700; line-height: 1.3; text-wrap: balance; transform: rotate(-1.2deg); }
+/* цифры-наклейка: кремовые с толстым тёмным контуром — читаются на любом небе */
+.day-digits { margin-top: clamp(0.1rem, 0.8dvh, 0.5rem); font-size: clamp(58px, 9.6dvh, 84px); line-height: 1.08; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: 0.01em; color: var(--paper); -webkit-text-stroke: 11px var(--ink); paint-order: stroke fill; }
+.day-left { height: 13px; width: 168px; overflow: hidden; border-radius: 99px; border: 2.5px solid var(--ink); background: var(--paper); }
+.day-left > span { display: block; height: 100%; width: 100%; border-radius: 99px; background: #ff8a3d; transition: transform 1s linear; }
+.day-end { margin-top: 5px; min-height: 20px; border-radius: 99px; padding: 0 10px; background: var(--paper); color: var(--ink); font-size: 14px; font-weight: 700; line-height: 21px; }
+.day-end:empty { visibility: hidden; }
+.day-chip, .day-top > div:first-child > button { display: grid; height: 2.75rem; min-width: 2.75rem; place-items: center; border-radius: 99px; background: var(--paper) !important; color: var(--ink) !important; border: 2.5px solid var(--ink) !important; -webkit-tap-highlight-color: transparent; }
+.day-top > div:first-child > button { display: flex; }
+.day-chip:active { transform: translateY(1px); }
+.day-chip:focus-visible, .day-control:focus-visible > span, .day-done:focus-visible { outline: 3px solid var(--on); outline-offset: 2px; }
+.day-control { display: flex; width: 4rem; flex-direction: column; align-items: center; gap: 7px; outline: none; -webkit-tap-highlight-color: transparent; }
+.day-control > span { display: grid; width: 54px; height: 54px; place-items: center; border-radius: 50%; background: var(--paper); color: var(--ink); border: 2.5px solid var(--ink); box-shadow: 0 4px 0 var(--ink); transition: transform 80ms, box-shadow 80ms; }
+.day-control > span[data-active] { background: #ffb26b; }
+.day-control:active:not(:disabled) > span { transform: translateY(3px); box-shadow: 0 1px 0 var(--ink); }
+.day-control:disabled > span { opacity: 0.55; }
+.day-control > em { font-style: normal; font-size: 13px; font-weight: 700; line-height: 1.1; color: var(--on); }
+.day-done { display: block; width: 100%; height: 58px; margin-bottom: 5px; border-radius: 18px; background: #a6e22e; color: var(--ink); border: 2.5px solid var(--ink); box-shadow: 0 5px 0 var(--ink); font-size: 19px; font-weight: 800; outline: none; transition: transform 80ms, box-shadow 80ms; -webkit-tap-highlight-color: transparent; }
+.day-done:active { transform: translateY(4px); box-shadow: 0 1px 0 var(--ink); }
+
+/* воздух сцены: только transform и opacity */
+.day-air { position: absolute; inset: 0; overflow: hidden; }
+.day-air > i { position: absolute; top: 0; display: block; will-change: transform; }
+.day-air[data-kind='snow'] > i { width: calc(7px * var(--s)); height: calc(7px * var(--s)); border-radius: 50%; background: #fff; animation: day-fall 24s linear var(--d) infinite; }
+.day-air[data-kind='fluff'] > i { width: calc(5px * var(--s)); height: calc(5px * var(--s)); border-radius: 50%; background: #fffdf2; opacity: 0.85; animation: day-drift 24s linear var(--d) infinite; }
+.day-air[data-kind='dust'] > i { top: calc(30% + var(--b) * 34%); width: 3px; height: 3px; border-radius: 50%; background: #ffe2a0; animation: day-dust 24s ease-in-out var(--d) infinite; }
+/* верхнее стекло окна на рисунке «Дождь за окном» */
+.day-air[data-kind='rain'] { left: 5.5%; right: 6.5%; top: 2.6%; bottom: auto; height: 25.8%; }
+@media (min-width: 700px) and (min-aspect-ratio: 1/1) { .day-air[data-kind='rain'] { left: 2.6%; right: 2.4%; top: 4%; height: 28%; } }
+.day-air[data-kind='rain'] > i { width: 2px; height: calc(20px * var(--s)); border-radius: 2px; background: rgb(255 255 255 / 0.6); rotate: 8deg; animation: day-rain calc(1.5s + var(--b) * 0.9s) linear var(--d) infinite; }
+@keyframes day-fall { from { transform: translate(0, -3dvh); } 50% { transform: translate(18px, 50dvh); } to { transform: translate(-6px, 103dvh); } }
+@keyframes day-drift { from { transform: translate(-30px, calc(62dvh - var(--b) * 30dvh)); opacity: 0; } 15% { opacity: 0.85; } 80% { opacity: 0.85; } to { transform: translate(120px, calc(20dvh - var(--b) * 20dvh)); opacity: 0; } }
+@keyframes day-dust { 0%, 100% { transform: translate(0, 0); opacity: 0; } 50% { transform: translate(24px, -34px); opacity: 0.75; } }
+@keyframes day-rain { from { transform: translateY(-30px); } to { transform: translateY(32dvh); } }
+@media (prefers-reduced-motion: reduce) {
+  .day-hop, .day-in { animation: none; }
+  .day-air { display: none; }
+  .day-left > span { transition: none; }
+}
+@media (max-height: 700px) {
+  .day-control > span { width: 48px; height: 48px; }
+  .day-done { height: 54px; }
+}
+
+body[data-night-covered] [data-focus-night] { display: none; }
+
+/* «Без фона» (components/focus-calm.tsx): одна тёплая бумага, мягкие чернила, никакого движения */
+.calm-paper { background: #e4dac8; }
+.focus-calm { --ink: #4b4036; --paper: #efe7d8; }
+.calm-fade { opacity: 0; visibility: hidden; transition: opacity 700ms ease-out, visibility 0s 700ms; }
+.calm-fade[data-on] { opacity: 1; visibility: visible; transition: opacity 250ms ease-out; }
+.calm-task { max-width: 20rem; text-align: center; text-wrap: balance; overflow-wrap: anywhere; font-size: 17px; font-weight: 600; line-height: 1.35; color: var(--ink); }
+.calm-digits { display: flex; align-items: baseline; gap: 0.35rem; margin-top: 0.4rem; font-size: clamp(56px, 9dvh, 78px); font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; color: var(--ink); }
+.calm-digits > span { font-size: 20px; font-weight: 600; }
+.calm-left { width: 168px; height: 6px; border-radius: 9px; background: rgb(75 64 54 / 0.16); overflow: hidden; }
+.calm-left > span { display: block; height: 100%; border-radius: 9px; background: rgb(75 64 54 / 0.5); transform-origin: 0 50%; }
+.calm-note { font-size: 15px; font-weight: 600; color: var(--ink); }
+/* кот неподвижен и чуть приглушён, сидит на одной мелковой черте */
+.calm-cat { position: relative; width: clamp(104px, 18dvh, 150px); }
+.calm-cat > img { position: relative; display: block; width: 100%; height: auto; opacity: 0.86; filter: saturate(0.55); }
+.calm-cat::before { content: ''; position: absolute; left: -34%; right: -34%; bottom: 2px; height: 3px; border-radius: 50% 40% 60% 30%; background: rgb(75 64 54 / 0.34); transform: rotate(-0.5deg); }
+.focus-calm .day-done { background: transparent; box-shadow: none; border-width: 2px; margin-bottom: 0; }
+.focus-calm .day-done:active { transform: none; background: rgb(75 64 54 / 0.1); }
+.focus-calm .day-control > span { box-shadow: none; border-width: 2px; }
+.focus-calm .day-control > span[data-active] { background: #d8cbb4; }

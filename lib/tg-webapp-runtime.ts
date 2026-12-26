@@ -114,7 +114,12 @@ function startColors(tg: TgBridge) {
     const scene = document.querySelector('[data-night-scene]')
     let top = SCENE_TOP
     let bottom = SCENE_BOTTOM
-    if (!scene) {
+    // дневная сцена сессии лежит поверх ночной и сама называет цвета своих краёв (components/focus-day.tsx)
+    const day = document.querySelector<HTMLElement>('[data-day-scene]')
+    if (day) {
+      top = day.dataset.top || top
+      bottom = day.dataset.bottom || bottom
+    } else if (!scene) {
       const sky = [...document.querySelectorAll<HTMLElement>('[data-sky-layer]')].find((el) => el.style.opacity === '1')
       const stops = sky?.style.background.match(/(?:oklch|rgba?|lab|hsl)\([^)]*\)|#[0-9a-f]{3,8}/gi)
       top = (stops && toHex(stops[0])) || toHex(getComputedStyle(document.body).backgroundColor) || SCENE_TOP

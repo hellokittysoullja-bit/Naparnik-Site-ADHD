@@ -14,6 +14,8 @@ test('существо у костра дышит целым <svg> (его ве�
 })
 
 test('Фокус: свечение дуги — фильтр её <svg>, а не <circle>, который перерисовывается каждый кадр', async ({ page }) => {
+  // кольцо и дуга — на ночной сцене; днём остаток показывает полоска (e2e/focus-day.spec.ts)
+  await page.addInitScript(() => localStorage.setItem('naparnik:focusScene', 'night'))
   await page.goto('/app/session?step=' + encodeURIComponent('Открыть тетрадь'))
   await page.getByRole('button', { name: /Начали/ }).click()
   await expect(page.getByRole('timer')).toBeVisible({ timeout: 10_000 })

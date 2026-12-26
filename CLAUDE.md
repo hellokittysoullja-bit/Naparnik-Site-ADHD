@@ -717,6 +717,13 @@ squash) хвоста ветки, и следующий PR из-за этого �
   `https://web.telegram.org` (`frame-ancestors`; X-Frame-Options убран — он не умеет «только Telegram»). Сверка: все экраны в
   браузере и «в Telegram» совпадают попиксельно (390×844). Тесты — `e2e/tg-miniapp.spec.ts`, `e2e/tg-miniapp-frame.spec.ts`,
   `tests/unit/tg-miniapp.test.ts`. Не проверено на настоящем телефоне (стенд — подставной Telegram).
+- **День в Фокусе (26.12, владелец; образец — Cat on Chair).** Старт и идущая сессия — на дневном рисунке (`lib/focus-scenes.ts`,
+  `components/focus-day.tsx`): 6 сцен + «Без фона» (`components/focus-calm.tsx`) + прежняя «Ночь» с кольцом; выбор — кнопка «Фон» в
+  сессии, `naparnik:focusScene`. Рисунки (`public/scene/day`, `-wide` для компьютера, `-mini` для выбора) — без кота: кот — всегда
+  `MascotDoll`, место лап задано долями рисунка (`seat`, `wideSeat`); новая сцена — новая строка с замером места, `e2e/focus-day.spec.ts`
+  проверяет уши и кнопки на 5 размерах. Генерация — `design/scene/day/`. «Без фона»: ни одного движения, кот — неподвижный эталон с
+  закрытыми глазами, время целыми минутами, реплик нет, мелкие кнопки гаснут через 5 с. Ночь под днём выключается
+  (`body[data-night-covered]`). Шапка Telegram берёт цвет с `[data-day-scene]`. Не проверено на настоящем iPhone.
 - **Проверки:** `pnpm check` (tsc + eslint + vitest), `pnpm test:e2e` (Playwright против прод-сборки, `e2e/`),
   CI — `.github/workflows/ci.yml`. Сборка больше не игнорирует ошибки типов. Каждый найденный баг — тест в `e2e/`
   или `tests/unit/`, который на старой сборке падает (проверено для всех текущих).
