@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { currentRing, RING_BGS, shuffled, takeRing, upcomingRing } from '@/lib/ring-bg'
 
-// Владелец 26.12: три фона меняются случайно, но один и тот же никогда не выпадает два раза подряд
+// Владелец 26.12 и 28.12: четыре фона меняются случайно, но один и тот же никогда не выпадает два раза подряд
 describe('фоны экрана с кольцом', () => {
+  const N = RING_BGS.length
   beforeEach(() => {
     const store = new Map<string, string>()
     Object.defineProperty(globalThis, 'window', { value: globalThis, configurable: true })
@@ -12,12 +13,12 @@ describe('фоны экрана с кольцом', () => {
     })
   })
 
-  it('500 сессий: подряд не повторяется, за каждую тройку видны все три', () => {
-    const seen = Array.from({ length: 501 }, () => takeRing().key)
+  it('500 сессий: подряд не повторяется, за каждый круг видны все', () => {
+    const seen = Array.from({ length: 500 }, () => takeRing().key)
     for (let i = 1; i < seen.length; i++) expect(seen[i]).not.toBe(seen[i - 1])
-    for (let i = 0; i < seen.length; i += 3) expect(new Set(seen.slice(i, i + 3)).size).toBe(3)
+    for (let i = 0; i < seen.length; i += N) expect(new Set(seen.slice(i, i + N)).size).toBe(N)
     // порядок и правда случайный, а не по кругу
-    expect(new Set(Array.from({ length: 167 }, (_, i) => seen.slice(i * 3, i * 3 + 3).join())).size).toBeGreaterThan(3)
+    expect(new Set(Array.from({ length: 125 }, (_, i) => seen.slice(i * N, i * N + N).join())).size).toBeGreaterThan(3)
   })
 
   it('заранее загружен именно тот фон, который покажут; обновление страницы его не меняет', () => {
@@ -37,7 +38,7 @@ describe('фоны экрана с кольцом', () => {
     }
   })
 
-  it('новая тройка не начинается с последнего фона при любом жребии', () => {
+  it('новый круг не начинается с последнего фона при любом жребии', () => {
     for (const r of [0, 0.3, 0.5, 0.7, 0.999]) for (const b of RING_BGS) expect(shuffled(b.key, () => r)[0]).not.toBe(b.key)
   })
 })

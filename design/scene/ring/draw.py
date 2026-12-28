@@ -1,5 +1,6 @@
 """Фоны экрана с кольцом, нарисованные кодом: мелковые штрихи по зёрнам бумаги. Без генератора картинок.
-python3 design/scene/ring/draw.py <куда> — телефон (941×1672) и компьютер (1672×941) + готовые webp в public/scene/ring с флагом --site"""
+python3 design/scene/ring/draw.py <куда> — телефон (941×1672) и компьютер (1672×941) + готовые webp в public/scene/ring с флагом --site;
+после --site можно назвать рисунки: … --site newyear"""
 import sys, math, os
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
@@ -83,7 +84,57 @@ def forest():
     g = p.ridge(1230, 22, 6, '#1d5a50', '#357d6b', '#0e3533')
     for x, h in ((40, 420), (150, 330), (250, 230), (720, 230), (815, 350), (915, 450)): p.fir(X(x), g(X(x)) + 40, K(h), '#17483f', '#2f7562', '#0b2a28')
     p.ridge(1380, 18, 10, '#174239', '#2b6654', '#0a2623'); return p
-PICS = {'blue': night_lake, 'violet': violet, 'forest': forest}
+NY = ['#ffcf5a', '#ff6b57', '#7cc8ff', '#b6f04a', '#ff9ec7']
+def ball(p, x, y, r, c, edge=None, glow=True):
+    ring = lambda q, dx=0: [(x + dx + q * math.cos(t), y + dx + q * math.sin(t)) for t in np.linspace(0, 6.283, 24)]
+    if glow:
+        yy, xx = np.mgrid[0:H, 0:W]; p.lay(np.exp(-((xx - x) ** 2 + (yy - y) ** 2) / (2 * (r * 2.3) ** 2)), c, .42)
+    if edge: p.lay(p.poly(ring(r + 3.5)), edge, 1, .1)
+    p.lay(p.poly(ring(r)), c, 1, .05); p.lay(p.poly(ring(r * .3, -r * .35)), '#ffffff', .75)
+def garland(p, x0, x1, y, sag, n, o, r, cord, edge=None, glow=True):
+    at = lambda t: (x0 + (x1 - x0) * t, y + sag * 4 * t * (1 - t)); p.line([at(t) for t in np.linspace(0, 1, 40)], cord, 5)
+    for i in range(n):
+        x, v = at((i + .5) / n); p.line([(x, v), (x, v + r)], cord, 6); ball(p, x, v + r * 2, r, NY[(i + o) % 5], edge, glow)
+def snowy_fir(p, x, y, h):
+    cap = lambda pts: (p.lay(p.poly(pts), '#e9f1ff', 1, .08), p.strokes(p.poly(pts), '#a9c0ea', 240, -20, (20, 60), k=.45))
+    w = h * .3; p.fir(x, y, h, '#1c5a50', '#38857a', '#0d2e36')
+    cap([(x, y - h - 2), (x + w * .2, y - h * .8), (x + w * .06, y - h * .835), (x - w * .04, y - h * .8), (x - w * .2, y - h * .8)])
+    for t in (.36, .68, 1.0):
+        b = y - h + h * t * .92 if t < 1 else y - h * .06; v = w * t
+        for s in (-1, 1): cap([(x + s * v * 1.02, b + 4), (x + s * v * .62, b - h * .085), (x + s * v * .36, b - h * .085), (x + s * v * .55, b - h * .02)])
+def new_year():
+    """Новогодняя ночь (владелец 28.12): гирлянда сверху, наряженные ёлки, домик, подарки. Снег идёт кодом (Air)"""
+    p = Pic(21); p.sky([(0, '#17205e'), (.4, '#27408f'), (.62, '#3a55a8'), (.76, '#8a90d6'), (1, '#8a90d6')], '#86a2ea', '#141a4e')
+    p.disc(785, 400, 46, '#ffe6a6', '#fff5d2', '#e0b765')
+    for x, y, r in ((150, 470, 13), (300, 330, 10), (590, 300, 11), (815, 640, 12), (130, 690, 11), (470, 380, 8)): p.star(x, y, r, '#ffe6a6')
+    p.ridge(1215, 30, 4, '#7f93d2', '#b3c2ee', '#4c5fa6'); g = p.ridge(1290, 20, 9, '#b4c5ee', '#e3ecff', '#7389c6')
+    x = X(395); y = g(x) + 12; k = K(1); q = lambda *a: [(x + dx * k, y + dy * k) for dx, dy in a]
+    p.shape(q((-52, 0), (-52, -58), (52, -58), (52, 0)), '#7a4a3c', '#a56a52', '#3f2430', 300, -10)
+    p.shape(q((-72, -52), (0, -118), (72, -52)), '#e9f1ff', '#ffffff', '#7389c6', 200, -30); p.lay(p.poly(q((-22, -42), (16, -42), (16, -10), (-22, -10))), NY[0], 1, .05)
+    for x, h in ((560, 120), (625, 165)): snowy_fir(p, X(x), g(X(x)) + 18, K(h))
+    p.ridge(1415, 12, 2, '#d5e0fb', '#f7faff', '#8ea2d8')
+    for x, y, h in ((752, 1478, 430), (190, 1470, 330)):
+        x, y, h = X(x), Y(y), K(h); snowy_fir(p, x, y, h)
+        for i, (dx, t) in enumerate(((0, .25), (-.12, .34), (.17, .4), (-.3, .52), (.02, .55), (.36, .6), (-.48, .75), (-.12, .74), (.25, .79), (.62, .86), (-.7, .9), (0, .9), (.42, .93))): ball(p, x + dx * h * .3, y - h + h * t * .95, h * .021, NY[i % 5])
+        r = h * .062; a = [(x + (r if i % 2 == 0 else r * .46) * math.sin(i * math.pi / 5), y - h - 8 - (r if i % 2 == 0 else r * .46) * math.cos(i * math.pi / 5)) for i in range(10)]; p.lay(p.poly(a), NY[0], 1, .1)
+    for x, y, w, h, c, l, d in ((590, 1490, 66, 52, '#c8433c', '#ef7a66', '#6e1f2a'), (292, 1486, 58, 46, '#2e8f6f', '#58c39b', '#124a3c')):
+        x, y, w, h = X(x), Y(y), K(w), K(h); p.shape([(x, y), (x, y - h), (x + w, y - h), (x + w, y)], c, l, d, 200, -20)
+        p.lay(p.poly([(x + w * .42, y), (x + w * .42, y - h), (x + w * .58, y - h), (x + w * .58, y)]), NY[0], 1, .05)
+        for s in (-1, 1): p.lay(p.poly([(x + w / 2, y - h), (x + w / 2 + s * w * .3, y - h * 1.42), (x + w / 2 + s * w * .38, y - h * 1.05)]), NY[0], 1, .05)
+    p.ridge(1525, 8, 6, '#2f4590', '#4f69b8', '#1b2a66')
+    # телефон: 97 из 1672 — между кнопками и надписью; на широком рисунок не выше экрана, место то же в пикселях экрана
+    n = 2 if H > W else 4; a = 60 if H > W else 0; step = (W - 2 * a) / n
+    for i in range(n): garland(p, a + step * i, a + step * (i + 1), 97 if H > W else 38, 14, 6 if H > W else 9, i, 10 if H > W else 8, '#10183f')
+    return p
+def snow_garland(f):
+    """Гирлянда для дневного «Снежного утра»: прозрачная плитка на одну петлю (196×64 px экрана ×3), повторяется по ширине"""
+    global W, H
+    W, H = 588, 192; two = []
+    for base in (0, 255):
+        p = Pic(4); p.a[:] = base; garland(p, 0, W, 14, 72, 6, 0, 20, '#4a2f2a', '#4a2f2a', False); two.append(p.a)
+    al = np.clip(1 - (two[1] - two[0]).mean(-1) / 255, 0, 1); rgb = two[0] / np.maximum(al, .02)[..., None]
+    Image.fromarray(np.dstack([np.clip(rgb, 0, 255), al * 255]).astype('uint8'), 'RGBA').save(f, quality=70, method=6)
+PICS = {'blue': night_lake, 'violet': violet, 'forest': forest, 'newyear': new_year}
 def main():
     global W, H
     d = sys.argv[1]; os.makedirs(d, exist_ok=True)
@@ -91,10 +142,12 @@ def main():
     for tag, size in (('', (941, 1672)), ('-wide', (1672, 941))):
         W, H = size
         for name, f in PICS.items():
+            if len(sys.argv) > 3 and name not in sys.argv: continue
             f().save(f'{d}/{name}{tag}.png')
             if '--site' not in sys.argv: continue
             os.makedirs(out, exist_ok=True); im = Image.open(f'{d}/{name}{tag}.png')
             im.resize((828, 1471) if not tag else (1440, 810), Image.LANCZOS).save(f'{out}/{name}{tag}.webp', quality=Q, method=6)
             if not tag: im.resize((184, 327), Image.LANCZOS).save(f'{out}/{name}-mini.webp', quality=60, method=6)
+    if '--site' in sys.argv: snow_garland(os.path.join(out, '../day/garland.webp'))
 Q = 52
 if __name__ == '__main__': main()

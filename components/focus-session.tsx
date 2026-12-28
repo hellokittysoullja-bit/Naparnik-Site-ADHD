@@ -17,7 +17,7 @@ import { SoundChip, type SoundChoice } from '@/components/sound-chip'
 import { CALM_CAT, FocusCalm } from '@/components/focus-calm'
 import { FLIGHT_MS, FocusCat, FocusCatStage, useFocusCat } from '@/components/focus-cat'
 import { FocusDay, preloadScene, RingBackdrop, ScenePicker, OutlinedTime } from '@/components/focus-day'
-import { dayScene, readFocusScene, saveFocusScene, sceneSrc, type FocusSceneKey } from '@/lib/focus-scenes'
+import { dayScene, GARLAND, readFocusScene, saveFocusScene, sceneSrc, type FocusSceneKey } from '@/lib/focus-scenes'
 import { currentRing, ringSrc, takeRing, upcomingRing } from '@/lib/ring-bg'
 import type { Fineness } from '@/components/breakdown-prefs'
 import type { Template } from '@/lib/templates'
@@ -836,6 +836,7 @@ function FocusScreens() {
   const dayKey = day?.key
   useEffect(() => {
     if (phase !== 'setup') return
+    if (dayKey === 'snow') preloadScene(() => GARLAND)
     if (dayKey) preloadScene((size) => sceneSrc(dayKey, size))
     else if (sceneKey === 'night') {
       const next = upcomingRing().key

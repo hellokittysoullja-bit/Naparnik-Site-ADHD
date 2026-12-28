@@ -90,7 +90,22 @@ test('фон кольца меняется с каждой сессией и н�
     await page.evaluate(() => localStorage.removeItem('naparnik:activeSession'))
   }
   for (let i = 1; i < seen.length; i++) expect(seen[i]).not.toBe(seen[i - 1])
-  expect(new Set(seen.slice(0, 3)).size).toBe(3)
+  expect(new Set(seen).size).toBe(4)
+})
+
+test('«Снежное утро»: гирлянда ниже кнопок и позади таблички шага; на остальных сценах её нет', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 640 })
+  await running(page, 'snow')
+  const g = await page.locator('.day-garland').boundingBox()
+  const chip = await page.getByRole('button', { name: /^Фон:/ }).boundingBox()
+  expect(g!.y).toBeGreaterThanOrEqual(chip!.y + chip!.height)
+  // сверху по центру таблички — сама табличка, а не гирлянда
+  const task = await page.locator('.day-task').boundingBox()
+  expect(await page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest('.day-task'), [task!.x + task!.width / 2, task!.y + task!.height / 2])).toBe(true)
+  await page.evaluate(() => localStorage.setItem('naparnik:focusScene', 'glade'))
+  await page.reload()
+  await expect(page.locator('[data-day-scene="glade"]')).toBeAttached()
+  await expect(page.locator('.day-garland')).toHaveCount(0)
 })
 
 test('фон выбирается, меняется сразу и запоминается', async ({ page }) => {
