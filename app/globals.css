@@ -2350,6 +2350,9 @@ textarea.field {
   field-sizing: content;
   max-height: 160px;
 }
+/* поля правки дела в «Делах»: одна строка — 48 px, длинный шаг растёт вниз */
+textarea.deal-edit-field { min-height: 48px; padding: 11px 14px; border-radius: 14px; overflow: hidden; }
+textarea.deal-edit-title { font-size: 17px; font-weight: 700; }
 /* поле с приставкой (стоит «ДЕЛО» перед текстом): рамка у обёртки, сам input прозрачный */
 .field-shell {
   display: flex;

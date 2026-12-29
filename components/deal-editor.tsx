@@ -1,0 +1,117 @@
+"use client";
+
+import { useLayoutEffect, useRef, useState } from "react";
+import { Check, Plus, X } from "lucide-react";
+import { editDeal, type Deal, type StepDraft } from "@/lib/deals";
+
+/** столько же помещается в шаг Фокуса (STEP_MAX) — длиннее он обрезался бы при старте */
+const MAX = 120;
+
+/** Поле в рост текста: длинный шаг виден целиком. `field-sizing` в Safari есть не везде — высоту ставим сами */
+function GrowField({ value, onChange, label, className = "", autoFocus = false }: { value: string; onChange: (v: string) => void; label: string; className?: string; autoFocus?: boolean }) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight + 3}px`;
+  }, [value]);
+  return (
+    <textarea
+      ref={ref}
+      rows={1}
+      value={value}
+      maxLength={MAX}
+      aria-label={label}
+      autoFocus={autoFocus}
+      enterKeyHint="done"
+      autoCapitalize="sentences"
+      onChange={(e) => onChange(e.target.value.replace(/\n+/g, " "))}
+      // перенос строки в шаге не нужен: Enter — «готово с этим полем», клавиатура закрывается
+      onKeyDown={(e) => {
+        if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+          e.preventDefault();
+          e.currentTarget.blur();
+        }
+      }}
+      className={`field deal-edit-field ${className}`}
+    />
+  );
+}
+
+/** Правка дела прямо в карточке (29.12): название, шаги, «Добавить шаг», крестик у шага. Ничего не меняется до «Готово» */
+export function DealEditor({ deal, onClose }: { deal: Deal; onClose: () => void }) {
+  const [title, setTitle] = useState(deal.title);
+  const nextKey = useRef(deal.steps.length);
+  const [steps, setSteps] = useState<(StepDraft & { key: number; fresh?: boolean })[]>(() => deal.steps.map((s, key) => ({ key, text: s.text, was: s })));
+  const [taken, setTaken] = useState(false);
+  return (
+    <form
+      aria-label={`Правка: ${deal.title}`}
+      className="flex flex-col gap-2.5 p-3"
+      onKeyDown={(e) => e.key === "Escape" && onClose()}
+      onSubmit={(e) => {
+        e.preventDefault();
+        const r = editDeal(deal.id, title, steps);
+        if (r === "ok") onClose();
+        else setTaken(r === "taken");
+      }}
+    >
+      <GrowField
+        value={title}
+        onChange={(v) => {
+          setTitle(v);
+          setTaken(false);
+        }}
+        label="Название дела"
+        className="deal-edit-title"
+      />
+      {taken && (
+        <p role="status" className="px-1 text-[13px] text-muted-foreground">
+          Такое дело уже есть. Назови чуть иначе.
+        </p>
+      )}
+      {steps.length > 0 && (
+        <ol className="flex flex-col gap-2">
+          {steps.map((s, i) => (
+            <li key={s.key} className="flex items-center gap-1.5">
+              <span className="grid w-5 shrink-0 place-items-center text-[14px] font-bold tabular-nums text-muted-foreground">
+                {s.was?.done ? <Check className="size-4 text-reward" strokeWidth={3} role="img" aria-label="сделан" /> : i + 1}
+              </span>
+              <GrowField
+                value={s.text}
+                autoFocus={s.fresh}
+                onChange={(text) => setSteps((all) => all.map((x) => (x.key === s.key ? { ...x, text } : x)))}
+                label={`Шаг ${i + 1}`}
+              />
+              <button
+                type="button"
+                aria-label={`Убрать шаг ${i + 1}`}
+                onClick={() => setSteps((all) => all.filter((x) => x.key !== s.key))}
+                className="press -mr-1.5 grid size-11 shrink-0 place-items-center rounded-full text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <X className="size-4" aria-hidden="true" />
+              </button>
+            </li>
+          ))}
+        </ol>
+      )}
+      <button
+        type="button"
+        onClick={() => setSteps((all) => [...all, { key: nextKey.current++, text: "", fresh: true }])}
+        className="press inline-flex min-h-11 items-center gap-1.5 self-start rounded-lg px-1 text-[15px] font-bold text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <Plus className="size-4" strokeWidth={3} aria-hidden="true" />
+        Добавить шаг
+      </button>
+      <div className="flex gap-2 pb-1 pt-0.5">
+        <button type="submit" disabled={!title.trim()} className="note-btn note-btn-go flex-1 justify-center !text-[15px]">
+          Готово
+        </button>
+        <button type="button" onClick={onClose} className="note-btn justify-center !px-5 !text-[15px]">
+          Отмена
+        </button>
+      </div>
+    </form>
+  );
+}

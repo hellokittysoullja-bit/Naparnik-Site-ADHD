@@ -107,6 +107,41 @@ export function removeDeal(id: string) {
   write(DEALS_KEY, getDeals().filter((d) => d.id !== id))
 }
 
+/** Шаг в правке дела: `was` — каким он был (у нового шага нет) */
+export type StepDraft = { text: string; was?: DealStep }
+const clean = (t: string) => t.replace(/\s+/g, ' ').trim()
+
+/**
+ * «Изменить дело» (29.12, просьба человека, который проверял сайт: опечатку можно было только удалить вместе с делом).
+ * Пустые шаги пропадают, отметки «сделано» остаются. Минуты поправленного шага убираем — они считались для других слов;
+ * если от правки меняется время дела, «Оценить время» надо нажать снова, а не показывать старую цифру.
+ * `taken` — такое дело уже есть: по названию дела узнают друг друга (upsertDeal), два одинаковых путали бы шаги.
+ */
+export function editDeal(id: string, title: string, steps: StepDraft[]): 'ok' | 'empty' | 'taken' {
+  const deals = getDeals()
+  const d = deals.find((x) => x.id === id)
+  const name = clean(title)
+  if (!d || !name) return 'empty'
+  if (deals.some((x) => x.id !== id && same(x.title, name))) return 'taken'
+  const next = steps
+    .map(({ text, was }): DealStep => {
+      const t = clean(text)
+      if (was && clean(was.text) === t) return was
+      return was?.done ? { text: t, done: true } : { text: t }
+    })
+    .filter((s) => s.text)
+  const stepsChanged = next.length !== d.steps.length || next.some((s, i) => s.text !== d.steps[i].text)
+  if (stepsChanged || (!next.length && name !== d.title)) {
+    delete d.estimated
+    delete d.minutes
+    delete d.wait
+  }
+  d.title = name
+  d.steps = next
+  write(DEALS_KEY, deals)
+  return 'ok'
+}
+
 export function getThoughts(): Thought[] {
   const t = read<Thought[]>(THOUGHTS_KEY, [])
   return Array.isArray(t) ? t : []

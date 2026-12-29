@@ -5,9 +5,10 @@ import { useFirstFrameReady } from "@/lib/first-frame";
 import { useClientMount } from "@/hooks/use-client-mount";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import Link from "next/link";
-import { BookmarkPlus, Check, ChevronDown, Clock, Clock3, Eraser, Hammer, Trash2, LayoutList, Moon, Play, Plus, SlidersHorizontal, Sparkles, Sun, Sunrise, X } from "lucide-react";
+import { BookmarkPlus, Check, ChevronDown, Clock, Clock3, Eraser, Hammer, Trash2, LayoutList, Moon, Pencil, Play, Plus, SlidersHorizontal, Sparkles, Sun, Sunrise, X } from "lucide-react";
 import { MascotDoll } from "@/components/mascot-doll";
 import { DealIcon } from "@/components/deal-icon";
+import { DealEditor } from "@/components/deal-editor";
 import { StepCheck } from "@/components/step-check";
 import { TemplatesSheet } from "@/components/templates-sheet";
 import { BreakdownPrefs, readFineness, type Fineness } from "@/components/breakdown-prefs";
@@ -119,6 +120,7 @@ function DealCard({ deal, i, current }: { deal: Deal; i: number; current: boolea
   const [busy, setBusy] = useState(false);
   const [toolNote, setToolNote] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  const [editing, setEditing] = useState(false);
   // меню закрывается тапом мимо него и Esc, как любое всплывающее меню
   const toolsRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -134,6 +136,11 @@ function DealCard({ deal, i, current }: { deal: Deal; i: number; current: boolea
       document.removeEventListener("keydown", esc);
     };
   }, [tools]);
+  // меню открывается вниз: у нижнего дела последние кнопки оказывались под нижней панелью — подводим их в кадр
+  const menuRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (tools) menuRef.current?.scrollIntoView({ block: "nearest", behavior: reduce ? "auto" : "smooth" });
+  }, [tools, reduce]);
   const next = nextStepOf(deal);
   const done = deal.steps.filter((s) => s.done).length;
   const all = deal.steps.length > 0 && done === deal.steps.length;
@@ -174,6 +181,10 @@ function DealCard({ deal, i, current }: { deal: Deal; i: number; current: boolea
       transition={{ duration: reduce ? 0.1 : 0.26, delay: reduce ? 0 : Math.min(i, 7) * 0.05, ease: EASE }}
       className={`deal-card relative rounded-[20px] ${current ? "deal-card-now" : ""} ${tools ? "z-30" : ""}`}
     >
+      {editing ? (
+        <DealEditor deal={deal} onClose={() => setEditing(false)} />
+      ) : (
+        <>
       {/* название выше (владелец 18.11): строка не по центру карточки, а от верха — под значком теперь «инструменты» */}
       <div className="flex items-start gap-3 p-3">
         <div className="flex shrink-0 flex-col items-center gap-2">
@@ -242,9 +253,22 @@ function DealCard({ deal, i, current }: { deal: Deal; i: number; current: boolea
                 exit={reduce ? { opacity: 0 } : { opacity: 0, y: -4, scale: 0.98, transition: { duration: 0.12 } }}
                 transition={{ duration: reduce ? 0.1 : 0.18, ease: EASE }}
                 style={{ transformOrigin: "top right" }}
-                className="absolute right-0 top-full z-30 mt-2 w-[min(17.5rem,calc(100vw-3.5rem))]"
+                // запас снизу — высота нижней панели: до последней кнопки всегда можно докрутить
+                ref={menuRef}
+                className="pointer-events-none absolute right-0 top-full z-30 mt-2 w-[min(17.5rem,calc(100vw-3.5rem))] pb-[calc(5.5rem+var(--sab))]"
               >
-              <div className="tool-menu flex flex-col gap-2 rounded-2xl p-2.5" role="group" aria-label="Инструменты">
+              <div className="tool-menu pointer-events-auto flex flex-col gap-2 rounded-2xl p-2.5" role="group" aria-label="Инструменты">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTools(false);
+                    setEditing(true);
+                  }}
+                  className="tool-btn"
+                >
+                  <Pencil className="size-4" aria-hidden="true" />
+                  Изменить дело
+                </button>
                 <button type="button" disabled={busy} onClick={() => void runEstimate()} className="tool-btn">
                   <Clock className={`size-4 ${busy ? "animate-spin [animation-duration:1.6s]" : ""}`} aria-hidden="true" />
                   {busy ? "Считаю время…" : "Оценить время"}
@@ -332,6 +356,8 @@ function DealCard({ deal, i, current }: { deal: Deal; i: number; current: boolea
           </motion.div>
         )}
       </AnimatePresence>
+        </>
+      )}
     </motion.li>
   );
 }
