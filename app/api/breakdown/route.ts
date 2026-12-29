@@ -3,6 +3,7 @@ import { breakdown } from '@/lib/ai/agents/breakdown'
 import { newTurn } from '@/lib/ai/core/turn'
 import { ClientSnapshotMemory } from '@/lib/ai/memory/provider'
 import { handle, rateLimit, readJsonBody, sameOrigin } from '@/lib/api-guard'
+import { TASK_MAX } from '@/lib/break-task'
 
 /**
  * Разбивка дела на шаги до конца — веб-адаптер задачи lib/ai/agents/breakdown.ts. Зовут Фокус («Раздроби») и знакомство
@@ -12,9 +13,10 @@ export const maxDuration = 15
 
 const MAX_BODY = 32 * 1024 // дело + снимок памяти (20 фактов, 8 навыков, 5 стартов ≈ 8–12 КБ кириллицей)
 
-// дело длиннее 300 символов обрезаем, а не отклоняем: человек не должен получить отказ за подробность
+// слова длиннее TASK_MAX обрезаем, а не отклоняем: человек не должен получить отказ за подробность
+const words = z.string().trim().transform((s) => s.slice(0, TASK_MAX))
 const Body = z.object({
-  task: z.string().trim().min(3).transform((s) => s.slice(0, 300)),
+  task: z.string().trim().min(3).transform((s) => s.slice(0, TASK_MAX)),
   context: z
     .object({ sphere: z.string().max(40).optional(), blocker: z.string().max(60).optional() })
     .optional(),
@@ -25,8 +27,8 @@ const Body = z.object({
   fineness: z.enum(['fine', 'normal', 'coarse']).optional().catch(undefined),
   // «Ещё мельче» для одного шага: всё дело и соседние шаги, чтобы подшаги были внутри дела и не повторяли план
   // (у гоблина цепочка родителей — главное, что делает глубокое дробление осмысленным). Странное поле — без него
-  parent: z.string().trim().max(120).optional().catch(undefined),
-  siblings: z.array(z.string().trim().max(120)).max(12).optional().catch(undefined),
+  parent: words.optional().catch(undefined),
+  siblings: z.array(words).transform((s) => s.slice(0, 12)).optional().catch(undefined),
   // «Ещё мельче»: план из базы человек уже видел — нужен другой, его пишет модель
   more: z.boolean().optional().catch(undefined),
 })

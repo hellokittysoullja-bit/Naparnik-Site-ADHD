@@ -239,7 +239,6 @@ export function ThoughtForm({ value, onChange, onSave }: { value: string; onChan
         id="thought"
         autoFocus
         value={value}
-        maxLength={200}
         onChange={(e) => onChange(e.target.value)}
         placeholder="Что пришло в голову?"
         className="h-11 min-w-0 flex-1 bg-transparent px-3 text-[16px] font-semibold text-[#2a1f17] outline-none placeholder:text-[#2a1f17]/60"

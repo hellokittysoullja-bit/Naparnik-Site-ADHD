@@ -1,3 +1,4 @@
+import { TASK_MAX } from '@/lib/break-task'
 import { z } from 'zod'
 import { stripInvisible } from '@/lib/ai/guards/normalize'
 import { checkOutput } from '@/lib/ai/guards/output'
@@ -18,8 +19,8 @@ import type { Store, TgUser } from './store'
 const text = (max: number) => z.string().trim().min(1).transform((s) => s.slice(0, max))
 
 export const PlanSchema = z.object({
-  task: text(200).optional(),
-  firstStep: text(160).optional(),
+  task: text(TASK_MAX).optional(),
+  firstStep: text(TASK_MAX).optional(),
   startTime: text(40).optional(),
   /** день плана по часам человека; чужой вид — без дня, сам план не теряется */
   forDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().catch(undefined),

@@ -51,6 +51,12 @@ export const inOneLine = (text: string) =>
     .filter(Boolean)
     .join('; ')
 
+/** Вставка в однострочное поле: список остаётся списком, обычный текст вставит сам браузер (null) */
+export function pastedList(said: string, value: string, from: number | null, to: number | null): string | null {
+  if (!/\S\s*[\r\n]\s*\S/.test(said)) return null
+  return value.slice(0, from ?? value.length) + inOneLine(said) + value.slice(to ?? value.length)
+}
+
 /** Деталь дела, а не новое дело: срок, день, количество, номер, адрес — «презентация, 10 слайдов, до завтра» */
 const DAY = '(?:сегодня|завтра|послезавтра|утром|днём|днем|вечером|ночью|(?:в|во|до|к|ко)\\s+(?:завтра|послезавтра|сегодня|конц[аеу]|понедельник|вторник|сред|четверг|пятниц|суббот|воскресень)[а-яё]*)'
 const DETAIL = new RegExp(

@@ -2,6 +2,7 @@ import { splitMinutes } from '../ai/agents/wait-steps'
 import { postButtons } from './post-buttons'
 import { SPHERES, STEPS, FIRST_MINUTES, type Sphere } from '@/lib/onboarding'
 import { shortDuration } from '@/lib/deals'
+import { TASK_MAX } from '@/lib/break-task'
 import { careOf, careText, CARE, type Care } from '@/lib/care'
 import { checkInput } from '@/lib/ai/guards/input'
 import { scriptedReply } from '@/lib/scripted-companion'
@@ -51,7 +52,7 @@ export function breakCommand(text: string): string | null {
   // хвост «… на шаги» после дела и кавычки вокруг дела
   rest = rest.replace(/\s+(?:на\s+(?:шаги|шажки|шажочки|кусочки|части|этапы|микрошаги)|по\s+шагам)\s*[.!?]*$/iu, '')
   rest = rest.replace(/^[«"'„“]+|[»"'“”]+$/gu, '').replace(/[.!?]+$/u, '').trim()
-  return rest.slice(0, 120)
+  return rest.slice(0, TASK_MAX)
 }
 
 /** Текст человека или модели в сообщении с разметкой HTML: <, > и & — как текст, а не теги */
@@ -438,7 +439,7 @@ export function applyPlan(
   if (!plan.firstStep) return null
   // день не прислали (разговор в чате, старая версия сайта) — берём из самих слов: «завтра в 10», «в пятницу в 12»
   const forDate = plan.forDate ?? planDay(plan.startTime, wallAt(opts.now, u.tz)) ?? undefined
-  u.plan = { task: (plan.task ?? plan.firstStep).slice(0, 200), firstStep: plan.firstStep.slice(0, 160), startTime: plan.startTime?.slice(0, 40) }
+  u.plan = { task: (plan.task ?? plan.firstStep).slice(0, TASK_MAX), firstStep: plan.firstStep.slice(0, TASK_MAX), startTime: plan.startTime?.slice(0, 40) }
   u.callFrom = forDate
   u.task = u.plan.task
   u.steps = undefined
@@ -495,8 +496,10 @@ function sphereKeyboard(): Keyboard {
   return rows
 }
 
+/** В кнопке — начало шага: слишком длинный адрес Telegram не примет вместе со всем сообщением. Целиком его вернёт onGo */
+const GO_STEP = 120
 function goUrl(d: Deps, u: TgUser) {
-  const step = currentStep(u).slice(0, 120)
+  const step = currentStep(u).slice(0, GO_STEP)
   const q = new URLSearchParams({ c: String(u.id), t: d.sign(String(u.id)), s: step })
   return `${d.site}/api/tg/go?${q.toString()}`
 }
@@ -729,13 +732,13 @@ async function onMessage(msg: TgUpdate['message'], d: Deps): Promise<void> {
   }
   if (u.awaiting === 'task' && breakTask === null && !text.startsWith('/') && text.length >= 2) {
     u.awaiting = null
-    return void (await breakAndOffer(d, u, text.slice(0, 120), true))
+    return void (await breakAndOffer(d, u, text.slice(0, TASK_MAX), true))
   }
   if (u.awaiting === 'task') u.awaiting = null
   if (breakTask !== null) {
     u.awaiting = null
     // фраза целиком — дело базы, а остаток нет («Разбить большой проект на части»): ломаем само дело
-    const task = d.known && !(breakTask && d.known(breakTask)) && d.known(text) ? text.slice(0, 120) : breakTask
+    const task = d.known && !(breakTask && d.known(breakTask)) && d.known(text) ? text.slice(0, TASK_MAX) : breakTask
     return void (await breakAndOffer(d, u, task, true))
   }
 
@@ -802,7 +805,7 @@ async function onMessage(msg: TgUpdate['message'], d: Deps): Promise<void> {
     u.awaiting = null
     // человек просто назвал дело из базы («помыть посуду», «покормить пса вечером») — сразу весь план, быстро и без
     // модели; чувства и разговор («мне скучно», «лень») идут коту
-    if (looksLikeTask(text) && d.known?.(text)) return void (await breakAndOffer(d, u, text.slice(0, 120), true))
+    if (looksLikeTask(text) && d.known?.(text)) return void (await breakAndOffer(d, u, text.slice(0, TASK_MAX), true))
     await freeText(d, u, text, isNew)
   } else {
     await d.store.saveUser(u)
@@ -950,7 +953,7 @@ async function catSays(d: Deps, u: TgUser, userText: string, reply: CatReply) {
     if (!reply.plan && reply.startFocus.firstStep !== u.plan?.firstStep) {
       u.plan = undefined
       u.callFrom = undefined
-      u.steps = [reply.startFocus.firstStep.slice(0, 160)]
+      u.steps = [reply.startFocus.firstStep.slice(0, TASK_MAX)]
       u.stepIdx = 0
     }
     keyboard = [[sit(d, u)]]
@@ -1116,15 +1119,17 @@ async function onCallback(q: NonNullable<TgUpdate['callback_query']>, d: Deps) {
 
 /** Клик «Сесть рядом»: человек откликнулся — считаем его активным. Вернёт адрес сессии. */
 export async function onGo(d: Deps, chatId: number, step: string): Promise<string> {
+  let whole = step
   await withChatLock(d, chatId, async () => {
     const u = await d.store.getUser(chatId)
     if (!u) return
+    if (step.length >= GO_STEP - 1 && currentStep(u).startsWith(step)) whole = currentStep(u)
     touch(u, d.now())
     u.clicks = (u.clicks ?? 0) + 1
     await d.store.saveUser(u)
     await reschedule(d, u)
   })
-  const q = new URLSearchParams({ step: step.slice(0, 120), d: String(FIRST_MINUTES), src: 'tg' })
+  const q = new URLSearchParams({ step: whole.slice(0, TASK_MAX), d: String(FIRST_MINUTES), src: 'tg' })
   return `${d.site}/app/session?${q.toString()}`
 }
 

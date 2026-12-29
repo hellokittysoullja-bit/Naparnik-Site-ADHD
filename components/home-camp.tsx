@@ -8,7 +8,7 @@ import { dealIdOf, upsertDeals } from "@/lib/deals";
 import { BREAK_TOO_SHORT, breakable, TASK_MAX } from "@/lib/break-task";
 import { careHref, careOf, isFeeling } from "@/lib/care";
 import { clearDraft, readDraft, saveDraft } from "@/lib/draft";
-import { inOneLine, splitDump } from "@/lib/dump";
+import { pastedList, splitDump } from "@/lib/dump";
 import { NightScene } from "@/components/landing/night-scene";
 import { Knoll, Moon } from "@/components/hero-scene";
 import { MascotDoll } from "@/components/mascot-doll";
@@ -187,11 +187,11 @@ export function HomeCamp() {
               onChange={(e) => setText(e.target.value)}
               // вставленный список: поле в одну строку склеило бы его строки пробелом в одно дело
               onPaste={(e) => {
-                const said = e.clipboardData.getData("text");
-                if (!/\S\s*[\r\n]\s*\S/.test(said)) return;
+                const { value, selectionStart, selectionEnd } = e.currentTarget;
+                const list = pastedList(e.clipboardData.getData("text"), value, selectionStart, selectionEnd);
+                if (list === null) return;
                 e.preventDefault();
-                const { selectionStart, selectionEnd, value } = e.currentTarget;
-                setText(value.slice(0, selectionStart ?? value.length) + inOneLine(said) + value.slice(selectionEnd ?? value.length));
+                setText(list);
               }}
               placeholder={homeExample(sphere)}
               enterKeyHint="go"
