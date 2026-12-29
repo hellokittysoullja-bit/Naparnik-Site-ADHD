@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Clock, Coffee, FileDown, Frown, Mail, Meh, Moon, Send, Smile, Utensils, Zap, type LucideIcon } from 'lucide-react'
-import { CatAsks, OPTION_HUES, Option } from '@/components/onboarding/first-run'
+import { CatAsks, OPTION_HUES, Option } from '@/components/onboarding/cat-asks'
 import { saveCopy } from '@/lib/backup'
 import { downloadIcs, icsStart } from '@/lib/calendar'
 import { dealIdOf, planById } from '@/lib/deals'

@@ -25,6 +25,7 @@ import {
   type Patterns,
   type Plan,
 } from "@/lib/memory";
+import { nameless } from "@/lib/break-task";
 import { focusHref, stillOpen } from "@/lib/deals";
 import { onDay, whenToday } from "@/lib/plan-when";
 import { botCalls, peekTgState } from "@/lib/tg-link";
@@ -313,7 +314,8 @@ function readHomeData() {
   const queue = peekStepQueue();
   // шаги, которые в «Делах» уже отметили или убрали, больше не предлагаем (№3)
   const queued = queue ? stillOpen(queue.task, queue.steps)[0] : undefined;
-  const lastStart = starts.length > 0 ? starts[starts.length - 1] : null;
+  // старые старты могли записаться как «Дело» (№28): повторять такое нечего
+  const lastNamed = [...starts].reverse().find((s) => !nameless(s.label));
   let pity = 0;
   for (let i = finds.length - 1; i >= 0 && finds[i].rarity === "common"; i--)
     pity++;
@@ -326,7 +328,7 @@ function readHomeData() {
     /* приватный режим */
   }
   return {
-    lastStepLabel: lastStart?.label ?? null,
+    lastStepLabel: lastNamed?.label ?? null,
     queuedStep: queued ?? null,
     queuedTask: queued ? (queue?.task ?? null) : null,
     rareFound: finds.filter((f) => f.rarity === "rare").length,

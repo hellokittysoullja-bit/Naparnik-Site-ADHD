@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { letterCost, stillCats } from './helpers'
 
 /**
  * Набор текста в переписке не перерисовывает ленту (15.11). Раньше текст поля жил в CompanionChat, и каждая буква
@@ -7,14 +8,7 @@ import { expect, test, type Page } from '@playwright/test'
  * машины: длинная лента не должна делать букву заметно дороже.
  */
 async function typingCost(page: Page, messages: number): Promise<number> {
-  // Коты в стенде без видеокарты рисуются программно и съедают кадры (на CI тест не укладывался во время):
-  // меряем работу React на букву, поэтому коты — постеры, сама лента и её перерисовка те же
-  await page.addInitScript(() => {
-    const get = HTMLCanvasElement.prototype.getContext
-    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, kind: string, ...rest: unknown[]) {
-      return /webgl/.test(kind) ? null : (get as (...a: unknown[]) => RenderingContext | null).call(this, kind, ...rest)
-    } as typeof HTMLCanvasElement.prototype.getContext
-  })
+  await stillCats(page)
   await page.goto('/app/chat', { waitUntil: 'domcontentloaded' })
   await page.evaluate((n) => {
     localStorage.clear()
@@ -38,27 +32,7 @@ async function typingCost(page: Page, messages: number): Promise<number> {
   const box = page.getByRole('textbox', { name: 'Сообщение напарнику' })
   await expect(box).toBeVisible()
   await page.waitForTimeout(1500)
-  const cdp = await page.context().newCDPSession(page)
-  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 })
-  await page.evaluate(() => {
-    const w = window as unknown as { __proc: number[] }
-    w.__proc = []
-    new PerformanceObserver((list) => {
-      for (const e of list.getEntries() as PerformanceEventTiming[]) {
-        if (e.name === 'keydown' || e.name === 'keypress' || e.name === 'input') w.__proc.push(e.processingEnd - e.processingStart)
-      }
-    }).observe({ type: 'event', durationThreshold: 16 } as PerformanceObserverInit)
-  })
-  await box.click()
-  for (const ch of 'разобрать почту') {
-    await page.keyboard.type(ch)
-    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0))))
-  }
-  await page.waitForTimeout(300)
-  const proc = await page.evaluate(() => (window as unknown as { __proc: number[] }).__proc.slice().sort((a, b) => a - b))
-  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 })
-  expect(proc.length, 'события клавиатуры замерены').toBeGreaterThan(10)
-  return proc[proc.length >> 1]
+  return letterCost(page, box)
 }
 
 test('буква в поле переписки стоит одинаково при пустой ленте и при 30 репликах', async ({ page }) => {
@@ -68,4 +42,32 @@ test('буква в поле переписки стоит одинаково п
   const full = await typingCost(page, 30)
   // было: ~7 мс против ~30 мс (×4); стало: ~7 против ~7
   expect(full, `пустая лента ${empty.toFixed(1)} мс, 30 реплик ${full.toFixed(1)} мс`).toBeLessThan(empty * 2 + 2)
+})
+
+/**
+ * То же в «Делах» (29.12): текст «Вывали всё» жил в экране, и каждая буква перерисовывала все карточки — при сорока делах
+ * буква стоила вдвое дороже. Поле вынесено в components/dump-box.tsx.
+ */
+async function dumpCost(page: Page, deals: number): Promise<number> {
+  await stillCats(page)
+  await page.route('**/api/compile', (r) => r.fulfill({ status: 503, body: '{}' }))
+  await page.goto('/app/deals', { waitUntil: 'domcontentloaded' })
+  await page.evaluate((n) => {
+    localStorage.clear()
+    const steps = (i: number) => Array.from({ length: 6 }, (_, j) => ({ text: `Шаг ${j} дела ${i}`, minutes: 5, done: j < 2 }))
+    localStorage.setItem('naparnik:deals', JSON.stringify(Array.from({ length: n }, (_, i) => ({ id: `d${i}`, title: `Дело ${i}: разобрать бумаги`, createdAt: i, steps: steps(i) }))))
+  }, deals)
+  await page.reload({ waitUntil: 'load' })
+  const box = page.locator('#dump')
+  await expect(box).toBeVisible()
+  await page.waitForTimeout(1500)
+  return letterCost(page, box)
+}
+
+test('буква в «Вывали всё» стоит одинаково при пустом списке и при 40 делах', async ({ page }) => {
+  test.setTimeout(90_000)
+  await page.setViewportSize({ width: 390, height: 844 })
+  const empty = await dumpCost(page, 0)
+  const full = await dumpCost(page, 40)
+  expect(full, `пустой список ${empty.toFixed(1)} мс, 40 дел ${full.toFixed(1)} мс`).toBeLessThan(empty * 2 + 2)
 })

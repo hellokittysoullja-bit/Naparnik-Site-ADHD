@@ -45,6 +45,7 @@ import { focusHref } from '@/lib/deals'
 import { scriptedReply } from '@/lib/scripted-companion'
 import { buildSuggestions } from '@/lib/chat-chips'
 import { fitMessages } from '@/lib/chat-fit'
+import { plainText } from '@/lib/emphasis'
 import { CARE, callsIn, careOf } from '@/lib/care'
 import { checkInput } from '@/lib/ai/guards/input'
 import { CallButtons } from '@/components/call-buttons'
@@ -674,12 +675,7 @@ export function CompanionChat({
     const msg = messages.find((m) => m.id === id)
     pendingAnnounceIdRef.current = null
     if (!msg) return
-    setAnnounceText(
-      msg.parts
-        .filter((p) => p.type === 'text')
-        .map((p) => (p.type === 'text' ? p.text : ''))
-        .join(' '),
-    )
+    setAnnounceText(plainText(msg.parts.map((p) => (p.type === 'text' ? p.text : '')).filter(Boolean).join(' ')))
   }, [messages, status])
 
   // Ушёл вверх по переписке — показываем возврат вниз. Стандартная

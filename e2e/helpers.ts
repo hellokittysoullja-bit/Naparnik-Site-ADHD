@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test'
+import { expect, type Locator, type Page } from '@playwright/test'
 
 /** Ошибки страницы и консоли за весь тест. Шум, которого нет в проде, отфильтрован. */
 export function collectErrors(page: Page) {
@@ -66,4 +66,38 @@ export async function walkOnboarding(page: Page, opts: { toPlan?: boolean } = {}
     await pause()
     await page.getByRole('button', { name: /Начать первые/ }).click()
   }
+}
+
+/** Коты в стенде без видеокарты рисуются программно и съедают кадры: где меряем работу экрана, коты — постеры */
+export const stillCats = (page: Page) =>
+  page.addInitScript(() => {
+    const get = HTMLCanvasElement.prototype.getContext
+    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, kind: string, ...rest: unknown[]) {
+      return /webgl/.test(kind) ? null : (get as (...a: unknown[]) => RenderingContext | null).call(this, kind, ...rest)
+    } as typeof HTMLCanvasElement.prototype.getContext
+  })
+
+/** Сколько миллисекунд экран тратит на одну букву в поле (медиана, процессор вчетверо медленнее) */
+export async function letterCost(page: Page, box: Locator, text = 'разобрать почту'): Promise<number> {
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 })
+  await page.evaluate(() => {
+    const w = window as unknown as { __proc: number[] }
+    w.__proc = []
+    new PerformanceObserver((list) => {
+      for (const e of list.getEntries() as PerformanceEventTiming[]) {
+        if (e.name === 'keydown' || e.name === 'keypress' || e.name === 'input') w.__proc.push(e.processingEnd - e.processingStart)
+      }
+    }).observe({ type: 'event', durationThreshold: 16 } as PerformanceObserverInit)
+  })
+  await box.click()
+  for (const ch of text) {
+    await page.keyboard.type(ch)
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0))))
+  }
+  await page.waitForTimeout(300)
+  const proc = await page.evaluate(() => (window as unknown as { __proc: number[] }).__proc.slice().sort((a, b) => a - b))
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 })
+  expect(proc.length, 'события клавиатуры замерены').toBeGreaterThan(10)
+  return proc[proc.length >> 1]
 }
