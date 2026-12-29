@@ -83,7 +83,8 @@ import { trimLabel } from '@/lib/utils'
 import { FIRST_MINUTES } from '@/lib/onboarding'
 import { trackEvent } from '@/lib/events'
 import { withAttribution } from '@/lib/visitor'
-import { addCard, addThought, keepStep, markStepDone, nextAfter, updateCard, upsertDeal } from '@/lib/deals'
+import { keepAwake } from '@/lib/keep-awake'
+import { addCard, addThought, dealIdOf, keepStep, markStepDone, nextAfter, updateCard, upsertDeal } from '@/lib/deals'
 
 // 5 минут — «просто начать» (этап 1, research/24 C: слепота ко времени, порог старта); оценка шага сама выбирает длительность
 const durations = [5, 15, 25, 45]
@@ -997,6 +998,12 @@ function FocusScreens() {
     }
   }, [phase])
 
+  // Пока время идёт (или кот ждёт с паузы, чтобы позвать), экран телефона не гаснет: иначе конец сессии проходит молча
+  const awake = phase === 'running' && !waiting && secondsLeft > 0 && !calling
+  useEffect(() => {
+    if (awake) return keepAwake()
+  }, [awake])
+
   // Сессия переживает закрытие вкладки: если при открытии страницы есть
   // незавершённая сессия — продолжаем с правильного места (или сразу финиш)
   const restoredRef = useRef(false)
@@ -1036,6 +1043,7 @@ function FocusScreens() {
       totalRef.current = s.minutes * 60
       startedAtRef.current = s.startedAt
       startIdRef.current = s.startId
+      dealIdRef.current = s.deal
       firedMomentsRef.current = new Set()
       setTask(s.task)
       setMinutes(s.minutes)
@@ -1178,6 +1186,8 @@ function FocusScreens() {
 
   // двойной тап по «Закончить раньше»: второй вызов писал бы минуты и награду повторно
   const finishingRef = useRef(false)
+  /** дело, чей шаг сейчас идёт: отмечаем и предлагаем следующий только в нём */
+  const dealIdRef = useRef(restored?.deal)
   async function start(label: string = task) {
     if (!label.trim() || leaving) return
     // звук начнётся, когда кот доедет, а разрешение браузер даёт только в самом касании
@@ -1186,6 +1196,9 @@ function FocusScreens() {
     clearFocusPlan()
     if (label !== task) setTask(label)
     const task_ = label
+    // дело, из которого взят шаг: следующий шаг после сессии — того же дела, кнопка в «Делах» — её номер в адресе,
+    // разбивка — по названию
+    dealIdRef.current = dealIdOf(task_, { id: label === nextUp.step ? dealIdRef.current : searchParams.get('deal'), title: dealTitle })
     hapticStart()
     playStartSigh()
     totalRef.current = minutes * 60
@@ -1211,7 +1224,7 @@ function FocusScreens() {
     setWaiting(wait)
     goToSession()
     // Ждём «Поехали»: старт ещё не состоялся — его запишет begin. Обновит страницу — кот так и ждёт
-    if (wait) await saveActiveSession({ startedAt: startedAtRef.current, minutes, task: task_, startId: '', waiting: true })
+    if (wait) await saveActiveSession({ startedAt: startedAtRef.current, minutes, task: task_, startId: '', waiting: true, deal: dealIdRef.current })
     else await begin(task_)
   }
 
@@ -1244,6 +1257,7 @@ function FocusScreens() {
       minutes,
       task: task_,
       startId: entry.id,
+      deal: dealIdRef.current,
     })
 
     // План исполнен — убираем: и когда старт пришёл из плана, и когда
@@ -1268,7 +1282,7 @@ function FocusScreens() {
     muteTaps()
     endPause()
     setThoughtOpen(false)
-    const deal = keepStep(task)
+    const deal = keepStep(task, dealIdRef.current)
     void returnQueueStep(deal, task)
     if (startIdRef.current) removeStart(startIdRef.current)
     await clearActiveSession()
@@ -1288,9 +1302,9 @@ function FocusScreens() {
     const endedAt = pausedAtRef.current ?? Date.now()
     endPause()
     // несделанное не отмечаем: шаг остаётся в «Делах» и предлагается первым
-    const kept = part ? keepStep(task) : null
+    const kept = part ? keepStep(task, dealIdRef.current) : null
     if (kept) void returnQueueStep(kept, task)
-    else markStepDone(task)
+    else markStepDone(task, dealIdRef.current)
     await clearActiveSession()
     // Не больше длительности сессии: вкладка могла быть закрыта надолго
     const workedMin = Math.min(
@@ -1370,7 +1384,7 @@ function FocusScreens() {
               : 'остров собран полностью — теперь он густеет'
     }
     // следующий шаг того же дела — из «Дел» (там вся цепочка), иначе из старой очереди
-    const fromDeal = part ? null : nextAfter(task)
+    const fromDeal = part ? null : nextAfter(task, dealIdRef.current)
     const nextStep = part ? task : (fromDeal?.step.text ?? queue?.steps[0] ?? null)
     setNextUp({
       step: nextStep,
@@ -1393,6 +1407,7 @@ function FocusScreens() {
       minutes: totalRef.current / 60,
       task,
       startId: startIdRef.current ?? '',
+      deal: dealIdRef.current,
       ...(pausedAtRef.current ? { pausedAt: pausedAtRef.current } : {}),
       ...(pauseNote ? { pauseNote } : {}),
     })

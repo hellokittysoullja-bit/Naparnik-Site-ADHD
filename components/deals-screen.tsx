@@ -27,6 +27,9 @@ import {
   nextStepOf,
   removeDeal,
   removeThought,
+  restoreDeal,
+  dealDone,
+  DUMP_MAX,
   setDealWhen,
   splitDump,
   toggleStep,
@@ -112,7 +115,7 @@ function TimePill({ minutes, big = false }: { minutes: number; big?: boolean }) 
   );
 }
 
-function DealCard({ deal, i, current }: { deal: Deal; i: number; current: boolean }) {
+function DealCard({ deal, i, current, onRemove }: { deal: Deal; i: number; current: boolean; onRemove: () => void }) {
   const reduce = useReducedMotion();
   const [open, setOpen] = useState(false);
   // «Инструменты» под значком (как молоток у goblin.tools): «Сохранить как готовое дело» и «Оценить»
@@ -197,7 +200,7 @@ function DealCard({ deal, i, current }: { deal: Deal; i: number; current: boolea
           aria-expanded={open}
           className="min-w-0 flex-1 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <span className={`block truncate text-[16px] font-bold leading-snug ${all ? "text-muted-foreground line-through decoration-reward/70" : ""}`}>{deal.title}</span>
+          <span className={`block ${open ? "[overflow-wrap:anywhere]" : "truncate"} text-[16px] font-bold leading-snug ${all ? "text-muted-foreground line-through decoration-reward/70" : ""}`}>{deal.title}</span>
           <span className="mt-0.5 flex flex-wrap items-center gap-1.5 font-mono text-[10.5px] uppercase tracking-widest text-muted-foreground">
             {deal.steps.length === 0 ? "ещё не разломано" : all ? "все шаги сделаны" : `${done} из ${deal.steps.length}`}
             <ChevronDown className={`size-3 transition-transform duration-200 ${open ? "rotate-180" : ""}`} aria-hidden="true" />
@@ -214,7 +217,7 @@ function DealCard({ deal, i, current }: { deal: Deal; i: number; current: boolea
         <div ref={toolsRef} className="relative flex shrink-0 flex-col items-center gap-2">
           {next ? (
             <Link
-              href={sessionHref(next.text)}
+              href={`${sessionHref(next.text)}&deal=${deal.id}`}
               aria-label={`Начать шаг: ${next.text}`}
               className="btn-press grid size-11 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
             >
@@ -298,7 +301,7 @@ function DealCard({ deal, i, current }: { deal: Deal; i: number; current: boolea
                   {saved ? "Лежит в «Готовых»" : "Сохранить как готовое дело"}
                 </button>
                 <span aria-hidden="true" className="my-0.5 h-px bg-white/8" />
-                <button type="button" onClick={() => removeDeal(deal.id)} className="tool-btn tool-btn-danger">
+                <button type="button" onClick={onRemove} className="tool-btn tool-btn-danger">
                   <Trash2 className="size-4" aria-hidden="true" />
                   Удалить дело
                 </button>
@@ -346,7 +349,7 @@ function DealCard({ deal, i, current }: { deal: Deal; i: number; current: boolea
               </div>
               <button
                 type="button"
-                onClick={() => removeDeal(deal.id)}
+                onClick={onRemove}
                 className="press -mb-1 inline-flex min-h-11 items-center gap-1.5 self-end px-1 text-[13px] font-medium text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <X className="size-3.5" aria-hidden="true" />
@@ -441,14 +444,58 @@ export function DealsScreen() {
       ctrl.abort();
     };
   }, [dump]);
-  const found = compiled && compiled.text === dump.trim() ? compiled.items : splitDump(dump);
+  const found = compiled && compiled.text === dump.trim() ? compiled.items : splitDump(dump, 60);
   const addDump = () => {
     // новые дела встают сверху своей части дня; порядок ввода сохраняется
     for (const t of [...found].reverse()) upsertDeal(t);
     setDump("");
   };
+  // «Вернуть»: удалить — одно касание, поэтому место дела ещё 5 секунд занимает строка с возвратом (инлайн, не всплывашка)
+  const [removed, setRemoved] = useState<{ deal: Deal; index: number } | null>(null);
+  useEffect(() => {
+    if (!removed) return;
+    const t = setTimeout(() => setRemoved(null), 5000);
+    return () => clearTimeout(t);
+  }, [removed]);
+  const remove = (deal: Deal) => {
+    setRemoved({ deal, index: Math.max(0, getDeals().findIndex((d) => d.id === deal.id)) });
+    removeDeal(deal.id);
+  };
+  // Сделанные дела — в свёрнутой строке под несделанными. Только что законченное остаётся на месте до следующего захода:
+  // отметка последнего шага не должна выдёргивать карточку из-под пальца
+  const [finished, setFinished] = useState<ReadonlySet<string> | null>(() => (deals ? new Set(deals.filter(dealDone).map((d) => d.id)) : null));
+  if (deals && !finished) setFinished(new Set(deals.filter(dealDone).map((d) => d.id)));
+  // дело начали заново — когда закончится снова, оно тоже сначала постоит на месте
+  const again = deals?.find((d) => finished?.has(d.id) && !dealDone(d));
+  if (finished && again) setFinished(new Set([...finished].filter((id) => id !== again.id)));
+  const [doneOpen, setDoneOpen] = useState(false);
+  const folded = (d: Deal) => dealDone(d) && Boolean(finished?.has(d.id));
+  const list = [...(deals ?? [])];
+  if (removed && !list.some((d) => d.id === removed.deal.id)) list.splice(removed.index, 0, removed.deal);
+  const inOrder = DAY_PARTS.flatMap((p) => list.filter((d) => (d.when ?? "any") === p.key));
+  const active = inOrder.filter((d) => !folded(d));
+  const past = inOrder.filter(folded);
+  const openCount = (deals ?? []).filter((d) => !folded(d)).length;
+  const row = (d: Deal, i: number) =>
+    removed?.deal.id === d.id ? (
+      <li key={`removed-${d.id}`} role="status" className="deal-card flex items-center gap-2 rounded-[20px] py-1.5 pl-4 pr-2">
+        <span className="min-w-0 flex-1 truncate text-[14.5px] text-muted-foreground">Убрал «{d.title}»</span>
+        <button
+          type="button"
+          onClick={() => {
+            restoreDeal(removed.deal, removed.index);
+            setRemoved(null);
+          }}
+          className="press inline-flex h-11 shrink-0 items-center rounded-full px-3 text-[14.5px] font-bold text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          Вернуть
+        </button>
+      </li>
+    ) : (
+      <DealCard key={d.id} deal={d} i={i} current={!dealDone(d) && (d.when ?? "any") === now && now !== "any"} onRemove={() => remove(d)} />
+    );
   const today = new Date();
-  const empty = deals && deals.length === 0 && thoughts.length === 0;
+  const empty = deals && deals.length === 0 && thoughts.length === 0 && !removed;
 
   return (
     <main className="app-page-enter relative z-10 mx-auto flex w-full max-w-md flex-col gap-4 px-4 pb-28 pt-[max(1.25rem,var(--sat))]">
@@ -487,7 +534,7 @@ export function DealsScreen() {
           <textarea
             id="dump"
             value={dump}
-            onChange={(e) => setDump(e.target.value.slice(0, 400))}
+            onChange={(e) => setDump(e.target.value.slice(0, DUMP_MAX))}
             rows={2}
             placeholder="отчёт, записаться к врачу, ещё посуда со вчера"
             className="field"
@@ -520,16 +567,30 @@ export function DealsScreen() {
 
       {/* Одна лента: «N дел» вместо разделов по части дня (владелец 18.11, подпись — как «Какое дело сейчас висит?»).
           Порядок прежний — «любое», утро, день, вечер; дела текущей части дня подсвечены рамкой */}
-      {deals && deals.length > 0 && (
+      {active.length > 0 && (
         <section aria-label="Дела" className="flex flex-col gap-2">
-          <h2 className="text-[16px] font-extrabold leading-[22px] text-[oklch(0.93_0.04_90)]">{dealsCount(deals.length)}</h2>
+          {openCount > 0 && <h2 className="text-[16px] font-extrabold leading-[22px] text-[oklch(0.93_0.04_90)]">{dealsCount(openCount)}</h2>}
           <ul className="flex flex-col gap-2">
-            <AnimatePresence initial={false}>
-              {DAY_PARTS.flatMap((p) => deals.filter((d) => (d.when ?? "any") === p.key)).map((d, i) => (
-                <DealCard key={d.id} deal={d} i={i} current={(d.when ?? "any") === now && now !== "any"} />
-              ))}
-            </AnimatePresence>
+            <AnimatePresence initial={false}>{active.map(row)}</AnimatePresence>
           </ul>
+        </section>
+      )}
+      {past.length > 0 && (
+        <section aria-label="Сделанные дела" className="flex flex-col gap-2">
+          <button
+            type="button"
+            onClick={() => setDoneOpen((v) => !v)}
+            aria-expanded={doneOpen}
+            className="press inline-flex min-h-11 items-center gap-2 self-start rounded-lg text-[16px] font-extrabold leading-[22px] text-[oklch(0.93_0.04_90)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            Сделано · {past.filter((d) => d.id !== removed?.deal.id).length}
+            <ChevronDown className={`size-4 transition-transform duration-200 ${doneOpen ? "rotate-180" : ""}`} aria-hidden="true" />
+          </button>
+          {doneOpen && (
+            <ul className="flex flex-col gap-2">
+              <AnimatePresence initial={false}>{past.map(row)}</AnimatePresence>
+            </ul>
+          )}
         </section>
       )}
 

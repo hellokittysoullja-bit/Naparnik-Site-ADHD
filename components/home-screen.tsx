@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useFirstFrameReady } from "@/lib/first-frame";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -19,6 +19,7 @@ import {
   peekStarts,
   peekStepQueue,
   saveCompanionName,
+  clearPlan,
   savePlan,
   todayKey,
   type Patterns,
@@ -53,6 +54,8 @@ type FirstWord = {
   hint?: string;
   /** Есть план на сегодня — показываем кнопку «Начинаю» */
   actionStep: string | null;
+  /** План остался с прошедшего дня: вместо «Другое дело» — «Уже не нужно» */
+  stalePlan?: boolean;
   /** Новичок без стартов — показываем чипы мгновенного первого старта */
   showStarterChips?: boolean;
   /** Вечер без плана у опытного: предлагаем однотаповый договор на завтра.
@@ -108,6 +111,8 @@ function buildFirstWord(
   // в 4:00 верный ответ один — «можешь спать спокойно».
   const isLate = isEvening || isNight;
   const today = todayKey(now);
+  // дата плана прошла: это уже не «на завтра» (29.12; раньше так назывался и план недельной давности)
+  const stale = Boolean(plan && plan.forDate < today);
 
   // М3 · Ночная весточка: новый день должен приносить новизну (R1).
   // Вчера был — сегодня кот рассказывает, что было ночью. Вариативно
@@ -167,7 +172,7 @@ function buildFirstWord(
     const clock = `${hour}:${String(now.getMinutes()).padStart(2, "0")}`;
     // Договор уже лежит (только что тапнул или положил вечером) — ночью
     // остаётся только подтвердить и отпустить. Никакого призыва к старту.
-    if (plan) {
+    if (plan && !stale) {
       return {
         greeting: `Договорились: когда встанешь — ${plan.firstStep.toLowerCase()}. Больше от тебя сейчас ничего не нужно. *Спи*, я посторожу остров.`,
         actionStep: null,
@@ -189,6 +194,14 @@ function buildFirstWord(
     return {
       greeting: `${awayLine}Ты решил: «${plan.task}»${time}. Не думай про всё дело — просто ${plan.firstStep.toLowerCase()}.${hourLine} ${companionName ?? "Я"} рядом, *жми кнопку*.`,
       actionStep: plan.firstStep,
+    };
+  }
+
+  if (plan && stale) {
+    return {
+      greeting: `*Ещё нужно?* У нас с прошлого раза лежит план: «${plan.task}». Можно начать с малого.`,
+      actionStep: plan.firstStep,
+      stalePlan: true,
     };
   }
 
@@ -521,40 +534,6 @@ export function HomeScreen() {
     setEveningPlanBusy(false);
   }
 
-  // Приветствие — голос персонажа, вырезать нельзя. Но с третьего визита
-  // это уже не знакомство, а стена текста перед единственной нужной
-  // кнопкой — сворачиваем до трёх строк (не двух: первая фраза часто несёт
-  // сам план) с «Дочитать», и только когда голос уже узнан.
-  const [greetingExpanded, setGreetingExpanded] = useState(false);
-  const [greetingOverflows, setGreetingOverflows] = useState(false);
-  const greetingRef = useRef<HTMLParagraphElement>(null);
-  const greetingClamped =
-    !!stats && stats.totalStarts >= 3 && !greetingExpanded;
-
-  // layout-эффект: «Дочитать» должен появиться в том же кадре, что и реплика, а не кадром позже со сдвигом ленты
-  useLayoutEffect(() => {
-    if (!greetingClamped) {
-      setGreetingOverflows(false);
-      return;
-    }
-    const measure = () => {
-      const el = greetingRef.current;
-      if (el) setGreetingOverflows(el.scrollHeight - el.clientHeight > 2);
-    };
-    measure();
-    // Шрифт на момент коммита мог ещё не примениться — высота
-    // была бы посчитана по подменному шрифту.
-    let cancelled = false;
-    document.fonts?.ready
-      .then(() => {
-        if (!cancelled) measure();
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [firstWord?.greeting, greetingClamped]);
-
   /**
    * ОДНА ПРОСЬБА ЗА ВИЗИТ.
    *
@@ -667,23 +646,10 @@ export function HomeScreen() {
                       : SPRING_GESTURE
                   }
                 >
-                  <p
-                    ref={greetingRef}
-                    className={`font-sans text-lg leading-snug ${
-                      greetingClamped ? "line-clamp-3" : ""
-                    }`}
-                  >
+                  {/* реплика всегда целиком: сворачивание до трёх строк с «Дочитать» снял владелец 29.12 */}
+                  <p className="font-sans text-lg leading-snug">
                     <EmphasisText text={firstWord.greeting} />
                   </p>
-                  {greetingClamped && greetingOverflows && (
-                    <button
-                      type="button"
-                      onClick={() => setGreetingExpanded(true)}
-                      className="inline-flex min-h-11 w-fit items-center text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
-                    >
-                      Дочитать
-                    </button>
-                  )}
                   {/* Инструкция — системным шрифтом: голос кота и указание
                       интерфейса разделены типографически */}
                   {firstWord.hint && (
@@ -1169,9 +1135,9 @@ export function HomeScreen() {
                     size="sm"
                     variant="ghost"
                     className="h-11 self-center text-muted-foreground"
-                    onClick={() => router.push("/app/session")}
+                    onClick={() => (firstWord.stalePlan ? void clearPlan().then(refresh) : router.push("/app/session"))}
                   >
-                    Другое дело
+                    {firstWord.stalePlan ? "Уже не нужно" : "Другое дело"}
                   </Button>
                 </div>
               ) : (
