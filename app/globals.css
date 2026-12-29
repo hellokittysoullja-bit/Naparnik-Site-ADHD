@@ -2601,6 +2601,8 @@ html[data-tg-fs] .home-moon {
 
 /* воздух сцены: только transform и opacity */
 .day-air { position: absolute; inset: 0; overflow: hidden; }
+/* гирлянда «Снежного утра»: петли по 196 px, стык петель — по центру, за табличкой шага */
+.day-garland { position: absolute; inset-inline: 0; top: calc(max(0.75rem, var(--sat)) + 46px); height: 64px; background: calc(50% + 98px) 0 / 196px 64px repeat-x; }
 .day-air > i { position: absolute; top: 0; display: block; will-change: transform; }
 .day-air[data-kind='snow'] > i { width: calc(7px * var(--s)); height: calc(7px * var(--s)); border-radius: 50%; background: #fff; animation: day-fall 24s linear var(--d) infinite; }
 .day-air[data-kind='fluff'] > i { width: calc(5px * var(--s)); height: calc(5px * var(--s)); border-radius: 50%; background: #fffdf2; opacity: 0.85; animation: day-drift 24s linear var(--d) infinite; }

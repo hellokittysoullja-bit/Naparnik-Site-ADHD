@@ -1,14 +1,16 @@
 /**
  * Фоны экрана с кольцом (владелец 26.12: «синяя ночь, фиолетовый закат, зелёный лес — чередовались на рандом, но никогда
- * не повторялись»). Нарисованы кодом, мелками: design/scene/ring/draw.py. Порядок — перемешанная тройка: за три сессии
- * человек видит все три, и новая тройка не начинается с того, чем кончилась прошлая, — подряд один фон не выпадает.
+ * не повторялись»). Нарисованы кодом, мелками: design/scene/ring/draw.py. Порядок — перемешанный круг: за четыре сессии
+ * человек видит все четыре, и новый круг не начинается с того, чем кончился прошлый, — подряд один фон не выпадает.
  */
-export type RingBg = { key: 'blue' | 'violet' | 'forest'; name: string; top: string; bottom: string }
+export type RingBg = { key: 'blue' | 'violet' | 'forest' | 'newyear'; name: string; top: string; bottom: string }
 
 export const RING_BGS: readonly RingBg[] = [
   { key: 'blue', name: 'Синяя ночь', top: '#1d2769', bottom: '#17314c' },
   { key: 'violet', name: 'Фиолетовый закат', top: '#38235f', bottom: '#361f4d' },
   { key: 'forest', name: 'Зелёный лес', top: '#134248', bottom: '#174139' },
+  // с падающим снегом (владелец 28.12)
+  { key: 'newyear', name: 'Новогодняя ночь', top: '#1a2463', bottom: '#2d4189' },
 ]
 export const ringSrc = (key: RingBg['key'], size: '' | 'mini' | 'wide' = '') => `/scene/ring/${key}${size && `-${size}`}.webp`
 
@@ -18,7 +20,7 @@ type State = { now: string; next: string[] }
 const known = (v: unknown): v is RingBg['key'] => RING_BGS.some((b) => b.key === v)
 const byKey = (k: string) => RING_BGS.find((b) => b.key === k) ?? RING_BGS[0]
 
-/** перемешанная тройка, которая не начинается с `last` */
+/** перемешанный круг, который не начинается с `last` */
 export function shuffled(last: string, random: () => number = Math.random): RingBg['key'][] {
   const a = RING_BGS.map((b) => b.key)
   for (let i = a.length - 1; i > 0; i--) {

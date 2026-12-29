@@ -7,7 +7,7 @@ import { FocusCat } from '@/components/focus-cat'
 import { SoundChip, type SoundChoice } from '@/components/sound-chip'
 import { Sheet } from '@/components/ui/sheet'
 import { asset } from '@/lib/asset-versions'
-import { DAY_SCENES, sceneSrc, type AirKind, type DayScene, type FocusSceneKey } from '@/lib/focus-scenes'
+import { DAY_SCENES, GARLAND, sceneSrc, type AirKind, type DayScene, type FocusSceneKey } from '@/lib/focus-scenes'
 import { ringSrc, type RingBg } from '@/lib/ring-bg'
 import { hapticThreshold } from '@/lib/haptics'
 
@@ -103,6 +103,8 @@ export function FocusDay(p: FocusDayProps) {
             />
           </div>
         </div>
+        {/* гирлянда держится за верх экрана, а не за рисунок: на любом размере она под кнопками, за табличкой шага */}
+        {scene.key === 'snow' && <div className={`day-garland ${fade}`} style={{ backgroundImage: `url(${asset(GARLAND)})` }} />}
       </div>
 
       <div className="relative z-10 mx-auto flex w-full max-w-md flex-1 flex-col items-center px-4 pt-[max(0.75rem,var(--sat))] pb-[max(1rem,var(--sab))]">
@@ -275,7 +277,7 @@ export function ScenePicker({ open, value, onClose, onPick }: { open: boolean; v
 }
 
 /** Воздух сцены. Места и сроки посчитаны заранее (без случайности — одинаково на каждом кадре и устройстве) */
-const COUNT: Record<AirKind, number> = { fluff: 7, dust: 9, snow: 22, rain: 26 }
+const COUNT: Record<AirKind, number> = { fluff: 7, dust: 9, snow: 32, rain: 26 }
 function Air({ kind }: { kind: AirKind }) {
   return (
     <div className="day-air" data-kind={kind} aria-hidden="true">
@@ -295,7 +297,7 @@ export function preloadScene(src: (size: '' | 'wide') => string) {
   img.decode?.().catch(() => {})
 }
 
-/** Фон экрана с кольцом: один из трёх рисунков (lib/ring-bg.ts) вместо прежнего чёрного */
+/** Фон экрана с кольцом: один из рисунков (lib/ring-bg.ts) вместо прежнего чёрного */
 export function RingBackdrop({ bg, starting }: { bg: RingBg; starting: boolean }) {
   useNightCovered()
   const [fade] = useState(starting ? 'day-in' : '')
@@ -313,6 +315,7 @@ export function RingBackdrop({ bg, starting }: { bg: RingBg; starting: boolean }
         <source media={WIDE} srcSet={asset(ringSrc(bg.key, 'wide'))} />
         <img src={asset(ringSrc(bg.key))} alt="" decoding="async" fetchPriority="high" className="absolute inset-0 size-full object-cover" />
       </picture>
+      {bg.key === 'newyear' && <Air kind="snow" />}
     </div>
   )
 }
