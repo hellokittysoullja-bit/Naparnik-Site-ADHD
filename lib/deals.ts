@@ -59,10 +59,27 @@ export function getDeals(): Deal[] {
   return Array.isArray(d) ? d.filter((x) => x && typeof x.title === 'string' && Array.isArray(x.steps)) : []
 }
 
-/** Положить дело (или обновить шаги у дела с тем же названием). Шаги уже сделанные — сохраняются. */
+export const dealDone = (d: Deal) => d.steps.length > 0 && d.steps.every((s) => s.done)
+
+/**
+ * Положить дело (или обновить шаги у дела с тем же названием). Шаги уже сделанные — сохраняются.
+ * Дело сделано целиком, а человек кладёт его снова (посуда, полы, отчёт) — это новый раз: все шаги с чистого листа и дело
+ * сверху. Раньше оно оставалось зачёркнутым и без кнопки старта (29.12)
+ */
 export function upsertDeal(title: string, steps: DealStep[] = []): Deal {
   const deals = getDeals()
   const found = deals.find((d) => same(d.title, title))
+  if (found && dealDone(found)) {
+    if (steps.length) {
+      // шаги могли смениться — время, посчитанное для старых, не показываем
+      delete found.estimated
+      delete found.wait
+    }
+    found.steps = (steps.length ? steps : found.steps).map(({ text, minutes }) => (minutes === undefined ? { text } : { text, minutes }))
+    found.createdAt = Date.now()
+    write(DEALS_KEY, [found, ...deals.filter((d) => d !== found)])
+    return found
+  }
   if (found) {
     const done = found.steps.filter((s) => s.done)
     const fresh = steps.filter((s) => !done.some((d) => same(d.text, s.text)))
@@ -75,32 +92,44 @@ export function upsertDeal(title: string, steps: DealStep[] = []): Deal {
   return deal
 }
 
-/** Шаг сделан (или начат и засчитан): отмечаем в любом деле, где он есть */
-export function markStepDone(step: string) {
+/**
+ * Какому делу принадлежит шаг. Одинаковые шаги («Открыть ноутбук») есть в разных делах, поэтому сначала — то, из которого
+ * человек начал (`hint`: номер или название), и только если шага там нет — дело, где он ещё не сделан
+ */
+function ownerOf(deals: Deal[], step: string, hint?: { id?: string | null; title?: string | null }): Deal | undefined {
+  const has = (d: Deal) => d.steps.some((s) => same(s.text, step))
+  return (
+    deals.find((d) => d.id === hint?.id && has(d)) ??
+    deals.find((d) => hint?.title && same(d.title, hint.title) && has(d)) ??
+    deals.find((d) => d.steps.some((s) => !s.done && same(s.text, step))) ??
+    deals.find(has)
+  )
+}
+export function dealIdOf(step: string, hint?: { id?: string | null; title?: string | null }): string | undefined {
+  return ownerOf(getDeals(), step, hint)?.id
+}
+
+/** Шаг сделан: отмечаем только в том деле, которое человек делал (раньше зачёркивался и в чужих, 29.12) */
+export function markStepDone(step: string, dealId?: string | null) {
   const deals = getDeals()
-  let changed = false
-  for (const d of deals)
-    for (const s of d.steps)
-      if (!s.done && same(s.text, step)) {
-        s.done = true
-        changed = true
-      }
-  if (changed) write(DEALS_KEY, deals)
+  const s = ownerOf(deals, step, { id: dealId })?.steps.find((x) => !x.done && same(x.text, step))
+  if (!s) return
+  s.done = true
+  write(DEALS_KEY, deals)
 }
 
 /**
  * «Сделаю позже» и «Начал, но не закончил»: шаг обязан ждать в «Делах». Есть в деле — просто остаётся не отмеченным
  * (начатый заново сделанный шаг снова ждёт), набрали прямо в Фокусе — кладём отдельным делом. Возвращает название дела
  */
-export function keepStep(step: string): string {
+export function keepStep(step: string, dealId?: string | null): string {
   const deals = getDeals()
-  const holds = deals.filter((d) => d.steps.some((s) => same(s.text, step)))
-  const open = holds.find((d) => d.steps.some((s) => !s.done && same(s.text, step)))
-  if (open) return open.title
-  if (holds[0]) {
-    for (const s of holds[0].steps) if (same(s.text, step)) delete s.done
+  const own = ownerOf(deals, step, { id: dealId })
+  if (own) {
+    if (own.steps.some((s) => !s.done && same(s.text, step))) return own.title
+    for (const s of own.steps) if (same(s.text, step)) delete s.done
     write(DEALS_KEY, deals)
-    return holds[0].title
+    return own.title
   }
   const titled = deals.find((d) => same(d.title, step))
   if (titled) return titled.title
@@ -112,18 +141,23 @@ export function nextStepOf(deal: Deal): DealStep | null {
 }
 
 /** Следующий шаг того же дела, к которому относится только что сделанный шаг */
-export function nextAfter(step: string): { deal: Deal; step: DealStep } | null {
-  for (const d of getDeals()) {
-    if (d.steps.some((s) => same(s.text, step))) {
-      const n = nextStepOf(d)
-      return n ? { deal: d, step: n } : null
-    }
-  }
-  return null
+export function nextAfter(step: string, dealId?: string | null): { deal: Deal; step: DealStep } | null {
+  const deals = getDeals()
+  // без номера — как раньше: первое дело, где есть этот шаг
+  const d = deals.find((x) => x.id === dealId) ?? deals.find((x) => x.steps.some((s) => same(s.text, step)))
+  const n = d && nextStepOf(d)
+  return n ? { deal: d, step: n } : null
 }
 
 export function removeDeal(id: string) {
   write(DEALS_KEY, getDeals().filter((d) => d.id !== id))
+}
+/** «Вернуть» после удаления: дело встаёт на прежнее место со всеми шагами и отметками */
+export function restoreDeal(deal: Deal, index: number) {
+  const deals = getDeals()
+  if (deals.some((d) => d.id === deal.id || same(d.title, deal.title))) return
+  deals.splice(index, 0, deal)
+  write(DEALS_KEY, deals)
 }
 
 /** Шаг в правке дела: `was` — каким он был (у нового шага нет) */
@@ -174,8 +208,10 @@ export function removeThought(id: string) {
   write(THOUGHTS_KEY, getThoughts().filter((t) => t.id !== id))
 }
 
+/** Длина «Вывали всё»: столько же принимает сервер (app/api/compile). Было 400 — длинная диктовка молча обрывалась */
+export const DUMP_MAX = 4000
 /** «Свалка» с Дома: несколько дел через запятую, точку с запятой или новую строку */
-export function splitDump(text: string): string[] {
+export function splitDump(text: string, max = 8): string[] {
   return text
     // запятая, точка с запятой, перенос, точка между фразами и связки «ещё», «потом», «а также», «плюс»
     .split(/[,;\n]+|\.\s+|\s+(?:и\s+)?(?:ещё|еще|потом|а также|плюс)\s+/i)
@@ -183,7 +219,7 @@ export function splitDump(text: string): string[] {
     // с заглавной буквы: в списке дел «отчёт» и «Курсовая» рядом выглядят как разные сорта записей
     .map((s) => s.charAt(0).toUpperCase() + s.slice(1))
     .filter((s) => s.length >= 2)
-    .slice(0, 8)
+    .slice(0, max)
 }
 
 

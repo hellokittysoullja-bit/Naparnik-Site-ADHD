@@ -19,6 +19,7 @@ import {
   peekStarts,
   peekStepQueue,
   saveCompanionName,
+  clearPlan,
   savePlan,
   todayKey,
   type Patterns,
@@ -53,6 +54,8 @@ type FirstWord = {
   hint?: string;
   /** Есть план на сегодня — показываем кнопку «Начинаю» */
   actionStep: string | null;
+  /** План остался с прошедшего дня: вместо «Другое дело» — «Уже не нужно» */
+  stalePlan?: boolean;
   /** Новичок без стартов — показываем чипы мгновенного первого старта */
   showStarterChips?: boolean;
   /** Вечер без плана у опытного: предлагаем однотаповый договор на завтра.
@@ -108,6 +111,8 @@ function buildFirstWord(
   // в 4:00 верный ответ один — «можешь спать спокойно».
   const isLate = isEvening || isNight;
   const today = todayKey(now);
+  // дата плана прошла: это уже не «на завтра» (29.12; раньше так назывался и план недельной давности)
+  const stale = Boolean(plan && plan.forDate < today);
 
   // М3 · Ночная весточка: новый день должен приносить новизну (R1).
   // Вчера был — сегодня кот рассказывает, что было ночью. Вариативно
@@ -167,7 +172,7 @@ function buildFirstWord(
     const clock = `${hour}:${String(now.getMinutes()).padStart(2, "0")}`;
     // Договор уже лежит (только что тапнул или положил вечером) — ночью
     // остаётся только подтвердить и отпустить. Никакого призыва к старту.
-    if (plan) {
+    if (plan && !stale) {
       return {
         greeting: `Договорились: когда встанешь — ${plan.firstStep.toLowerCase()}. Больше от тебя сейчас ничего не нужно. *Спи*, я посторожу остров.`,
         actionStep: null,
@@ -189,6 +194,14 @@ function buildFirstWord(
     return {
       greeting: `${awayLine}Ты решил: «${plan.task}»${time}. Не думай про всё дело — просто ${plan.firstStep.toLowerCase()}.${hourLine} ${companionName ?? "Я"} рядом, *жми кнопку*.`,
       actionStep: plan.firstStep,
+    };
+  }
+
+  if (plan && stale) {
+    return {
+      greeting: `*Ещё нужно?* У нас с прошлого раза лежит план: «${plan.task}». Можно начать с малого.`,
+      actionStep: plan.firstStep,
+      stalePlan: true,
     };
   }
 
@@ -1169,9 +1182,9 @@ export function HomeScreen() {
                     size="sm"
                     variant="ghost"
                     className="h-11 self-center text-muted-foreground"
-                    onClick={() => router.push("/app/session")}
+                    onClick={() => (firstWord.stalePlan ? void clearPlan().then(refresh) : router.push("/app/session"))}
                   >
-                    Другое дело
+                    {firstWord.stalePlan ? "Уже не нужно" : "Другое дело"}
                   </Button>
                 </div>
               ) : (
