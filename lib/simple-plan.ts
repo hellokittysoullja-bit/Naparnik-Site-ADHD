@@ -1,5 +1,6 @@
 import { dangerPlan, safePlan, type Danger } from '@/lib/ai/agents/breakdown-danger'
 import { nameless } from '@/lib/break-task'
+import { coresOf } from '@/lib/lines'
 import { anyPlan, finerPlan, readable, simpleKind } from '@/lib/verb-plans'
 
 /**
@@ -33,7 +34,8 @@ export function simplePlan(task: string): SimplePlan | null {
   const near = nearDanger(task)
   if (near) return safePlan(near)
   if (!readable(task) || nameless(task)) return null
-  const p = anyPlan(task)
+  // «Кухня: помыть плиту» — план по делу внутри записи с меткой
+  const p = anyPlan([task, ...coresOf(task)].find(knowsVerb) ?? task)
   return { steps: p.map((s) => s.text), minutes: p.map((s) => s.minutes) }
 }
 

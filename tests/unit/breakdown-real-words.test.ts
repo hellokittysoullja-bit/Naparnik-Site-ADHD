@@ -1,17 +1,36 @@
 import { describe, expect, it } from 'vitest'
 import { TASK_ALIASES } from '@/lib/ai/agents/breakdown-aliases'
 import { GOBLIN_PLANS } from '@/lib/ai/agents/breakdown-goblin'
-import { readyHit } from '@/lib/ai/agents/breakdown'
+import { breakdown, readyHit, readyPlan } from '@/lib/ai/agents/breakdown'
 import { SAME_AS } from '@/lib/ai/agents/breakdown-match'
 import { lemmas } from '@/lib/ai/agents/russian-words'
+import { simpleKind } from '@/lib/verb-plans'
 
 /** №61 (29.12): слово, написанное правильно, не меняется на чужое — ни на это, ни на другое */
 const norm = (s: string) => s.toLowerCase().replace(/ё/g, 'е')
 const titles = [...Object.keys(GOBLIN_PLANS), ...Object.values(TASK_ALIASES).flat()].map(norm)
 
 describe('слово написано правильно — на чужое не меняется', () => {
-  it('«сделать тест» — не «Сделать тесто», и такие же пары', () => {
-    for (const t of ['сделать тест', 'купить марки', 'ушить платье', 'сварить греку', 'испечь браун', 'взять трубу', 'собрать аптеку', 'договориться о передаче', 'настойка компьютера'])
+  it('«сделать тест» — про тест, а не про тесто: и план, и название', () => {
+    for (const t of ['сделать тест', 'решить тест', 'написать тест', 'тест', 'тест по истории', 'сделать тест по английскому']) {
+      const hit = readyPlan(t)
+      expect(hit?.value.steps[0], t).toBe('Открыть тест и посмотреть, сколько в нём вопросов')
+      expect(hit?.typo, t).toBe(false)
+    }
+    // без сети и без базы — то же дело
+    for (const t of ['сделать тест', 'написать тест', 'проверочная', 'тест по истории']) expect(simpleKind(t), t).toBe('homework')
+    expect(simpleKind('сделать тесто')).toBe('cook')
+    expect(simpleKind('сделать тест на беременность')).not.toBe('homework')
+  })
+  it('другая форма того же слова — не опечатка: на экране остаются слова человека', async () => {
+    for (const t of ['помыть окно', 'купить мыла', 'оплатить кредиты', 'позвонить бабушки', 'приготовить ужину']) {
+      expect(readyPlan(t), t).toMatchObject({ typo: false })
+      await expect(breakdown({ task: t })).resolves.toMatchObject({ source: 'library', title: t[0].toUpperCase() + t.slice(1) })
+    }
+    for (const [t, title] of [['помыть пасуду', 'Помыть посуду'], ['сделать отчот', 'Сделать отчёт'], ['снят квартиру', 'Снять квартиру']]) await expect(breakdown({ task: t })).resolves.toMatchObject({ source: 'library', title })
+  })
+  it('и такие же пары', () => {
+    for (const t of ['купить марки', 'ушить платье', 'сварить греку', 'испечь браун', 'взять трубу', 'собрать аптеку', 'договориться о передаче', 'настойка компьютера'])
       expect(readyHit(t), t).toBeNull()
   })
   it('новые слова, которых нет в словаре, — тоже', () => {

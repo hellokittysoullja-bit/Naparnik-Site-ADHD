@@ -1,6 +1,7 @@
 import { nameless } from '@/lib/break-task'
 import { isFeeling } from '../../care'
-import { DOT, HELLO, LINK, LIST_MARK, asWritten, hideDots, linkTail, unfold } from '../../dump'
+import { HELLO, LINK, asWritten, hideAll, linkTail } from '../../dump'
+import { DOT, dress, goesWith, partsOf, takes, type Part } from '../../lines'
 import { exactTitle, readyHit, readyTitle } from './breakdown'
 import { VERB_FORMS, VERB_FORMS_LEAD } from './breakdown-verb-forms'
 
@@ -33,11 +34,11 @@ import { VERB_FORMS, VERB_FORMS_LEAD } from './breakdown-verb-forms'
 const BASE_LOOKUPS = 60
 
 /**
- * Знаки и связки, на которых кончается одно дело и начинается другое. Скобка захватывает сам знак: двоеточие открывает
- * список. Между цифрами не режем: «14:30», «1.5 млн», «31.12»
+ * Знаки и связки, на которых кончается одно дело и начинается другое. Скобка захватывает сам знак. Между цифрами не режем:
+ * «14:30», «1.5 млн», «31.12». «Аптека: …», «Лена — …» до этого места не доходят: их делит lib/lines.ts
  */
 const HARD =
-  /((?<!\d)\.|\.(?!\d)|[!?;]+|(?<!\d),|,(?!\d)|(?<!\d):|:(?!\d)|(?<!\d)\s[—–-]\s|\s[—–-]\s(?!\d)|\s*[•▪◦●○■□‣☐☑✓✔✅]\s*|\s+(?:и\s+)?(?:ещё|еще|потом|затем|а также|а ещё|а еще|плюс|и также)\s+|\s+а\s+(?=я\s|мне\s|у меня\s|ещё\s|еще\s|то\s))/i
+  /((?<!\d)\.|\.(?!\d)|[!?;]+|(?<!\d),|,(?!\d)|(?<!\d):|:(?!\d)|\s*[•▪◦●○■□‣☐☑✓✔✅]\s*|\s+(?:и\s+)?(?:ещё|еще|потом|затем|а также|а ещё|а еще|плюс|и также)\s+|\s+а\s+(?=я\s|мне\s|у меня\s|ещё\s|еще\s|то\s))/i
 
 /**
  * Одно «слово», которое нельзя резать и терять, на время разбора прячется под один служебный знак (частная область
@@ -64,14 +65,6 @@ const ATOM = `(?:${DUE}|${SPAN}|${DAY}|${PART}|${HOUR})`
 /** день или часть дня внутри фразы — для проверки, что он не выпал из записи */
 const DAYS = new RegExp(`(?<![а-яё])(?:${DUE}|${SPAN}|${DAY}|${PART})(?![а-яё])`, 'gi')
 const WHEN = new RegExp(`(?<=^|\\s)${ATOM}(?:\\s+(?:(?:и|или)\\s+)?${ATOM})*(?=\\s|$)`, 'i')
-/** «купить книгу «Мастер и Маргарита»» — название в кавычках целое: внутри не режем и не переставляем */
-const QUOTED = /«[^«»\n]{2,90}»|"[^"\n]{2,90}"|“[^“”\n]{2,90}”|„[^„“\n]{2,90}“/g
-/** Адрес — тоже одно слово: «ул. Ленина, д. 5, кв. 8», «Ленина 15, кв 8» */
-const PLACE = `(?:д|дом|корп|корпус|к|стр|строение|кв|квартира|подъезд|под|эт|этаж|оф|офис|домофон)${DOT}?\\s*\\d+[а-яё]?(?![а-яё\\d])`
-const ADDRESS = new RegExp(
-  `(?<![а-яё])(?:(?:г|ул|улица|улице|улицу|пр|просп|проспект|проспекте|пер|переулок|переулке|наб|набережная|набережной|пл|площадь|площади|бульвар|бульваре|б-р|шоссе|ш)${DOT}?\\s+[а-яёА-ЯЁ\\d][а-яёА-ЯЁ\\d-]*(?:\\s+[А-ЯЁ][а-яё-]+)?(?:,?\\s*(?:${PLACE}|\\d+[а-яё]?(?![а-яё\\d:.])))+|[А-ЯЁ][а-яё-]+(?:\\s+[А-ЯЁ][а-яё-]+)?,?\\s+\\d+[а-яё]?(?:,?\\s*${PLACE})+)`,
-  'g',
-)
 /** «в 9 к зубному» — час; «в 9 классе», «в 5 магазинов» — нет: после голого числа должен стоять предлог, глагол или конец */
 const AFTER_HOUR = /^(?:$|(?:к|ко|у|с|со|на|в|во|по|за|и|до|от|для|из|надо|нужно)(?:\s|$)|\S+(?:ть|ться|ти)(?:\s|$))/i
 
@@ -373,6 +366,10 @@ function resolve(item: string, person: Person | null, thing: string | null): str
     .join(' ')
 }
 
+/** глагол, к которому подходит любая вещь: «купить хлеб, корм коту» */
+const BUY = /^(?:купить|докупить|закупить|прикупить|приобрести|заказать|взять)$/
+/** «сменка, купить форму, деньги на обеды»: деньги не покупают */
+const NOT_GOODS = /^(?:деньг|денег|наличн|сдач|оплат|долг|звон|созвон|встреч|запис|справк|документ|отч[её]т|работ|уч[её]б)/i
 /** «Купить продукты, молоко хлеб яйца» — список к общему слову, а не новые дела */
 const GENERIC = /\s(?:продукты|продуктов|покупки|вещи|еду|лекарства|документы|подарки|материалы|канцелярию|канцтовары)$/i
 
@@ -389,7 +386,7 @@ const proper = (t: string) => PROPER.reduce((x, [re, to]) => x.replace(re, to), 
 const UNIT = 'слайд|страниц|стр|лист|слов|знак|символ|штук|шт|человек|гост|экземпляр|копи|руб|р$|₽|тыс|млн|кг|грамм|литр|минут|мин|час|раз|балл|пункт|вопрос|источник|глав|абзац|пример|фото|этаж|мест|размер'
 const MEASURE = 'кг|г|гр|грамм|л|мл|литр[а-я]*|шт|штук[а-я]*|пач[а-я]+|бутыл[а-я]+|банк[а-я]+|упаков[а-я]+|десят[а-я]+'
 const DETAIL = new RegExp(
-  `^(?:(?:примерно|около|минимум|максимум|ровно|всего|на|от|до)\\s+)*\\d(?:[\\d\\s.,–-]*\\d)?\\s*(?:${UNIT})?[а-яё.]*$|^\\d[\\d.,]*\\s*(?:${MEASURE})\\s+\\S+$|^\\+?\\d[\\d\\s-]{5,}$|^(?:\\S+\\s+){0,2}не\\s+(?:менее|более|меньше|больше|раньше|позже)(?:\\s|$)|^(?:номер|тел|телефон|адрес|код|кв|квартира|дом|ул|улица|подъезд|этаж|домофон|пароль|каб|кабинет)[\\s\\uF8FE].*\\d|^(?:чтобы|чтоб|что|который|которая|которые|где|куда)\\s`,
+  `^(?:(?:примерно|около|минимум|максимум|ровно|всего|на|от|до)\\s+)*\\d(?:[\\d\\s.,–-]*\\d)?\\s*(?:${UNIT})?[а-яё.]*$|^\\d[\\d.,]*\\s*(?:${MEASURE})\\s+\\S+$|^\\+?\\d[\\d\\s-]{5,}$|^(?:\\S+\\s+){0,2}не\\s+(?:менее|более|меньше|больше|раньше|позже)(?:\\s|$)|^(?:номер|тел|телефон|адрес|код|кв|квартира|дом|ул|улица|подъезд|этаж|домофон|пароль|каб|кабинет)[\\s\\uF8FE].*\\d|^(?:чтобы|чтоб|что|который|которая|которые|где|куда|т[\\s\\uF8FE]+е[\\s\\uF8FE]|то есть|а именно|например)\\s`,
   'i',
 )
 const isDetail = (s: string) => {
@@ -413,28 +410,35 @@ function splitNeed(s: string): string[] {
 /** день и час, с которых фраза начиналась, уехали в конец: «Завтра в 9 к зубному» → «… завтра в 9» */
 const lowerFirst = (t: string) => t.charAt(0).toLowerCase() + t.slice(1)
 const YEAR_DAY = new RegExp(`\\d\\s+(?:${MONTHS.join('|')})$`, 'i')
-/** «Адрес: Ленина 15», «Код домофона: 47К8» — запись для памяти, её не разбираем */
-const NOTE = /^(?:адрес|код|пароль|номер|тел|телефон|размер|почта|логин|счет|счёт|карта|рейс|поезд|место|бронь)(?:\s+[^\s:]+){0,2}$/i
-
 export function compile(text: string): string[] {
   const out: string[] = []
   const seen = new Set<string>()
   // спрятанные ссылки, названия, дни и часы: знак → что вернуть на место
   const vault: string[] = []
   const hide = (v: string) => String.fromCharCode(0xe000 + vault.push(v) - 1)
-  const show = (t: string) => t.replace(TOKENS, (c) => vault[c.charCodeAt(0) - 0xe000] ?? '').replaceAll(DOT, '.')
+  const show = (t: string): string => t.replace(TOKENS, (c) => show(vault[c.charCodeAt(0) - 0xe000] ?? '')).replaceAll(DOT, '.')
   let lookups = 0
   const base = (t: string) => (lookups++ < BASE_LOOKUPS ? fromBase(t, (tokens) => /\d/.test(show(tokens.join(' ')))) : null)
   let lastVerb: string | null = null
   let person: Person | null = null
-  // список после голого глагола ещё продолжается
-  let listOpen = false
   let thing: string | null = null
   // деталь стоит раньше дела («14:00, стоматолог») — ждёт его
   let pending = ''
   // такая запись уже есть: «купить хлеб, купить хлеб»
   let twin = false
-  const add = (full: string): boolean => {
+  // день и метка куска («завтра», «Маша: ») — к каждой его записи
+  let part: Part = { text: '' }
+  const dressed = (t: string): string => {
+    if (!part.label) return dress(part, t)
+    const [first, ...others] = t.split(' ')
+    const of = part.label.replace(/[\s:—–-]+$/, '')
+    // «Машина: помыть, заправить» → «Помыть машину», «Заправить машину», если база знает такое дело
+    const hit = others.length || !/^\p{L}+$/u.test(of) ? null : readyHit(`${t} ${of}`)
+    if (hit && wordsIn(hit.found).length === 2) return dress({ ...part, label: undefined }, hit.found)
+    return show(dress(part, [inner(first, ''), ...others].join(' ')))
+  }
+  const add = (raw: string): boolean => {
+    const full = dressed(raw)
     const k = low(full).replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
     twin = seen.has(k)
     if (!k || twin) return false
@@ -455,6 +459,10 @@ export function compile(text: string): string[] {
     const obj = (cut < 0 ? ws : ws.slice(0, cut)).join(' ')
     thing = obj && obj.split(' ').length <= 3 && !personIn(obj) && !hasFacts(obj) ? low(obj) : null
   }
+  /** «купить хлеб, молоко, яйца»: база назвала второе «Купить молоко», и глагол у списка по-прежнему общий */
+  const keepVerb = (title: string) => {
+    if (low(title).split(' ')[0] !== lastVerb) lastVerb = null
+  }
   /** дописать к прошлому делу; false — не к чему или вышло бы слишком длинно */
   const attach = (raw: string, joiner: string) => {
     const prev = out[out.length - 1]
@@ -465,38 +473,24 @@ export function compile(text: string): string[] {
     return true
   }
 
-  const masked = hideDots(
-    text
-      .slice(0, 4000)
-      .replace(/[\uE000-\uF8FF]/g, '')
-      .replace(/\r/g, '')
-      .replace(LINK, (m) => {
-        const tail = linkTail(m)
-        return hide(m.slice(0, m.length - tail.length)) + tail
-      }),
-  )
-  const lines = unfold(masked).split('\n').map((l) => l.replace(LIST_MARK, '').trim())
-  const listed = lines.filter(Boolean).length > 1
-  for (const raw of lines) {
-    if (!raw) {
-      listOpen = false
+  const masked = hideAll(text.slice(0, 4000), hide)
+  const parts = partsOf(masked)
+  const listed = parts.filter((p) => p.text).length > 1
+  for (part of parts) {
+    const raw = part.text
+    // глагол соседа — только внутри своей строки: «Полить цветы» и ниже «Ключи соседке» — разные дела (№67)
+    lastVerb = null
+    if (!raw) continue
+    if (part.whole) {
+      add(show(raw))
       continue
     }
-    // название в кавычках — одно слово; вся строка в кавычках — обычная строка
-    const line = raw
-      .replace(QUOTED, (m) => (m.length > raw.length - 3 ? m : ` ${hide(m)} `))
-      .replace(ADDRESS, (m) => hide(m))
-      .replace(/\s+/g, ' ')
-      .trim()
+    // «ПОМЫТЬ ПОСУДУ» — капслок, а не названия: иначе выходило «Помыть ПОСУДУ»
+    const line = (raw === raw.toUpperCase() && /\p{Lu}{4,}\s+\p{Lu}{3,}/u.test(raw) ? raw.toLowerCase() : raw).replace(/\s+/g, ' ').trim()
     pending = ''
     const lineStart = out.length
     const before = out[lineStart - 1]
     const chunks = line.split(HARD)
-    if (NOTE.test(chunks[0].trim()) && chunks[1]?.trim() === ':') {
-      add(show(line))
-      lastVerb = null
-      continue
-    }
     // строка дала запись, дополнила прошлую или повторила её
     let used = false
     for (let c = 0; c < chunks.length; c += 2) {
@@ -524,11 +518,16 @@ export function compile(text: string): string[] {
         handle(piece, k ? 'и' : sep, k === pieces.length - 1 ? next : 'и', lineStart)
         const made = out.length > at || out[at - 1] !== was
         if (made || twin) used = true
+        // слова те же и в том же порядке — запись ровно как написана: скобки и кавычки внутри не пропадают
+        if (out.length === at + 1 && /\(.+\)/.test(piece)) {
+          const own = asWritten(dressed(show(piece.trim())))
+          if (wordsIn(own).join(' ') === wordsIn(out[at]).join(' ')) out[at] = own
+        }
         // правила ошиблись и что-то потеряли — кусок ложится словами человека
         if (twin || pending !== waited) return
         const now = [made && at > 0 ? out[at - 1] : '', ...out.slice(at)].join(' ')
         if (!missing(show(piece), now)) return
-        const whole = asWritten(show(tidy(piece).replace(FILLER, '')))
+        const whole = asWritten(dressed(show(tidy(piece).replace(FILLER, ''))))
         if (out.length > at) out.splice(at, out.length - at, whole)
         else if (made) out[at - 1] = `${was}, ${show(tidy(piece))}`
         else out.push(whole)
@@ -548,7 +547,7 @@ export function compile(text: string): string[] {
     }
   }
   // Весь текст — рассказ («он опять не ответил»): если это не чувство и не приветствие, он ложится как есть
-  if (!out.length) for (const line of lines) if (line && worth(line, true)) add(show(line.replace(FILLER, '')))
+  if (!out.length) for (part of parts) if (part.text && worth(part.text, true)) add(show(part.text.replace(FILLER, '')))
   return out
 
   /** в строке есть что записать: не заголовок, не приветствие, не чувство и не общие слова из разговора */
@@ -569,8 +568,6 @@ export function compile(text: string): string[] {
     // «что купить: хлеб, молоко» — глагол и список
     if (next === ':') pre = pre.replace(/^что\s+(?:надо\s+|нужно\s+)?(?=\S+ть(?:\s|$))/i, '')
     if (!pre) return
-    const open = listOpen && /^[,;\n]?$/.test(sep)
-    listOpen = false
     if (HELLO.test(pre) || (HEADING.test(pre) && (next === ':' || (!next && listed)))) return
     // «23 февраля», «подарок на 8 марта» — дата внутри дела, которое база знает целиком
     const feast = YEAR_DAY.test(pre) && asAction(strip(pre)) === null ? base(strip(pre)) : null
@@ -597,14 +594,6 @@ export function compile(text: string): string[] {
       return
     }
     const prev = out[out.length - 1]
-    // «Купить: молоко, хлеб, яйца» — голый глагол и за ним список: сначала собираем список, потом спрашиваем базу (№99)
-    const header = Boolean(prev && lastVerb && low(prev) === lastVerb && (sep === ':' || !readyTitle(prev)))
-    const inList = (header || open) && !TOKEN.test(s) && s.split(' ').length <= 4 && (s.includes(' ') ? asAction(s) === null : verbOf(s, false) !== low(s)) && !s.split(' ').some((w) => isFinite(w) || PRONOUN.test(w))
-    if (inList && attach(inner(s, lastVerb ?? ''), header ? ' ' : ', ')) {
-      listOpen = true
-      return
-    }
-    if (header && isDetail(s) && attach(s, ' ')) return
     // «у кота закончился корм» — чей, тоже важно: «Купить коту корм»
     const ran = s.match(/^у\s+(\S+)\s+(?:за)?кончил(?:ся|ась|ось|ись)\s+(.+)$/i) ?? s.match(/^у\s+(\S+)\s+(.+)\s+(?:за)?кончил(?:ся|ась|ось|ись)$/i)
     if (ran) {
@@ -613,13 +602,15 @@ export function compile(text: string): string[] {
       lastVerb = null
       return
     }
+    // «взять паспорт, зарядку» — не «Сделать зарядку»: вещи остаются у своего глагола
+    if (lastVerb && out.length > lineStart && goesWith(lastVerb, s) && asAction(s) === null && attach(inner(s, lastVerb), sep === 'и' ? ' и ' : ', ')) return
     // «не забыть паспорт» — взять с собой, а не «Получить паспорт» из базы; «не забыть купить хлеб» — просто «Купить хлеб»
     if (/^не забыть\s/i.test(pre) && asAction(s) === null) return push(pre)
     // фраза стоит в базе дословно: «лампочка перегорела» → «Поменять лампочку»
     const sure = !TOKEN.test(s) && asAction(s) === null ? exactTitle(s) : null
     if (sure && asAction(sure)) {
       push(titled(s, sure))
-      lastVerb = null
+      keepVerb(sure)
       return
     }
     // «нет хлеба» — купить, а «нет интернета», «нет времени» — нет: покупку подтверждает база
@@ -648,20 +639,24 @@ export function compile(text: string): string[] {
     // имя — не опечатка в названии дела («Петя» — не «Попеть»)
     const known = s.split(' ').every(isName) ? null : base(s)
     if (known) {
-      lastVerb = null
+      keepVerb(known)
       push(known)
       return
     }
-    if (prev && lastVerb && bareObject(s) && low(prev) === lastVerb && attach(s, ' ')) {
-      listOpen = true
-      return
-    }
+    if (prev && lastVerb && bareObject(s) && low(prev) === lastVerb && attach(s, ' ')) return
     if (prev && GENERIC.test(prev) && bareObject(s) && s.split(' ').length >= 2) {
       // «Купить продукты» + «молоко хлеб яйца» → «Купить продукты (молоко, хлеб, яйца)»
       out[out.length - 1] = `${prev} (${s.split(' ').join(', ')})`
       return
     }
-    if (lastVerb && bareObject(s)) return push(`${lastVerb} ${inner(s, lastVerb)}`)
+    if (lastVerb && takes(lastVerb) && bareObject(s) && attach(inner(s, lastVerb), sep === 'и' ? ' и ' : ', ')) return
+    // «помыть посуду, пол» → «Помыть пол»; «полить цветы, ключи соседке» — нет: такого дела база не знает (№61)
+    if (lastVerb && bareObject(s)) {
+      const same = `${lastVerb} ${inner(s, lastVerb)}`
+      // «позвонить маме, Лене»: кому — в том же падеже
+      const whom = TELL.test(lastVerb) && /[еуюи]$/i.test(s) && s.split(/\s+(?:и\s+)?/).every((w) => isName(w) || personIn(w) !== null)
+      if (whom || (BUY.test(lastVerb) && !NOT_GOODS.test(s)) || readyHit(same)?.exact) return push(same)
+    }
     // Своё слово, которого база не знает («таблица», «правки по макету от Лены»), — дело человека, как есть.
     // Рассказ о людях («он ждёт уже неделю») — не дело, но имя, час, номер или адрес из него терять нельзя. Поломка,
     // пропажа, отказ («телевизор перестал включаться») — дело, даже без глагола действия

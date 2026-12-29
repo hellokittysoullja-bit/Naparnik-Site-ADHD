@@ -173,6 +173,17 @@ export function buildMatcher<T>(entries: [string, T][], opts: { understand?: boo
     return (v: string) => (SAME_AS[w] ? v === SAME_AS[w] : !own?.size) || (v === w + 'ь' && v.endsWith('ть')) || [...lemmas(v)].some((l) => own?.has(l))
   }
 
+  /**
+   * Правда ли исправили описку. «написать тест» → «Написать тесты», «фото паспорта» → «фото паспортов» — то же слово в другой
+   * форме: дело узнано, но название остаётся словами человека, показывать вместо него чужое нельзя (29.12, №61)
+   */
+  const slipped = (ws: string[], e: E) =>
+    ws.some((w) => {
+      if (e.ws.includes(w)) return false
+      const own = lemmas(w)
+      return SLIPS.has(w) || Boolean(SAME_AS[w]) || !e.ws.some((v) => [...lemmas(v)].some((l) => own.has(l)))
+    })
+
   /** все варианты слова: само слово, если оно есть в базе, иначе ближайшие слова базы (могут быть несколько) */
   const options = (w: string, loose: boolean): string[] => {
     if (known.has(w) || NOT_TYPO.has(w)) return [w]
@@ -412,15 +423,17 @@ export function buildMatcher<T>(entries: [string, T][], opts: { understand?: boo
       }
       // 3) опечатки
       if (!e) {
-        e = tryWords(ws) ?? (fws ? tryWords(fws) : null)
-        if (e) typo = true
+        e = tryWords(ws)
+        if (e) typo = slipped(ws, e)
+        else if (fws && (e = tryWords(fws))) typo = true
       }
       // 4) опечатки в деле с уточнением: «пакормить собаку вечером» — последним, когда остальное не нашло ничего
       if (!e && opts.understand) {
         const u = understand(text, true)
         if (u) {
           const title = [u.e.title, ...u.details.map((d) => d.toLowerCase())].join(' ')
-          return { title, value: u.e.value, corrected: true, typo: true }
+          const details = new Set(u.details.flatMap(words))
+          return { title, value: u.e.value, corrected: true, typo: slipped(ws.filter((w) => !details.has(w)), u.e) }
         }
       }
       if (!e) return null

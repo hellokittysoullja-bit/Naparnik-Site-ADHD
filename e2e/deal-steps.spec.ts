@@ -27,7 +27,7 @@ const steps = async (page: Page, i = 0) => (await deals(page))[i].steps.map((s) 
 const session = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('naparnik:activeSession') ?? 'null') as { task: string; deal?: string; minutes: number } | null)
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name })
 const field = (page: Page) => page.getByRole('textbox', { name: 'Первый шаг' })
-const plan = (page: Page) => page.getByText('Твой первый шаг:')
+const plan = (page: Page) => page.getByText(/^(?:Твой первый|Следующий) шаг:$/)
 
 for (const from of ['Дом', 'Фокус: «Раздробить»', 'Фокус: «Начали»'] as const)
   test(`свои шаги не подменяются готовыми: ${from} (№21, 23)`, async ({ page }) => {
@@ -44,6 +44,8 @@ for (const from of ['Дом', 'Фокус: «Раздробить»', 'Фоку�
     if (from !== 'Фокус: «Начали»') {
       await expect(plan(page)).toBeVisible()
       await expect(page.locator('[data-rv-card]')).toContainText('Помыть только чашки')
+      // один шаг уже сделан — на карточке не «первый шаг», а следующий
+      await expect(page.getByText('Следующий шаг:')).toBeVisible()
       await expect(button(page, /Время на первый шаг: 6 мин/)).toBeVisible()
       await button(page, /^Начали/).click()
     }

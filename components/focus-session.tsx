@@ -588,6 +588,8 @@ function FocusScreens() {
     if (st.minutes) setDurationTouched(true)
   }
   /** Дело уже разломано, и в плане есть работа человека: показываем его — без новой разбивки и без полена (№21, 23) */
+  /** часть шагов этого дела уже сделана: шаг на карточке — следующий, а не первый */
+  const going = useMemo(() => Boolean(brokenSteps && dealTitle && planOf(dealTitle)?.done), [brokenSteps, dealTitle])
   function showPlan(p: LivePlan, at?: string) {
     if (p.again) upsertDeal(p.title)
     const v = planView(p, null, at)
@@ -1997,7 +1999,7 @@ function FocusScreens() {
                 {/* лапки и звёздочки слева — та же группа, опущена под шаг целиком (владелец 20.11, как в знакомстве) */}
                 <NoteDeco steps={brokenSteps.length} follow room={40} />
                 {/* подпись над шагом — как в знакомстве (владелец 20.11): чёрным жирным */}
-                <p className="shrink-0 text-[18px] font-extrabold leading-6 text-[#1d140d]">Твой первый шаг:</p>
+                <p className="shrink-0 text-[18px] font-extrabold leading-6 text-[#1d140d]">{going ? 'Следующий шаг:' : 'Твой первый шаг:'}</p>
                 {editing ? (
                   <input
                     autoFocus

@@ -12,6 +12,7 @@ import { buildMatcher, normalize } from './breakdown-match'
 import { dangerIn, dangerPlan, safePlan } from './breakdown-danger'
 import { lemmas } from './russian-words'
 import { careOf, feelingOf, type CareKey } from '@/lib/care'
+import { coresOf } from '@/lib/lines'
 import { knowsVerb, simpleFiner, simplePlan } from '@/lib/simple-plan'
 import { ALL_TEMPLATES } from '@/lib/templates'
 
@@ -42,7 +43,17 @@ const READY = buildMatcher<Ready>([
   }),
 ], { understand: true })
 /** готовая разбивка дела, если оно есть в базе (с исправлением написания) */
-export const readyPlan = (task: string) => READY.find(task)
+export function readyPlan(task: string) {
+  const hit = READY.find(task)
+  if (hit) return hit
+  // «Кухня: помыть плиту», «Диплом (глава 2)»: план берём по делу внутри, а название остаётся словами человека.
+  // Опечатку помечаем, только если под ней беда («Дома: вызаать скрую»)
+  for (const t of coresOf(task)) {
+    const own = READY.find(t)
+    if (own) return { ...own, typo: own.typo && careOf(own.title) !== null }
+  }
+  return null
+}
 
 /** синоним → дело, к которому он ведёт («Посуда» → «Помыть посуду»): компилятору нужно действие, а не слово */
 const ALIAS_OF = new Map<string, string>()
