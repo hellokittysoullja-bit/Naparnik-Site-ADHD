@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { prepaint, prepaintData, prepaintScript } from '@/lib/app-prepaint'
 import { BLOCKER_KEYS, MOTIVE_KEYS, findsLabel, homeChips, homeExample, homeHint, homeSphere } from '@/lib/home-step'
 import { LANDMARK_COUNT } from '@/lib/island-elements'
-import { getActiveSession, getUnseenWorldCount, peekFinds, peekProfile, getStarts, sessionElapsed } from '@/lib/memory'
+import { getActiveSession, getUnseenWorldCount, peekFinds, peekProfile, getStarts, sessionBadge } from '@/lib/memory'
 import { RIDGE, moonPhase, phaseForHour } from '@/lib/sky'
 
 /**
@@ -36,8 +36,7 @@ async function run(store: Record<string, string>, viaScript = false) {
   const sphere = homeSphere(profile)
   const starts = (await getStarts()).length
   const finds = peekFinds()
-  const s = await getActiveSession()
-  const left = s && !s.waiting ? Math.ceil((s.minutes * 60 - sessionElapsed(s)) / 60) : 0
+  const badge = sessionBadge(await getActiveSession())
   const ph = moonPhase(new Date())
   const lit = 1 - Math.abs(ph * 2 - 1)
   return {
@@ -55,7 +54,7 @@ async function run(store: Record<string, string>, viaScript = false) {
       moonDx: (ph < 0.5 ? -1 : 1) * (1 - lit) * 1.9 * 6,
       aurora: finds.some((f) => f.key === 'aurora'),
       worldNew: (await getUnseenWorldCount()) > 0,
-      left: left > 0 ? left : 0,
+      badge,
     },
   }
 }
@@ -79,8 +78,8 @@ async function check(store: Record<string, string>, viaScript = false) {
   if (react.moon) expect(Number(html.vars['--moon-dx'])).toBeCloseTo(react.moonDx, 6)
   expect('data-aurora' in html.attrs).toBe(react.aurora)
   expect('data-world-new' in html.attrs).toBe(react.worldNew)
-  expect('data-focus-left' in html.attrs).toBe(react.left > 0)
-  expect(html.vars['--focus-left'] ? JSON.parse(html.vars['--focus-left']) : null).toBe(react.left > 0 ? `${react.left}м` : null)
+  expect(html.attrs['data-focus-left'] ?? null).toBe(react.badge?.kind ?? null)
+  expect(html.vars['--focus-left'] ? JSON.parse(html.vars['--focus-left']) : null).toBe(react.badge?.kind === 'left' ? `${react.badge.minutes}м` : null)
 }
 
 const answers = (o: object) => ({ 'naparnik:onboarding': JSON.stringify(o) })
@@ -124,6 +123,15 @@ describe('первый кадр /app совпадает с тем, что пок
     const now = Date.now()
     for (const s of [{ startedAt: now - 60_000, minutes: 25, task: 'x', startId: 's' }, { startedAt: now - 30 * 60_000, minutes: 25, task: 'x', startId: 's' }, { startedAt: now, minutes: '25', task: 'x', startId: 's' }, { startedAt: now, minutes: 5, task: 'x', startId: '', waiting: true }, { startedAt: now - 40 * 60_000, minutes: 25, task: 'x', startId: 's', pausedAt: now - 30 * 60_000 }])
       await check({ 'naparnik:activeSession': JSON.stringify(s) })
+  })
+  it('метка сессии: идёт — минуты, пауза — пауза, время вышло — точка, а не пустое место (№6)', () => {
+    const now = Date.now()
+    const s = { startedAt: now - 60_000, minutes: 25, task: 'x', startId: 's' }
+    expect(sessionBadge(s, now)).toEqual({ kind: 'left', minutes: 24 })
+    expect(sessionBadge({ ...s, pausedAt: now }, now + 3_600_000)).toEqual({ kind: 'pause' })
+    expect(sessionBadge(s, now + 3_600_000)).toEqual({ kind: 'up' })
+    expect(sessionBadge({ ...s, startId: '', waiting: true }, now)).toBeNull()
+    expect(sessionBadge(null)).toBeNull()
   })
   it('небо — по часу, по тем же границам, что у фона', () => {
     vi.useFakeTimers({ toFake: ['Date'] })

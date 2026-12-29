@@ -1,15 +1,17 @@
 /**
- * Черновики полей (29.12): человек набрал текст, заглянул на другой экран — набранное должно ждать на месте.
- * Живёт до закрытия вкладки (sessionStorage): это недописанные слова, а не память. Одно решение на все поля:
- * Дом, Фокус, «Вывали всё», переписка, правка дела, «Мысль». Отправил или отменил — clearDraft.
+ * Черновики полей (29.12, №34, 57): человек набрал текст и отвлёкся — заглянул на другой экран, свернул, закрыл мини-апп.
+ * Набранное ждёт на месте. Живут сутки и только на телефоне: это недописанные слова, а не память (ключ не `naparnik:…`,
+ * поэтому ни в облако Telegram, ни в сейф, ни в промпт кота не попадает). Одно решение на все поля: Дом, Фокус,
+ * «Вывали всё», переписка, правка дела, «Мысль». Отправил или отменил — clearDraft; «Забудь всё» стирает все.
  */
 const PREFIX = 'naparnik-draft:'
-const MAX = 8000
+const MAX = 40_000
+const LIVES_MS = 24 * 60 * 60 * 1000
 
 export function readDraft(key: string): string {
   try {
-    const v = window.sessionStorage.getItem(PREFIX + key)
-    return typeof v === 'string' ? v.slice(0, MAX) : ''
+    const d = JSON.parse(window.localStorage.getItem(PREFIX + key) ?? 'null') as { text?: unknown; at?: unknown } | null
+    return d && typeof d.text === 'string' && typeof d.at === 'number' && Date.now() - d.at < LIVES_MS ? d.text : ''
   } catch {
     return ''
   }
@@ -17,11 +19,19 @@ export function readDraft(key: string): string {
 
 export function saveDraft(key: string, text: string): void {
   try {
-    if (text.trim()) window.sessionStorage.setItem(PREFIX + key, text.slice(0, MAX))
-    else window.sessionStorage.removeItem(PREFIX + key)
+    if (text.trim()) window.localStorage.setItem(PREFIX + key, JSON.stringify({ text: text.slice(0, MAX), at: Date.now() }))
+    else window.localStorage.removeItem(PREFIX + key)
   } catch {
     /* хранилище закрыто — черновика просто не будет */
   }
 }
 
 export const clearDraft = (key: string): void => saveDraft(key, '')
+
+export function clearAllDrafts(): void {
+  try {
+    for (const k of Object.keys(window.localStorage)) if (k.startsWith(PREFIX)) window.localStorage.removeItem(k)
+  } catch {
+    /* нечего чистить */
+  }
+}

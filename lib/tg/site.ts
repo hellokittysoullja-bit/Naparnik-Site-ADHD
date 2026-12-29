@@ -21,6 +21,8 @@ export const PlanSchema = z.object({
   task: text(200).optional(),
   firstStep: text(160).optional(),
   startTime: text(40).optional(),
+  /** день плана по часам человека; чужой вид — без дня, сам план не теряется */
+  forDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().catch(undefined),
   /** смещение от UTC в минутах (как у бота: Москва = 180) */
   tz: z.number().int().min(-720).max(840).optional(),
 })
@@ -92,7 +94,7 @@ async function pushPlanNow(store: Store, token: unknown, plan: SitePlan, resched
   const p = cleanPlan(plan)
   if (!p.firstStep) return { ok: false, linked: true, hour: null, active: false }
   if (typeof p.tz === 'number') u.tz = Math.round(p.tz / 30) * 30
-  applyPlan(u, p, { resume: false })
+  applyPlan(u, p, { now, resume: false, site: true })
   u.lastActive = now
   u.ignored = 0
   u.quiet = false

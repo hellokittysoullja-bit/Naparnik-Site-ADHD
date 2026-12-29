@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ListChecks, Sprout, Timer } from "lucide-react";
 import { CatSilhouette } from "@/components/icons/cat-silhouette";
-import { getActiveSession, getUnseenWorldCount, sessionElapsed } from "@/lib/memory";
+import { getActiveSession, getUnseenWorldCount, sessionBadge, type SessionBadge } from "@/lib/memory";
 import { NAV_PILL_CLASS, NAV_PILL_STYLE } from "@/components/nav-pill-style";
 
 /**
@@ -32,19 +32,9 @@ export function AppNav() {
   // К-Д · Активная сессия видна с любого экрана: бейдж оставшихся минут
   // на табе «Фокус» (паттерн активного звонка iOS). Ощущение контроля:
   // ушёл на Мир — сессия не «исчезла».
-  const [minutesLeft, setMinutesLeft] = useState<number | null | undefined>(undefined);
+  const [session, setSession] = useState<SessionBadge | null | undefined>(undefined);
   useEffect(() => {
-    const tick = async () => {
-      const s = await getActiveSession();
-      if (!s || s.waiting) {
-        setMinutesLeft(null);
-        return;
-      }
-      const left = Math.ceil(
-        (s.minutes * 60 - sessionElapsed(s)) / 60,
-      );
-      setMinutesLeft(left > 0 ? left : null);
-    };
+    const tick = async () => setSession(sessionBadge(await getActiveSession()));
     tick();
     const id = window.setInterval(tick, 20000);
     return () => window.clearInterval(id);
@@ -83,9 +73,10 @@ export function AppNav() {
           const Icon = tab.icon;
           const showBadge = tab.href === "/app/world" && worldUnseen === true && !active;
           const preBadge = tab.href === "/app/world" && worldUnseen === null && !active;
-          // идёт сессия, а человек на другом экране — минуты на вкладке «Фокус» (как в main)
-          const showTimer = tab.href === "/app/session" && typeof minutesLeft === "number" && !active;
-          const preTimer = tab.href === "/app/session" && minutesLeft === undefined && !active;
+          // идёт сессия, а человек на другом экране — минуты на вкладке «Фокус», на паузе — значок паузы, время вышло и
+          // кот ждёт ответа — точка (№6)
+          const timer = tab.href === "/app/session" && !active ? session : null;
+          const preTimer = timer === undefined;
           return (
             <Link
               key={tab.href}
@@ -114,21 +105,22 @@ export function AppNav() {
                     aria-hidden="true"
                   />
                 )}
-                {(showTimer || preTimer) && (
+                {timer !== null && (
                   <span
                     data-pre-timer={preTimer ? "" : undefined}
+                    data-timer={timer?.kind}
                     className="absolute -right-3.5 -top-1.5 rounded-full bg-primary px-1 text-[9px] font-bold leading-4 text-primary-foreground"
                     aria-hidden="true"
                   >
-                    {showTimer ? `${minutesLeft}м` : null}
+                    {timer?.kind === "left" ? `${timer.minutes}м` : null}
                   </span>
                 )}
               </span>
               <span className="relative">{tab.label}</span>
               {showBadge && <span className="sr-only">— есть новое</span>}
-              {showTimer && (
+              {timer && (
                 <span className="sr-only">
-                  — идёт сессия, осталось {minutesLeft} мин
+                  {timer.kind === "left" ? `— идёт сессия, осталось ${timer.minutes} мин` : timer.kind === "pause" ? "— сессия на паузе" : "— время вышло, кот ждёт ответа"}
                 </span>
               )}
             </Link>

@@ -8,10 +8,17 @@ import Link from "next/link";
 import { BookmarkPlus, Check, ChevronDown, Clock, Clock3, Eraser, Hammer, Trash2, LayoutList, Moon, Pencil, Play, Plus, SlidersHorizontal, Sparkles, Sun, Sunrise, X } from "lucide-react";
 import { MascotDoll } from "@/components/mascot-doll";
 import { DealIcon } from "@/components/deal-icon";
-import { DealEditor } from "@/components/deal-editor";
+import { DealEditor, EDITING } from "@/components/deal-editor";
 import { StepCheck } from "@/components/step-check";
 import { TemplatesSheet } from "@/components/templates-sheet";
 import { BreakdownPrefs, readFineness, type Fineness } from "@/components/breakdown-prefs";
+import { CatAnswer } from "@/components/cat-answer";
+import { useCompiled } from "@/hooks/use-compiled";
+import { useBackClose } from "@/lib/back-stack";
+import { breakHref } from "@/lib/home-step";
+import { TASK_MAX } from "@/lib/break-task";
+import { readDraft, saveDraft } from "@/lib/draft";
+import { asWritten, cutDump, NO_DEALS, readDump, type Dump } from "@/lib/dump";
 import {
   DAY_PARTS,
   dealIcon,
@@ -29,11 +36,12 @@ import {
   removeThought,
   restoreDeal,
   dealDone,
-  DUMP_MAX,
+  isWhole,
   setDealWhen,
-  splitDump,
   toggleStep,
+  toggleWhole,
   upsertDeal,
+  upsertDeals,
   type DayPart,
   type Deal,
   type Thought,
@@ -51,7 +59,7 @@ import { peekStarts, todayKey } from "@/lib/memory";
  * Сверху — поле «вывали всё» (их «Brain dump… with AI»: одно сообщение превращается в стопку карточек): несколько дел
  * одной строкой раскладываются карточками по очереди.
  */
-const sessionHref = (step: string, brk = false) => `/app/session?step=${encodeURIComponent(step.slice(0, 120))}${brk ? "&break=1" : ""}`;
+const stepHref = (step: string, deal: string) => `/app/session?step=${encodeURIComponent(step.slice(0, TASK_MAX))}&deal=${deal}`;
 
 const PART_ICON: Record<DayPart, typeof Sun> = { any: Clock3, morning: Sunrise, day: Sun, evening: Moon };
 const nowPart = (h: number): DayPart => (h < 5 ? "evening" : h < 12 ? "morning" : h < 18 ? "day" : "evening");
@@ -123,7 +131,9 @@ function DealCard({ deal, i, current, onRemove }: { deal: Deal; i: number; curre
   const [busy, setBusy] = useState(false);
   const [toolNote, setToolNote] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
-  const [editing, setEditing] = useState(false);
+  // ушёл посреди правки («Дом», обновление страницы) — вернулся в неё же, набранное на месте (№57)
+  const [editing, setEditing] = useState(() => readDraft(EDITING) === deal.id);
+  useBackClose(tools, () => setTools(false));
   // меню закрывается тапом мимо него и Esc, как любое всплывающее меню
   const toolsRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -147,6 +157,8 @@ function DealCard({ deal, i, current, onRemove }: { deal: Deal; i: number; curre
   const next = nextStepOf(deal);
   const done = deal.steps.filter((s) => s.done).length;
   const all = deal.steps.length > 0 && done === deal.steps.length;
+  // дело без своих шагов отмечается целиком (№31): раньше, чтобы его вычеркнуть, надо было сначала разломать
+  const whole = isWhole(deal);
   const total = dealTotalMinutes(deal);
 
   const runEstimate = async () => {
@@ -202,7 +214,7 @@ function DealCard({ deal, i, current, onRemove }: { deal: Deal; i: number; curre
         >
           <span className={`block ${open ? "[overflow-wrap:anywhere]" : "truncate"} text-[16px] font-bold leading-snug ${all ? "text-muted-foreground line-through decoration-reward/70" : ""}`}>{deal.title}</span>
           <span className="mt-0.5 flex flex-wrap items-center gap-1.5 font-mono text-[10.5px] uppercase tracking-widest text-muted-foreground">
-            {deal.steps.length === 0 ? "ещё не разломано" : all ? "все шаги сделаны" : `${done} из ${deal.steps.length}`}
+            {whole ? (all ? "сделано" : "ещё не разломано") : all ? "все шаги сделаны" : `${done} из ${deal.steps.length}`}
             <ChevronDown className={`size-3 transition-transform duration-200 ${open ? "rotate-180" : ""}`} aria-hidden="true" />
           </span>
           {deal.estimated && total > 0 && (
@@ -217,7 +229,7 @@ function DealCard({ deal, i, current, onRemove }: { deal: Deal; i: number; curre
         <div ref={toolsRef} className="relative flex shrink-0 flex-col items-center gap-2">
           {next ? (
             <Link
-              href={`${sessionHref(next.text)}&deal=${deal.id}`}
+              href={stepHref(next.text, deal.id)}
               aria-label={`Начать шаг: ${next.text}`}
               className="btn-press grid size-11 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
             >
@@ -225,7 +237,7 @@ function DealCard({ deal, i, current, onRemove }: { deal: Deal; i: number; curre
             </Link>
           ) : deal.steps.length === 0 ? (
             <Link
-              href={sessionHref(deal.title, true)}
+              href={breakHref(deal.title, deal.id)}
               aria-label={`Разломать на шаги: ${deal.title}`}
               className="press grid size-11 shrink-0 place-items-center rounded-full border border-primary/40 bg-primary/10 text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
@@ -291,7 +303,7 @@ function DealCard({ deal, i, current, onRemove }: { deal: Deal; i: number; curre
                 )}
                 <button
                   type="button"
-                  disabled={!deal.steps.length}
+                  disabled={whole}
                   onClick={() => {
                     if (saveMyReady(deal)) setSaved(true);
                   }}
@@ -322,7 +334,8 @@ function DealCard({ deal, i, current, onRemove }: { deal: Deal; i: number; curre
             className="overflow-hidden"
           >
             <div className="flex flex-col gap-1 border-t border-white/8 px-3 pb-3 pt-2.5">
-              {deal.steps.map((s, k) => (
+              {whole && <StepCheck text={deal.title} done={all} onToggle={() => toggleWhole(deal.id)} />}
+              {!whole && deal.steps.map((s, k) => (
                 <StepCheck key={`${k}-${s.text}`} text={s.text} done={Boolean(s.done)} minutes={deal.estimated ? s.minutes : undefined} onToggle={() => toggleStep(deal.id, k)} />
               ))}
               {/* часть дня — без часов: «когда угодно» ничего не просрочивает */}
@@ -396,6 +409,34 @@ function DumpDeco({ count }: { count: number }) {
   );
 }
 
+/** Мысль, записанная посреди сессии. «В дела» кладёт её целиком, как записана; чувство или беда делом не становится (№53) */
+function ThoughtRow({ thought }: { thought: Thought }) {
+  const [answer, setAnswer] = useState<Dump | null>(null);
+  return (
+    <div className="deal-card flex flex-col rounded-2xl px-3 py-1.5">
+      <div className="flex items-center gap-2">
+        <span className="min-w-0 flex-1 text-[14.5px] [overflow-wrap:anywhere]">{thought.text}</span>
+        <button
+          type="button"
+          onClick={() => {
+            const d = readDump(thought.text, (t) => [asWritten(t)]);
+            if (d.items.length) upsertDeals(d.items);
+            if (d.items.length && !d.care) removeThought(thought.id);
+            else setAnswer(d);
+          }}
+          className="press inline-flex h-11 shrink-0 items-center rounded-full border border-white/10 px-3 text-[12.5px] font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          В дела
+        </button>
+        <button type="button" onClick={() => removeThought(thought.id)} aria-label="Убрать мысль" className="press grid size-11 shrink-0 place-items-center text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <X className="size-4" />
+        </button>
+      </div>
+      {answer?.reply && <CatAnswer reply={answer.reply === NO_DEALS ? "Это пока не дело, и это нормально. Пусть *полежит* тут." : answer.reply} care={answer.care} className="pb-1.5 pt-1" />}
+    </div>
+  );
+}
+
 export function DealsScreen() {
   // переход по меню — дела из памяти в первом же кадре (hooks/use-client-mount.ts); раньше список появлялся кадром позже экрана
   const clientMount = useClientMount();
@@ -405,7 +446,12 @@ export function DealsScreen() {
   const [thoughts, setThoughts] = useState<Thought[]>(() => (clientMount ? getThoughts() : []));
   const [cards, setCards] = useState<WinCard[]>(() => (clientMount ? getCards() : []));
   const [lit, setLit] = useState<Set<string>>(() => (clientMount ? new Set(peekStarts().map((s) => s.date)) : new Set()));
-  const [dump, setDump] = useState("");
+  // набранное и не положенное ждёт в поле: ушёл на другой экран, обновил страницу, закрыл мини-апп (№34)
+  const [dump, setDumpText] = useState(() => (clientMount ? readDraft("dump") : ""));
+  const setDump = (v: string) => {
+    setDumpText(v);
+    saveDraft("dump", v);
+  };
   const [templates, setTemplates] = useState(false);
   const [prefs, setPrefs] = useState(false);
   const [fineness, setFineness] = useState<Fineness>("normal");
@@ -418,37 +464,23 @@ export function DealsScreen() {
       setLit(new Set(peekStarts().map((s) => s.date)));
     };
     load();
+    if (!clientMount) setDumpText(readDraft("dump"));
     setFineness(readFineness());
     setNow(nowPart(new Date().getHours()));
     window.addEventListener("naparnik:memory", load);
     return () => window.removeEventListener("naparnik:memory", load);
-  }, []);
+  }, [clientMount]);
 
-  // Компилятор (22.11, как Compiler у goblin.tools, без модели — lib/ai/agents/compile.ts): поток мыслей → дела.
-  // Пока сервер не ответил (или нет сети) — прежнее деление по запятым, чтобы кнопка не ждала
-  const [compiled, setCompiled] = useState<{ text: string; items: string[] } | null>(null);
-  useEffect(() => {
-    const text = dump.trim();
-    if (!text) return;
-    const ctrl = new AbortController();
-    const t = setTimeout(() => {
-      fetch("/api/compile", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: text.slice(0, 4000) }), signal: ctrl.signal })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((d: { items?: unknown } | null) => {
-          if (d && Array.isArray(d.items)) setCompiled({ text, items: d.items.filter((x): x is string => typeof x === "string") });
-        })
-        .catch(() => {});
-    }, 350);
-    return () => {
-      clearTimeout(t);
-      ctrl.abort();
-    };
-  }, [dump]);
-  const found = compiled && compiled.text === dump.trim() ? compiled.items : splitDump(dump, 60);
+  // Поток мыслей → дела (hooks/use-compiled.ts): точнее делит сервер, без сети — телефон. Текст длиннее 4000 знаков
+  // кладётся по частям: остаток не обрезается, а остаётся в поле
+  const [part, rest] = cutDump(dump);
+  const found = useCompiled(part);
+  const items = found.items;
+  const [unkept, setUnkept] = useState(false);
   const addDump = () => {
-    // новые дела встают сверху своей части дня; порядок ввода сохраняется
-    for (const t of [...found].reverse()) upsertDeal(t);
-    setDump("");
+    // новые дела встают сверху, порядок ввода сохраняется. Слова о беде делом не становятся, но и не стираются
+    setUnkept(!upsertDeals(items));
+    setDump([found.left, rest].filter(Boolean).join("\n"));
   };
   // «Вернуть»: удалить — одно касание, поэтому место дела ещё 5 секунд занимает строка с возвратом (инлайн, не всплывашка)
   const [removed, setRemoved] = useState<{ deal: Deal; index: number } | null>(null);
@@ -527,14 +559,14 @@ export function DealsScreen() {
           className="note-card relative flex flex-col gap-3 p-4"
           onSubmit={(e) => {
             e.preventDefault();
-            if (found.length) addDump();
+            if (items.length) addDump();
           }}
         >
-          <DumpDeco count={found.length} />
+          <DumpDeco count={items.length} />
           <textarea
             id="dump"
             value={dump}
-            onChange={(e) => setDump(e.target.value.slice(0, DUMP_MAX))}
+            onChange={(e) => setDump(e.target.value)}
             rows={2}
             placeholder="отчёт, записаться к врачу, ещё посуда со вчера"
             className="field"
@@ -542,10 +574,10 @@ export function DealsScreen() {
             autoCapitalize="sentences"
           />
           <div className="flex flex-nowrap gap-2">
-            <button type="submit" disabled={!found.length} className="note-btn note-btn-go flex-1 justify-center whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring !px-4 !text-sm">
+            <button type="submit" disabled={!items.length} className="note-btn note-btn-go flex-1 justify-center whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring !px-4 !text-sm">
               <span className="inline-flex items-center gap-2 py-2">
                 <Plus className="size-4 shrink-0" strokeWidth={3} aria-hidden="true" />
-                {found.length > 1 ? `Положить ${dealsCount(found.length)}` : "Положить в Дела"}
+                {items.length > 1 ? `Положить ${dealsCount(items.length)}` : "Положить в Дела"}
               </span>
             </button>
             <button type="button" onClick={() => setTemplates(true)} className="note-btn whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring !px-4 !text-sm">
@@ -555,6 +587,13 @@ export function DealsScreen() {
               </span>
             </button>
           </div>
+          {/* текст есть, а класть нечего — кот говорит почему, а не молчит бледной кнопкой (№66). Беда — сразу, чувство —
+              когда человек дописал. Под кнопками, чтобы они не уезжали из-под пальца */}
+          {found.reply && (found.care || found.settled) ? (
+            <CatAnswer reply={found.reply} care={found.care} paper className="px-0.5 pb-1.5" />
+          ) : (
+            unkept && !dump && <CatAnswer reply="Телефон не даёт мне *запомнить*. Дела побудут тут, пока страница открыта." paper className="px-0.5 pb-1.5" />
+          )}
         </form>
       </div>
 
@@ -598,22 +637,7 @@ export function DealsScreen() {
         <section className="flex flex-col gap-2">
           <h2 className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.2em] text-primary/90">мысли на потом</h2>
           {thoughts.map((t) => (
-            <div key={t.id} className="deal-card flex items-center gap-2 rounded-2xl px-3 py-1.5">
-              <span className="min-w-0 flex-1 text-[14.5px]">{t.text}</span>
-              <button
-                type="button"
-                onClick={() => {
-                  upsertDeal(t.text);
-                  removeThought(t.id);
-                }}
-                className="press inline-flex h-11 shrink-0 items-center rounded-full border border-white/10 px-3 text-[12.5px] font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                В дела
-              </button>
-              <button type="button" onClick={() => removeThought(t.id)} aria-label="Убрать мысль" className="press grid size-11 shrink-0 place-items-center text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                <X className="size-4" />
-              </button>
-            </div>
+            <ThoughtRow key={t.id} thought={t} />
           ))}
         </section>
       )}

@@ -8,7 +8,7 @@ import { GOBLIN_PLANS } from './breakdown-goblin'
 import { GOBLIN_MINUTES } from './breakdown-minutes'
 import { calibratePlan, estimateStep } from './step-time'
 import { TASK_ALIASES } from './breakdown-aliases'
-import { buildMatcher } from './breakdown-match'
+import { buildMatcher, normalize } from './breakdown-match'
 import { dangerIn, dangerPlan, safePlan } from './breakdown-danger'
 import { careOf, feelingOf, type CareKey } from '@/lib/care'
 import { ALL_TEMPLATES } from '@/lib/templates'
@@ -46,9 +46,30 @@ export const readyPlan = (task: string) => READY.find(task)
 const ALIAS_OF = new Map<string, string>()
 for (const [title, aliases] of Object.entries(TASK_ALIASES)) for (const a of aliases) if (!ALIAS_OF.has(a)) ALIAS_OF.set(a, title)
 /** название дела из базы, которым поиск узнал фразу (синоним заменён своим делом) */
-export function readyTitle(task: string): string | null {
+export const readyTitle = (task: string): string | null => readyHit(task)?.title ?? null
+/**
+ * `typo` — фразу узнали, только исправив опечатку: тогда название из базы лучше слов человека. `exact` — фраза стоит в базе
+ * теми же словами, названием или выверенным синонимом («лампочка перегорела» → «Поменять лампочку»). `found` — та самая запись базы
+ */
+export function readyHit(task: string): { title: string; typo: boolean; exact: boolean; found: string } | null {
   const hit = READY.find(task)
-  if (!hit) return null
+  return hit ? { title: titleOf(hit), typo: hit.typo, exact: !hit.corrected || bagOf(task) === bagOf(hit.title), found: hit.title } : null
+}
+let exactMap: Map<string, string> | null = null
+/** те же слова в любом порядке: «зуб болит» и «болит зуб» */
+const bagOf = (t: string) => normalize(t).split(' ').sort().join(' ')
+/** дело, если фраза стоит в базе теми же словами (названием или синонимом): мгновенно, без поиска похожих */
+export function exactTitle(task: string): string | null {
+  if (!exactMap) {
+    exactMap = new Map()
+    for (const title of [...BY_TITLE.keys(), ...ALIAS_OF.keys()]) {
+      const key = bagOf(title)
+      if (!exactMap.has(key)) exactMap.set(key, titleOf({ title }))
+    }
+  }
+  return exactMap.get(bagOf(task)) ?? null
+}
+function titleOf(hit: { title: string }): string {
   // само дело базы — как есть («Вынести мусор», хотя «Вынести» — синоним того же дела)
   if (BY_TITLE.has(hit.title)) return hit.title
   const whole = ALIAS_OF.get(hit.title)

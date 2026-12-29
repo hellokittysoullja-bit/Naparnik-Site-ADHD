@@ -137,13 +137,18 @@ export function prepaint(w: Window, d: Document, D: PrepaintData): void {
     set('data-moon', moon)
     set('data-aurora', aurora)
 
-    // меню: «есть новое» у Мира (getUnseenWorldCount), минуты идущей сессии у Фокуса
+    // меню: «есть новое» у Мира (getUnseenWorldCount), у Фокуса — минуты идущей сессии, пауза или «время вышло» (sessionBadge)
     const seen = J('naparnik:worldSeen', 0)
     set('data-world-new', ns - (N(seen) ? seen : 0) > 0)
     const a = J('naparnik:activeSession', null)
-    const left = O(a) && N(a.startedAt) && N(a.minutes) && S(a.task) && S(a.startId) && !a.waiting ? Math.ceil((a.minutes * 60 - ((N(a.pausedAt) ? a.pausedAt : Date.now()) - a.startedAt) / 1000) / 60) : 0
-    set('data-focus-left', left > 0)
-    css('--focus-left', left > 0 ? left + 'м' : null)
+    let kind = ''
+    let left = 0
+    if (O(a) && N(a.startedAt) && N(a.minutes) && S(a.task) && S(a.startId) && !a.waiting) {
+      left = Math.ceil((a.minutes * 60 - (Date.now() - a.startedAt) / 1000) / 60)
+      kind = typeof a.pausedAt === 'number' ? 'pause' : left > 0 ? 'left' : 'up'
+    }
+    set('data-focus-left', !!kind, kind)
+    css('--focus-left', kind === 'left' ? left + 'м' : null)
 
     // Дом: ответы знакомства (peekProfile), находки
     let p: { sphere?: string; hanging?: string; blocker?: string; motive?: string } | null = null
@@ -168,14 +173,18 @@ export function prepaint(w: Window, d: Document, D: PrepaintData): void {
     const o = nf % 10
     set('data-home-finds', nf > 0)
     css('--home-finds', nf > 0 ? nf + ' ' + (u >= 11 && u <= 14 ? D.W[2] : o === 1 ? D.W[0] : o >= 2 && o <= 4 ? D.W[1] : D.W[2]) : null)
-    if (s) {
+    // недописанное дело (lib/draft.ts, №34) — тоже с первого кадра. React при гидратации значение поля не трогает
+    const dr = J('naparnik-draft:home', null)
+    const draft = O(dr) && S(dr.text) && N(dr.at) && Date.now() - dr.at < 864e5 ? dr.text : ''
+    if (s || draft) {
       // пример в поле — атрибут, его CSS не задаёт. Поля ещё нет в документе: ставим, как только парсер его вставит.
       // Наблюдатель срабатывает в той же задаче, что и вставка, — до любой отрисовки (кадр между ними невозможен);
       // обработчик кадра (requestAnimationFrame) для этого не годился: Chrome рисовал первый кадр раньше него
       const ex = D.E[s]
       const put = () => {
         const el = d.getElementById('home-task') as HTMLInputElement | null
-        if (el) el.placeholder = ex
+        if (el && ex) el.placeholder = ex
+        if (el && draft) el.value = draft
         return !!el
       }
       if (!put() && d.readyState === 'loading' && typeof MutationObserver === 'function') {

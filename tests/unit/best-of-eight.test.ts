@@ -3,7 +3,8 @@ import { factRejection } from '@/lib/ai/memory/write-guard'
 import { ASK_FACT } from '@/lib/asks'
 import { parseSteps, parseStepsWithMinutes } from '@/lib/ai/agents/breakdown'
 import { ALL_TEMPLATES, findTemplate, TEMPLATE_GROUPS } from '@/lib/templates'
-import { dealIcon, splitDump } from '@/lib/deals'
+import { dealIcon } from '@/lib/deals'
+import { splitDump } from '@/lib/dump'
 import { PAINS } from '@/content/pains.ru'
 
 describe('просьбы к коту', () => {
@@ -55,9 +56,9 @@ describe('вывали всё', () => {
     expect(splitDump('надо отчёт для Марины, записаться на стрижку, ещё оплатить интернет')).toEqual(['Отчёт для Марины', 'Записаться на стрижку', 'Оплатить интернет'])
     expect(splitDump('позвонить маме потом купить корм\nвынести мусор')).toEqual(['Позвонить маме', 'Купить корм', 'Вынести мусор'])
   })
-  test('одно дело остаётся одним; не больше восьми', () => {
+  test('одно дело остаётся одним; длинный список делится целиком (№67)', () => {
     expect(splitDump('Курсовая по логистике')).toEqual(['Курсовая по логистике'])
-    expect(splitDump('а1, а2, а3, а4, а5, а6, а7, а8, а9, а10')).toHaveLength(8)
+    expect(splitDump('а1, а2, а3, а4, а5, а6, а7, а8, а9, а10')).toHaveLength(10)
   })
   test('значок дела подбирается по словам, неизвестное дело получает общий', () => {
     expect(dealIcon('Записаться к врачу')).toBe('stethoscope')

@@ -25,6 +25,8 @@ import {
   type Patterns,
   type Plan,
 } from "@/lib/memory";
+import { stillOpen } from "@/lib/deals";
+import { whenToday } from "@/lib/plan-when";
 import {
   ISLAND_ELEMENT_NAMES,
   ISLAND_POOL,
@@ -190,7 +192,7 @@ function buildFirstWord(
 
   // План, положенный на сегодня (вчера вечером) или прямо сегодня на сегодня
   if (plan && plan.forDate === today) {
-    const time = plan.startTime ? ` в ${plan.startTime}` : "";
+    const time = whenToday(plan.startTime);
     return {
       greeting: `${awayLine}Ты решил: «${plan.task}»${time}. Не думай про всё дело — просто ${plan.firstStep.toLowerCase()}.${hourLine} ${companionName ?? "Я"} рядом, *жми кнопку*.`,
       actionStep: plan.firstStep,
@@ -306,6 +308,8 @@ function readHomeData() {
   const starts = peekStarts();
   const finds = peekFinds();
   const queue = peekStepQueue();
+  // шаги, которые в «Делах» уже отметили или убрали, больше не предлагаем (№3)
+  const queued = queue ? stillOpen(queue.task, queue.steps)[0] : undefined;
   const lastStart = starts.length > 0 ? starts[starts.length - 1] : null;
   let pity = 0;
   for (let i = finds.length - 1; i >= 0 && finds[i].rarity === "common"; i--)
@@ -320,8 +324,8 @@ function readHomeData() {
   }
   return {
     lastStepLabel: lastStart?.label ?? null,
-    queuedStep: queue?.steps[0] ?? null,
-    queuedTask: queue?.task ?? null,
+    queuedStep: queued ?? null,
+    queuedTask: queued ? (queue?.task ?? null) : null,
     rareFound: finds.filter((f) => f.rarity === "rare").length,
     pityRipe: pity >= 5,
     firstWord: buildFirstWord(plan, patterns, new Date(), name, intro, lastFind),

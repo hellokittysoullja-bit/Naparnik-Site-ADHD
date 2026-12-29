@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { flushSync } from 'react-dom'
 import { useFirstFrameReady } from '@/lib/first-frame'
-import { clearFocusPlan, readFocusPlan, saveFocusPlan } from '@/lib/focus-plan'
+import { clearFocusPlan, readFocusPlan, saveFocusPlan, type FocusPlan } from '@/lib/focus-plan'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
@@ -16,6 +16,7 @@ import dynamic from 'next/dynamic'
 import { SoundChip, type SoundChoice } from '@/components/sound-chip'
 import { CALM_CAT, FocusCalm } from '@/components/focus-calm'
 import { FLIGHT_MS, FocusCat, FocusCatStage, useFocusCat } from '@/components/focus-cat'
+import { FocusHelp } from '@/components/focus-help'
 import { FocusDay, preloadScene, RingBackdrop, ScenePicker, SessionAnswers, OutlinedTime } from '@/components/focus-day'
 import { dayScene, GARLAND, readFocusScene, saveFocusScene, sceneSrc, type FocusSceneKey } from '@/lib/focus-scenes'
 import { currentRing, ringSrc, takeRing, upcomingRing } from '@/lib/ring-bg'
@@ -42,13 +43,11 @@ import {
   clearActiveSession,
   clearPlan,
   consumeQueueStep,
-  getActiveSession,
   peekActiveSession,
   sessionElapsed,
   getFinds,
   getPlan,
   getStarts,
-  getStepQueue,
   markSkillsShown,
   peekCompanionName,
   peekMemoryContext,
@@ -69,7 +68,6 @@ import { BREAK_TOO_SHORT, BREAK_UNCLEAR, breakable } from '@/lib/break-task'
 import {
   drawFind,
   elementNameForStartNumber,
-  ISLAND_POOL,
   LANDMARK_COUNT,
   RARITY_LABEL,
   type Rarity,
@@ -84,41 +82,125 @@ import { FIRST_MINUTES } from '@/lib/onboarding'
 import { trackEvent } from '@/lib/events'
 import { withAttribution } from '@/lib/visitor'
 import { keepAwake } from '@/lib/keep-awake'
-import { addCard, addThought, dealIdOf, keepStep, markStepDone, nextAfter, updateCard, upsertDeal } from '@/lib/deals'
+import {
+  addCard,
+  addThought,
+  dealIdOf,
+  insertStep,
+  keepStep,
+  keptLine,
+  markStepDone,
+  nextAfter,
+  planById,
+  planOf,
+  replaceStep,
+  sameIdea,
+  sameText,
+  stepWaits,
+  stillOpen,
+  updateCard,
+  upsertDeal,
+  type LivePlan,
+} from '@/lib/deals'
+import { CARE, callsIn, careByKey, careOf, feelingOf, type Care } from '@/lib/care'
+import { useBackClose } from '@/lib/back-stack'
+import { clearDraft, readDraft, saveDraft } from '@/lib/draft'
+import { plural } from '@/lib/plural'
+import { BREAK_MS, readNextUp, saveNextUp } from '@/lib/next-up'
+import { nextTimes, planDate } from '@/lib/plan-when'
 
 // 5 минут — «просто начать» (этап 1, research/24 C: слепота ко времени, порог старта); оценка шага сама выбирает длительность
 const durations = [5, 15, 25, 45]
 const pickDuration = (m: number) => (m <= 5 ? 5 : m <= 15 ? 15 : m <= 25 ? 25 : 45)
+const clampMin = (m: number) => Math.max(1, Math.min(60, Math.round(m)))
 type BStep = { text: string; minutes?: number; wait?: boolean }
+
+/** дело из «Дел» — на экран разбивки: только шаги, которые ещё ждут (29.12, №21, 23). `at` — какой шаг на карточке */
+function planView(p: LivePlan, was?: FocusPlan | null, at?: string) {
+  const steps: BStep[] = p.steps.map((s) => ({ text: s.text, ...(s.minutes ? { minutes: s.minutes } : {}) }))
+  const want = at ?? was?.task
+  const card = (want && steps.find((s) => sameText(s.text, want))) || steps[0]
+  return { title: p.title, steps, card, receipt: was && !p.done ? (was.receipt ?? null) : keptLine(p.done) }
+}
+
+/** Шаг, который попросили, пока шла другая сессия (29.12, №6): ждёт её конца. `split` — дело целиком, сначала разломаем */
+type Wanted = { step: string; deal?: string; minutes?: number; split?: boolean }
+const wantedLine = (w: Wanted) => `Сначала закроем это. «${trimLabel(w.step, 26)}» *следом*.`
+
+/** Главная кнопка после сессии: тот же шаг, следующий шаг дела или то, что попросили посреди сессии */
+type NextUpView = {
+  kind: 'same' | 'next' | 'wanted'
+  step: string | null
+  /** своё время шага: оценка или то, что выбрали до старта, но не время прошлого шага с «+5» (№4) */
+  minutes: number
+  deal?: string
+  split?: boolean
+  /** Задача, из которой раздроблен шаг (для однотапового плана) */
+  queueTask: string | null
+}
+const NOTHING_NEXT: NextUpView = { kind: 'next', step: null, minutes: 25, queueTask: null }
+
+/** чего просили в адресе (источник — from, t, s, метки ролика — не просьба, он остаётся) */
+const REQUEST = ['step', 'deal', 'd', 'break', 'plan', 'auto', 'care', 'view']
+/** убрать параметры из адреса без новой записи в истории */
+function dropParams(...keys: string[]) {
+  const q = new URLSearchParams(window.location.search)
+  if (!keys.some((k) => q.has(k))) return
+  for (const k of keys) q.delete(k)
+  const rest = q.toString()
+  window.history.replaceState(null, '', rest ? `/app/session?${rest}` : '/app/session')
+}
+
+/** Сюда пришли переходом внутри сайта, а не открыли ссылку: «Назад» вернёт на тот экран, где человек писал */
+function cameFromApp(): boolean {
+  try {
+    const nav = window.performance.getEntriesByType('navigation')[0]
+    return !!nav && nav.name.split('#')[0] !== window.location.href.split('#')[0]
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Нажатие, начатое на прошлом экране, здесь не считается: в знакомстве кнопку держат, экран сессии открывается под пальцем,
+ * и отпущенный палец «нажимал» «Сделаю позже» — первая сессия отменяла сама себя (29.12, №1). Пока палец не опустился на
+ * сам этот экран, касаний на нём ещё не было. Клавиатура и помощники (detail 0) работают как раньше
+ */
+function useOwnTaps() {
+  useLayoutEffect(() => {
+    let own = false
+    const down = () => {
+      own = true
+    }
+    const click = (e: MouseEvent) => {
+      if (own || e.detail === 0) return
+      e.preventDefault()
+      e.stopPropagation()
+    }
+    window.addEventListener('pointerdown', down, true)
+    window.addEventListener('click', click, true)
+    return () => {
+      window.removeEventListener('pointerdown', down, true)
+      window.removeEventListener('click', click, true)
+    }
+  }, [])
+}
 // Вопроса «Сколько сил сейчас?» перед дроблением больше нет (16.11, владелец): кнопка обещает шаг, а давала вопрос и
 // лишнее нажатие на каждом заходе. Силы знаем из знакомства («Нет сил даже начать»), размер шагов — из настройки,
 // мельче — одной кнопкой после результата (lib/break-task.ts)
 type Energy = 'low'
 const SOUND_KEY = 'naparnik:sound'
 const HOW_WAS_KEY = 'naparnik:howWas'
+/** в обработчиках нажатий: правило про чистый рендер принимает их за сам рендер */
+const nowMs = () => Date.now()
 const endClock = (ms: number) => new Date(ms).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })
-
-// Русская плюрализация «N ненайденных находок»: без неё тизер на малых
-// остатках («ещё 2 ненайденных находок») читается машинным — ровно в момент,
-// когда коллекция почти собрана и каждый знак внимания на счету
-function pluralFinds(n: number): string {
-  const mod10 = n % 10
-  const mod100 = n % 100
-  if (mod10 === 1 && mod100 !== 11) return 'ненайденная находка'
-  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14))
-    return 'ненайденные находки'
-  return 'ненайденных находок'
-}
-
-// Готовые шаги: пустое поле для СДВГ — стена. Нажал чип — поехали.
 
 /** «Две минуты есть. Как шаг?» — вопрос кота, когда время вышло (владелец 29.12) */
 const MINUTES_IN_WORDS: Record<number, string> = { 1: 'Одна', 2: 'Две', 3: 'Три', 4: 'Четыре', 5: 'Пять', 10: 'Десять', 15: 'Пятнадцать' }
-function timeUpLine(m: number): string {
-  const [d, h] = [m % 10, m % 100]
-  const word = d === 1 && h !== 11 ? 'минута' : d >= 2 && d <= 4 && (h < 12 || h > 14) ? 'минуты' : 'минут'
-  return `${MINUTES_IN_WORDS[m] ?? m} ${word} есть. *Как шаг?*`
-}
+const timeUpLine = (m: number, next: Wanted | null) =>
+  next
+    ? `Сначала закроем это, «${trimLabel(next.step, 26)}» следом. *Как шаг?*`
+    : `${MINUTES_IN_WORDS[m] ?? m} ${plural(m, 'минута', 'минуты', 'минут')} есть. *Как шаг?*`
 
 /** Шаг до 5 минут включительно — время стоит, пока человек не нажмёт «Поехали» (владелец 29.12): в коротком шаге каждая
  *  секунда на счету, а пока устраиваешься, она утекала */
@@ -246,10 +328,16 @@ function FocusScreens() {
   const reducedMotion = useReducedMotion()
   // экран рисуется только на устройстве: первый показанный кадр — уже он (lib/first-frame.ts)
   useFirstFrameReady(true)
+  useOwnTaps()
   const searchParams = useSearchParams()
   // шаг из адреса — с потолком: ссылка не должна приносить простыню на экран сессии и в память
   const prefilledStep = (searchParams.get('step') ?? '').trim().slice(0, STEP_MAX)
-  const fromPlan = searchParams.get('plan') === '1'
+  const linkDeal = searchParams.get('deal')
+  // Беда вместо дела (29.12, №50, 51): ?care=… с другого экрана или сами слова в шаге — помощь с первого же кадра, а не
+  // «Шаг уже выбран. Просто жми». Ни автостарт, ни дробление такого шага не запускаются
+  const [opened] = useState<Care | null>(() => careByKey(searchParams.get('care')) ?? careOf(prefilledStep))
+  const [help, setHelp] = useState<Care | null>(opened)
+  const [fromApp] = useState(() => typeof window !== 'undefined' && cameFromApp())
   // пришли из теста /sdvg-test: после первой победы — экран «если — то» и сохранения (research/14), а не сразу домой
   // Запоминаем при открытии: после автостарта адрес чистится от шага, а финал должен знать, откуда пришли
   const [fromTest] = useState(() => searchParams.get('from') === 'sdvg')
@@ -283,11 +371,11 @@ function FocusScreens() {
     }
   }, [])
   const autoStart =
-    searchParams.get('auto') === '1' && Boolean(prefilledStep) && autoPass === prefilledStep
+    !opened && searchParams.get('auto') === '1' && Boolean(prefilledStep) && autoPass === prefilledStep
   // Дом («Разломать на шаг») открывает Фокус с делом и пометкой break=1: дробление запускается само. Старт — только
   // руками человека, поэтому чужая ссылка с break=1 ничего не начинает, а лишь показывает шаги
   // короче 8 знаков не дробим (тот же порог, что у кнопки дробления; сервер не принимает < 3): только подставляем
-  const breakAsked = !autoStart && searchParams.get('break') === '1'
+  const breakAsked = !opened && !autoStart && searchParams.get('break') === '1'
   const breakOnOpen = breakAsked && breakable(prefilledStep)
   const initialMinutes =
     durations.includes(prefilledDuration) ||
@@ -301,14 +389,68 @@ function FocusScreens() {
   // Что в фокусе?», шаги, «25 мин»), и только потом — таймер (16.11, покадровая проверка). Фокус рисуется только на
   // устройстве (см. ниже про useSearchParams), поэтому память доступна уже здесь; эффект восстановления ниже доделывает
   // остальное (адрес, «Дела», голос) так же, как раньше
-  const [restored] = useState(() => (typeof window === 'undefined' ? null : peekActiveSession()))
-  const [phase, setPhase] = useState<Phase>(restored ? 'running' : autoStart ? 'starting' : 'setup')
-  // открытая разбивка после обновления страницы (`?view=plan`): тот же экран, без полена и конфетти (владелец 21.11).
-  // Читаем до первого кадра, как идущую сессию: иначе на миг был бы виден выбор шага
-  const [savedPlan] = useState(() =>
-    typeof window === 'undefined' || restored || autoStart || breakOnOpen || searchParams.get('view') !== 'plan' ? null : readFocusPlan(),
+  //
+  // Всё, что решает, каким открыть экран, решается здесь один раз и до первого кадра
+  const [open] = useState(() => {
+    const none = { restored: null, unstarted: null, wanted: null, plan: null, again: null, kept: false, link: null, next: null, typed: '' }
+    if (typeof window === 'undefined') return none
+    const active = peekActiveSession()
+    // шаг из плана или переписки приходит без номера дела — узнаём дело по самому шагу
+    const linkId = prefilledStep ? (linkDeal ?? dealIdOf(prefilledStep)) : null
+    const linked = planById(linkId)?.steps.find((s) => sameText(s.text, prefilledStep)) ?? null
+    // просят другой шаг: ▶ у другого дела, «Разломать» на Доме, план (№6)
+    const other = Boolean(
+      active && prefilledStep && !opened && (!sameText(prefilledStep, active.task) || (linkDeal && active.deal && linkDeal !== active.deal)),
+    )
+    if (active && !(other && active.waiting)) {
+      const d = durations.includes(prefilledDuration) ? prefilledDuration : undefined
+      const wanted: Wanted | null = other
+        ? { step: prefilledStep, deal: linkId ?? undefined, minutes: d ?? (linked?.minutes ? clampMin(linked.minutes) : undefined), split: breakOnOpen }
+        : null
+      return { ...none, restored: active, wanted }
+    }
+    // кот только сел и ждал «Поехали», время не шло: новое дело открываем сразу, прежний шаг ждёт в «Делах»
+    const unstarted = active
+    if (opened || autoStart) return { ...none, unstarted }
+    // дело уже разломано, и в плане есть работа человека: его и показываем, новую разбивку не просим (№21, 23)
+    const mine = breakOnOpen ? planOf(prefilledStep) : null
+    if (mine?.own) return { ...none, unstarted, kept: true, plan: planView(mine), again: mine.again ? mine.title : null }
+    if (prefilledStep || breakAsked) {
+      // время в адресе выбрали нарочно («15 минут» в переписке) — оно главнее оценки шага
+      const link = linked ? { step: linked.text, deal: linkId as string, minutes: prefilledDuration || !linked.minutes ? null : clampMin(linked.minutes) } : null
+      return { ...none, unstarted, link }
+    }
+    // открытая разбивка после обновления страницы (`?view=plan`): тот же экран, без полена и конфетти (владелец 21.11).
+    // Сверяем с «Делами»: там могли отметить шаг, поправить его или убрать дело
+    if (searchParams.get('view') === 'plan') {
+      const was = readFocusPlan()
+      const live = was && planOf(was.title)
+      if (live && !live.again) return { ...none, unstarted, plan: planView(live, was) }
+    }
+    // следующий шаг и перерыв с прошлого финала: обновил страницу или заглянул в «Мир» — они на месте (№11); шаг за это
+    // время могли отметить или убрать в «Делах». Недописанное дело — тоже на месте, оно новее (№34)
+    const was = readNextUp()
+    const next = !was || !was.step || stepWaits(was.step, was.deal) ? was : was.breakEnd ? { ...was, step: null } : null
+    return { ...none, unstarted, next, typed: readDraft('focus') }
+  })
+  const restored = open.restored
+  const [phase, setPhase] = useState<Phase>(restored ? 'running' : autoStart ? 'starting' : open.next?.breakEnd ? 'break' : 'setup')
+  const [task, setTask] = useState(restored?.task ?? open.plan?.card.text ?? (open.typed || open.next?.step || prefilledStep))
+  /** попросили другой шаг, пока шла эта сессия: он будет следующим */
+  const [wanted, setWanted] = useState(open.wanted)
+  // шаг с прошлого финала стоит в поле, если человек с тех пор не написал туда своё
+  const [carried] = useState(() => {
+    const step = open.next?.step
+    return step && (!open.typed || sameText(open.typed, step)) ? { step, minutes: open.next!.minutes, deal: open.next!.deal } : null
+  })
+  /** шаг в поле — из «Дел» или с прошлого финала: у него своё дело и своё время (№5) */
+  const [preset, setPreset] = useState<{ step: string; minutes: number } | null>(() =>
+    open.link?.minutes ? { step: open.link.step, minutes: open.link.minutes } : carried && { step: carried.step, minutes: carried.minutes },
   )
-  const [task, setTask] = useState(restored ? restored.task : savedPlan ? savedPlan.task : prefilledStep)
+  /** чей это шаг: поправили слова прямо в поле — поправится и сам шаг дела, иначе он остался бы несделанным (№22) */
+  const originRef = useRef<{ step: string; deal: string } | null>(
+    open.link ? { step: open.link.step, deal: open.link.deal } : carried?.deal ? { step: carried.step, deal: carried.deal } : null,
+  )
 
   // Имя и число прошлых сессий — тот же экран не должен объяснять
   // механику вечно: на 20-й сессии человек уже знает, что «первый шаг —
@@ -324,7 +466,7 @@ function FocusScreens() {
   // «Раздроби мне задачу»: человек пишет большое пугающее дело —
   // AI возвращает 3 крошечных шага. Task initiation — главный
   // bottleneck СДВГ; выбор готового микрошага снимает стену.
-  const [brokenSteps, setBrokenSteps] = useState<BStep[] | null>(savedPlan?.steps ?? null)
+  const [brokenSteps, setBrokenSteps] = useState<BStep[] | null>(open.plan?.steps ?? null)
   // «Полено» (владелец 16.11): дело, которое только что разломано, раскалывается на шаги поверх экрана; null — сцены нет.
   // nth — которая по счёту разбивка: первые три 1,3 с, до десятой 0,9 с, дальше 0,6 с (components/break-reveal/log-reveal.ts)
   // fromWait — полено уже ждало удара в разметке (дробление шло с сервера): сцена встаёт на его место
@@ -336,7 +478,7 @@ function FocusScreens() {
   // высокий экран: под первым шагом видно ещё два, низкий — один (кнопка старта всегда над меню, владелец 17.11)
   const tall = useMinHeight(760)
   // квитанция после разбивки — только правда: сколько шагов вышло
-  const [receipt, setReceipt] = useState<string | null>(savedPlan?.receipt ?? null)
+  const [receipt, setReceipt] = useState<string | null>(open.plan?.receipt ?? null)
   const [cheer, setCheer] = useState(false)
   const setupRef = useRef<HTMLDivElement>(null)
   const catRef = useRef<HTMLDivElement>(null)
@@ -356,17 +498,17 @@ function FocusScreens() {
   // тело кота: в «деле» всегда рисуется крупным и уменьшается масштабом — переезд с крупного места на маленькое без мыла
   const catBodyRef = useRef<HTMLDivElement>(null)
   // дело целиком («Курсовая по логистике»): шаги дробления лежат в «Делах» под этим названием
-  const [dealTitle, setDealTitle] = useState<string | null>(savedPlan?.title ?? null)
+  const [dealTitle, setDealTitle] = useState<string | null>(open.plan?.title ?? null)
+  // «Своими словами»: набранное живёт отдельно и ложится в дело, когда правка закончена (commitEdit)
   const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState('')
   // «Не то» без потери: убранный шаг можно вернуть одной кнопкой (research/24 C)
   const [dropped, setDropped] = useState<{ step: BStep; index: number } | null>(null)
   const [finerError, setFinerError] = useState(false)
-  // оценка выбранного шага в минутах (если модель её дала) — сама ставит длительность
-  const [, setEstimate] = useState<number | null>(null)
   // «Разломать на шаг» с Дома: экран сразу в состоянии дробления — раньше на миг показывался выбор шага с «Шаг уже выбран»
   // и кнопкой «Раздробить», и только потом начиналось дробление (16.11, покадровый аудит)
   const [breaking, setBreaking] = useState(false)
-  const [breakPending, setBreakPending] = useState(() => breakOnOpen && !restored)
+  const [breakPending, setBreakPending] = useState(() => breakOnOpen && !restored && !open.kept)
   // на экране: дробление идёт или вот-вот начнётся (запрос уходит из эффекта открытия)
   const busy = breaking || breakPending
   // «Нет сил даже начать» из знакомства — шаги самые лёгкие и 5 минут, без вопроса перед каждым дроблением
@@ -394,56 +536,106 @@ function FocusScreens() {
   // понимал, сработало дробление или нет, и был вынужден жать вслепую ещё
   // раз. Теперь ошибка видима и даёт явный повтор (WCAG Status Messages).
   const [breakError, setBreakError] = useState(false)
-  // кризисный текст в поле дела: обвязка вернула проверенный бережный ответ с телефонами помощи вместо шагов
-  const [careReply, setCareReply] = useState<string | null>(null)
-  function applyEstimate(m?: number) {
-    setEstimate(m ?? null)
-    // в разбивке время — любое от 1 до 60 (круг, владелец 21.11): берём оценку шага как есть, без округления до 5/15/25/45
-    if (m) {
-      setMinutes(Math.max(1, Math.min(60, Math.round(m))))
-      setDurationTouched(true)
-    }
+  // разбивка, восстановленная после обновления страницы: время — оценка выбранного шага, как сразу после разбивки
+  // Идущая сессия: `minutes` — сколько выбрали до старта; «+5» прибавляет только к ней самой (totalRef), не к следующему шагу
+  const planMin = open.plan?.card.minutes
+  const [minutes, setMinutes] = useState(
+    restored ? (restored.planned ?? restored.minutes) : planMin ? clampMin(planMin) : (preset?.minutes ?? initialMinutes),
+  )
+  // #7 · Default Effect: пока человек сам не тронул длительность, чип 25
+  // мин помечен как рекомендованный, а не просто «уже выбранный системой».
+  // Как только выбор стал осознанным — метка больше не нужна.
+  const [durationTouched, setDurationTouched] = useState(Boolean(prefilledDuration))
+  /** время, которое человек выбрал сам: оно — у шага без своей оценки, а не время прошлого шага (№4) */
+  const ownMinutes = useRef(durations.includes(initialMinutes) ? initialMinutes : 25)
+  /** чувство вместо дела, на которое кот уже ответил: то же самое ещё раз — значит, так и нужно */
+  const moodSaid = useRef('')
+
+  /** Беда, а не дело: помощь поверх любого экрана Фокуса. Слова остаются в поле, в «Дела» и к модели они не идут */
+  function trouble(text: string): boolean {
+    const c = careOf(text)
+    if (c) setHelp(c)
+    return Boolean(c)
   }
-  function selectStep(st: BStep) {
-    if (st.text !== task) hapticThreshold()
+  function closeHelp() {
+    // помощь открыли с Дома, из «Дел», из знакомства: «Назад» — туда, где человек писал, набранное там на месте
+    if (help === opened && fromApp) return window.history.back()
+    setHelp(null)
+    if (opened) dropParams(...REQUEST)
+  }
+  useBackClose(Boolean(help), closeHelp)
+
+  /** шаг на карточку — вместе с его временем */
+  function pick(st: BStep) {
     setTask(st.text)
-    applyEstimate(st.minutes)
+    // в разбивке время — любое от 1 до 60 (круг, владелец 21.11): берём оценку шага как есть, без округления до 5/15/25/45
+    setMinutes(st.minutes ? clampMin(st.minutes) : ownMinutes.current)
+    if (st.minutes) setDurationTouched(true)
+  }
+  /** Дело уже разломано, и в плане есть работа человека: показываем его — без новой разбивки и без полена (№21, 23) */
+  function showPlan(p: LivePlan, at?: string) {
+    if (p.again) upsertDeal(p.title)
+    const v = planView(p, null, at)
+    setBreakNote(null)
+    setBreakError(false)
+    setFinerError(false)
+    setDropped(null)
     setEditing(false)
+    setReveal(null)
+    setDealTitle(v.title)
+    setReceipt(v.receipt)
+    setBrokenSteps(v.steps)
+    pick(v.card)
   }
   function startReveal(source: string, list: BStep[], fromWait = false) {
     const n = list.length
-    const word = n % 10 === 1 && n % 100 !== 11 ? 'шаг' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 'шага' : 'шагов'
     // квитанция в две строки при любой ширине: «остальное — в Делах» и так видно строкой «ещё N — ждут в Делах»
-    setReceipt(`Разломал на ${n} ${word}. Начнём *с первого шага*!`)
+    setReceipt(`Разломал на ${n} ${plural(n, 'шаг', 'шага', 'шагов')}. Начнём *с первого шага*!`)
     if (!reducedMotion) {
       setSplit(false)
       setReveal({ task: source, nth: nextBreakCount(), fromWait })
     }
   }
-  /** Дробление: первый раз — всего дела; «Ещё мельче» — выбранного шага, его подшаги встают на его место */
   function applyTemplate(t: Template) {
-    const list: BStep[] = t.steps.map((x) => ({ text: x.text, minutes: x.minutes, wait: x.wait }))
     setTemplatesOpen(false)
+    // это дело уже разломано по-своему: показываем свои шаги, готовые на них не ложатся (№21)
+    const mine = planOf(t.title)
+    if (mine?.own) return showPlan(mine)
+    const list: BStep[] = t.steps.map((x) => ({ text: x.text, minutes: x.minutes, wait: x.wait }))
     setBreakNote(null)
     setBreakError(false)
-    setCareReply(null)
     setDropped(null)
+    setEditing(false)
     setDealTitle(t.title)
     startReveal(t.title, list)
     setBrokenSteps(list)
-    selectStep(list[0])
+    pick(list[0])
     upsertDeal(t.title, list)
   }
   /** Первое дробление дела: готовое дело — шаги сразу, иначе модель. Одно и то же с Дома, из «Дел», «Не могу начать» и кнопкой здесь */
-  async function requestBreak() {
-    if (!breakable(task)) return setBreakNote(BREAK_TOO_SHORT)
+  function requestBreak(text: string = task) {
+    if (trouble(text)) return
+    if (!breakable(text)) return setBreakNote(BREAK_TOO_SHORT)
+    const mine = planOf(text)
+    if (mine?.own) return showPlan(mine)
     // готовые разбивки (goblin.tools, затем наши шаблоны) сервер отдаёт сразу, без модели: база готовых дел живёт на
     // сервере и в телефон не качается, сколько бы дел в ней ни было (владелец 16.11: «в будущем хоть 1000 дел»)
-    void breakDown()
+    void breakDown(false, energy, { target: text })
   }
-  async function breakDown(finer = false, e: Energy | null = energy) {
-    const target = task.trim()
+  /** Сервер ответил словами, а не шагами: беда — помощь со звонком, чувство — реплика кота (№50, 53) */
+  function heardReply(text: string, reply: string, key?: string) {
+    const c = careByKey(key) ?? careOf(text)
+    const calls = callsIn(reply)
+    if (c) setHelp(c)
+    else if (calls.length) setHelp({ ...CARE.life, line: reply, calls })
+    else setBreakNote(reply)
+  }
+  /** Дробление: первый раз — всего дела; «Ещё мельче» — выбранного шага, его подшаги встают на его место */
+  async function breakDown(finer = false, e: Energy | null = energy, from: { target?: string; title?: string; steps?: BStep[] } = {}) {
+    const target = (from.target ?? task).trim()
     if (!target || breaking) return
+    const whole = from.title ?? dealTitle
+    const around = from.steps ?? brokenSteps ?? []
     // экран сразу в «ожидании» (кот над поленом), без промежуточных кадров (17.11, владелец)
     setBreaking(true)
     setBreakPending(false)
@@ -451,12 +643,15 @@ function FocusScreens() {
     setFinerError(false)
     setBreakNote(null)
     setDropped(null)
-    // не вышло разломать — снова поле, кот объясняет в пузыре
-    let failed = false
-    const fail = (f: () => void) => {
-      failed = true
-      f()
-      if (!finer) setBreaking(false)
+    // Плана нет: сеть, пустой ответ, ИИ молчит. Не тупик: уже разломанное дело показываем каким оно лежит в «Делах», на
+    // чувство отвечает кот, и только потом честное «не вышло, ещё раз»
+    const lost = () => {
+      if (finer) return setFinerError(true)
+      const lying = planOf(target)
+      if (lying) return showPlan(lying)
+      const mood = feelingOf(target)
+      if (mood) setBreakNote(mood)
+      else setBreakError(true)
     }
     try {
       const res = await fetch('/api/breakdown', {
@@ -469,73 +664,116 @@ function FocusScreens() {
           fineness: finer ? 'fine' : fineness === 'normal' ? undefined : fineness,
           ...(finer ? { more: true } : {}),
           // шаг дробится внутри своего дела: модель видит дело целиком и не повторяет соседние шаги
-          ...(finer && dealTitle && dealTitle !== target
-            ? { parent: dealTitle, siblings: (brokenSteps ?? []).map((b) => b.text).filter((t) => t !== target).slice(0, 12) }
+          ...(finer && whole && !sameText(whole, target)
+            ? { parent: whole, siblings: around.map((b) => b.text).filter((t) => !sameText(t, target)).slice(0, 12) }
             : {}),
         }),
       })
-      if (res.ok) {
-        const data = (await res.json()) as { steps: string[] | null; minutes?: (number | null)[]; wait?: boolean[]; reply?: string; source?: string; unclear?: boolean; title?: string }
-        if (data.reply) fail(() => setCareReply(data.reply!))
-        else if (data.unclear) fail(() => setBreakNote(BREAK_UNCLEAR))
-        // модели не ответили, пришла заготовка «для любого дела» — это не план: честно «не вышло, ещё раз»
-        else if (data.source === 'fallback') fail(() => (finer ? setFinerError(true) : setBreakError(true)))
-        else if (data.steps && data.steps.length) {
-          const fresh: BStep[] = data.steps.map((t, i) => ({ text: t, minutes: data.minutes?.[i] ?? undefined, ...(data.wait?.[i] ? { wait: true } : {}) }))
-          // дело из базы готовых, написанное с опечаткой («сдклать презентацию»), записывается правильно
-          const title = finer && dealTitle ? dealTitle : (data.title ?? target)
-          let list = fresh
-          if (finer && brokenSteps) {
-            const i = brokenSteps.findIndex((b) => b.text === target)
-            list = [...brokenSteps.slice(0, Math.max(0, i)), ...fresh, ...brokenSteps.slice(i + 1)]
-          }
-          setDealTitle(title)
-          // на полене — правильное название из базы (владелец 19.11: «Поемть» → «Поесть»), как и в «Делах»
-          if (!finer) startReveal(title, list, true)
-          else setReceipt(null)
-          setBrokenSteps(list)
-          selectStep(fresh[0])
-          // сил почти нет, а оценки шага модель не дала — ставим 5 минут сами: «просто начать»
-          if (e === 'low' && !fresh[0].minutes && !durationTouched) setMinutes(5)
-          // все шаги дела — в «Дела»: следующий будет ждать там и на финале
-          upsertDeal(title, list)
-          // шаги сделаны с навыками, подходящими к делу: отмечаем их «применён», старт в ближайшие полчаса зачтётся им
-          // (тот же учёт, что в чате; lib/memory.ts markSkillsShown)
-          if (data.source === 'model') markSkillsShown(target)
-        }
-        else fail(() => setBreakError(true))
-      } else fail(() => (finer ? setFinerError(true) : setBreakError(true)))
+      if (!res.ok) return lost()
+      const data = (await res.json()) as {
+        steps: string[] | null
+        minutes?: (number | null)[]
+        wait?: boolean[]
+        reply?: string
+        care?: string
+        source?: string
+        unclear?: boolean
+        title?: string
+      }
+      if (data.reply) return heardReply(target, data.reply, data.care)
+      if (data.unclear) return setBreakNote(BREAK_UNCLEAR)
+      // модели не ответили, пришла заготовка «для любого дела» — это не план: честно «не вышло, ещё раз»
+      if (!data.steps?.length || data.source === 'fallback') return lost()
+      const fresh: BStep[] = data.steps.map((t, i) => ({ text: t, minutes: data.minutes?.[i] ?? undefined, ...(data.wait?.[i] ? { wait: true } : {}) }))
+      // сил почти нет, а оценки шага модель не дала — ставим 5 минут сами: «просто начать»
+      if (e === 'low' && !durationTouched) ownMinutes.current = 5
+      if (finer && whole) {
+        // подшаг, который повторяет соседний шаг дела, — не новый шаг
+        const others = around.filter((b) => !sameText(b.text, target))
+        const parts = fresh.filter((f) => !others.some((b) => sameText(b.text, f.text)))
+        if (!parts.length) return lost()
+        const i = around.findIndex((b) => sameText(b.text, target))
+        const list = i < 0 ? [...parts, ...others] : [...around.slice(0, i), ...parts, ...around.slice(i + 1)]
+        setDealTitle(whole)
+        setReceipt(null)
+        setBrokenSteps(list)
+        pick(parts[0])
+        putStep(whole, target, parts, list)
+      } else {
+        // дело из базы готовых, написанное с опечаткой («сдклать презентацию»), записывается правильно
+        const title = data.title ?? target
+        if (sameText(readDraft('focus'), target)) clearDraft('focus')
+        // под правильным названием в «Делах» уже лежит свой план — он, а не готовый (№21, 23)
+        const mine = planOf(title)
+        if (mine?.own) return showPlan(mine)
+        setDealTitle(title)
+        // на полене — правильное название из базы (владелец 19.11: «Поемть» → «Поесть»), как и в «Делах»
+        startReveal(title, fresh, true)
+        setBrokenSteps(fresh)
+        pick(fresh[0])
+        // все шаги дела — в «Дела»: следующий будет ждать там и на финале
+        upsertDeal(title, fresh)
+      }
+      // шаги сделаны с навыками, подходящими к делу: отмечаем их «применён», старт в ближайшие полчаса зачтётся им
+      // (тот же учёт, что в чате; lib/memory.ts markSkillsShown)
+      if (data.source === 'model') markSkillsShown(target)
     } catch {
-      fail(() => (finer ? setFinerError(true) : setBreakError(true)))
+      lost()
     } finally {
-      if (!failed || finer) setBreaking(false)
+      setBreaking(false)
     }
+  }
+  /** Поправить один шаг в деле, не трогая остальные; дела в «Делах» уже нет — кладём то, что на экране */
+  function putStep(title: string, step: string, parts: BStep[], list: BStep[]) {
+    if (!replaceStep(dealIdOf(step, { title }), step, parts)) upsertDeal(title, list)
   }
   function dropStep() {
     if (!brokenSteps || !dealTitle) return
-    const i = Math.max(0, brokenSteps.findIndex((b) => b.text === task))
+    setEditing(false)
+    const i = Math.max(0, brokenSteps.findIndex((b) => sameText(b.text, task)))
     const list = brokenSteps.filter((_, k) => k !== i)
     if (!list.length) return
     setDropped({ step: brokenSteps[i], index: i })
     setBrokenSteps(list)
-    upsertDeal(dealTitle, list)
-    selectStep(list[Math.min(i, list.length - 1)])
+    putStep(dealTitle, brokenSteps[i].text, [], list)
+    pick(list[Math.min(i, list.length - 1)])
   }
   function undoDrop() {
     if (!dropped || !brokenSteps || !dealTitle) return
     const list = [...brokenSteps.slice(0, dropped.index), dropped.step, ...brokenSteps.slice(dropped.index)]
     setBrokenSteps(list)
-    upsertDeal(dealTitle, list)
-    selectStep(dropped.step)
+    if (!insertStep(planOf(dealTitle)?.id, dropped.step, brokenSteps[dropped.index]?.text)) upsertDeal(dealTitle, list)
+    pick(dropped.step)
     setDropped(null)
   }
-  function renameStep(text: string) {
-    if (!brokenSteps || !dealTitle) return
-    const i = Math.max(0, brokenSteps.findIndex((b) => b.text === task))
-    const list = brokenSteps.map((b, k) => (k === i ? { text } : b))
+  /**
+   * «Своими словами» закончено — нажали мимо, Enter, «Начали» или «Ещё мельче»: слова ложатся в сам шаг дела, на его место
+   * (№22; раньше правка жила только на экране, и сделанный шаг в «Делах» оставался несделанным). Пусто — остаются прежние
+   * слова. Как у соседнего шага — это он и есть. Возвращает шаг на карточке и весь список; в шаге беда — помощь и null
+   */
+  function commitEdit(): { text: string; steps: BStep[]; minutes: number } | null {
+    const now = { text: task, steps: brokenSteps ?? [], minutes }
+    if (!editing || !brokenSteps || !dealTitle) return now
+    const text = draft.trim().replace(/\s+/g, ' ')
+    setEditing(false)
+    if (!text || text === task) return now
+    if (trouble(text)) return null
+    const i = brokenSteps.findIndex((b) => b.text === task)
+    const twin = brokenSteps.find((b, k) => k !== i && sameText(b.text, text))
+    // минуты считали для прежних слов: другие слова — без них
+    const step: BStep = twin ?? (sameText(text, task) ? { ...brokenSteps[i], text } : { text })
+    const list = twin ? brokenSteps.filter((_, k) => k !== i) : brokenSteps.map((b, k) => (k === i ? step : b))
+    putStep(dealTitle, task, twin ? [] : [step], list)
     setBrokenSteps(list)
-    setTask(text)
-    setEstimate(null)
+    setTask(step.text)
+    if (twin?.minutes) setMinutes(clampMin(twin.minutes))
+    return { text: step.text, steps: list, minutes: twin?.minutes ? clampMin(twin.minutes) : minutes }
+  }
+  function selectStep(st: BStep) {
+    const cur = commitEdit()
+    if (!cur) return
+    if (st.text !== cur.text) hapticThreshold()
+    pick(st)
   }
   useEffect(() => preloadReveal(), [])
 
@@ -549,9 +787,12 @@ function FocusScreens() {
   const prevView = useRef(viewParam)
   /** назад на первый экран Фокуса: дело остаётся в поле — можно поправить и разбить заново */
   function backToStart() {
+    commitEdit()
     setTask(dealTitle ?? task)
     // на первом экране Фокуса выбор из 5/15/25/45 — время с круга (любое) сводим к ближайшему из них
     setMinutes((m) => pickDuration(m))
+    setPreset(null)
+    originRef.current = null
     setBrokenSteps(null)
     setDealTitle(null)
     setReceipt(null)
@@ -565,16 +806,17 @@ function FocusScreens() {
   }
   // разбивка готова (не во время дробления) → запись в истории и сохранение; каждое изменение шагов тоже сохраняется
   useEffect(() => {
-    if (phase !== 'setup' || busy || !brokenSteps || !dealTitle) return
+    if (phase !== 'setup' || help || busy || !brokenSteps || !dealTitle) return
     saveFocusPlan({ title: dealTitle, steps: brokenSteps, task, receipt })
     // запись в историю — после сцены полена: смена адреса перерисовывает страницу, посреди сцены это стоило бы кадров
     if (reveal || new URLSearchParams(window.location.search).get('view') === 'plan') return
+    dropParams('break')
     const keep = new URLSearchParams(window.location.search)
     keep.delete('step')
     keep.set('view', 'plan')
     window.history.pushState(null, '', `/app/session?${keep.toString()}`)
     planInHistory.current = true
-  }, [phase, busy, brokenSteps, dealTitle, task, receipt, reveal])
+  }, [phase, help, busy, brokenSteps, dealTitle, task, receipt, reveal])
   // метка ушла из адреса — «назад» браузера, свайп или нажатие на «Фокус» в меню: первый экран Фокуса
   useEffect(() => {
     const was = prevView.current
@@ -602,21 +844,15 @@ function FocusScreens() {
   }, [])
   // открыли `?view=plan`, а разбивки на устройстве уже нет (прошли сутки, другой браузер) — обычный Фокус без метки
   useEffect(() => {
-    if (viewParam !== 'plan' || savedPlan || brokenSteps || busy) return
-    const keep = new URLSearchParams(window.location.search)
-    keep.delete('view')
-    const q = keep.toString()
-    window.history.replaceState(null, '', q ? `/app/session?${q}` : '/app/session')
+    if (viewParam !== 'plan' || brokenSteps || busy) return
+    dropParams('view')
     // eslint-disable-next-line react-hooks/exhaustive-deps -- только при открытии
   }, [])
   /** стрелка ‹: тот же путь, что «назад» браузера — запись разбивки в истории не остаётся висеть впереди */
   function goBackFromPlan() {
     if (planInHistory.current) window.history.back()
     else {
-      const keep = new URLSearchParams(window.location.search)
-      keep.delete('view')
-      const q = keep.toString()
-      window.history.replaceState(null, '', q ? `/app/session?${q}` : '/app/session')
+      dropParams('view')
       backToStart()
     }
   }
@@ -751,15 +987,6 @@ function FocusScreens() {
     ro.observe(body)
     return () => ro.disconnect()
   }, [phase, brokenSteps, breaking, breakPending, reveal, split])
-  // разбивка, восстановленная после обновления страницы: время — оценка выбранного шага, как сразу после разбивки
-  const restoredStepMin = savedPlan?.steps.find((st) => st.text === savedPlan.task)?.minutes
-  const [minutes, setMinutes] = useState(
-    restored ? restored.minutes : restoredStepMin ? Math.max(1, Math.min(60, Math.round(restoredStepMin))) : initialMinutes,
-  )
-  // #7 · Default Effect: пока человек сам не тронул длительность, чип 25
-  // мин помечен как рекомендованный, а не просто «уже выбранный системой».
-  // Как только выбор стал осознанным — метка больше не нужна.
-  const [durationTouched, setDurationTouched] = useState(Boolean(prefilledDuration))
   const [secondsLeft, setSecondsLeft] = useState(() =>
     restored ? Math.max(0, Math.ceil(restored.minutes * 60 - sessionElapsed(restored))) : 0,
   )
@@ -790,15 +1017,9 @@ function FocusScreens() {
   // «Ещё разок» на пике (one-more-time hook): следующая цель острова и
   // следующий микрошаг из очереди дробления видны прямо на финальном экране —
   // сессия заканчивается не точкой, а приглашением.
-  const [nextUp, setNextUp] = useState<{
-    /** Следующий микрошаг из очереди дробления, если остался */
-    step: string | null
-    /** Задача, из которой раздроблен шаг (для однотапового плана) */
-    queueTask: string | null
-    /** Честный тизер следующего роста острова */
-    tease: string | null
-  }>({ step: null, queueTask: null, tease: null })
-
+  const [nextUp, setNextUp] = useState<NextUpView>(() =>
+    open.next?.step ? { kind: 'next', step: open.next.step, minutes: open.next.minutes, deal: open.next.deal, queueTask: null } : NOTHING_NEXT,
+  )
   // Защита состояния потока: пока идёт сессия, нижний таб-бар (Дом/Мир)
   // — это всегда видимая рампа выхода ровно в тот момент, когда мы держим
   // человека в фокусе. Flow требует убрать конкурирующие affordance'ы
@@ -814,10 +1035,10 @@ function FocusScreens() {
   useLayoutEffect(() => {
     // Меню возвращается не в момент финала, а когда находка отыграла: главная кнопка «Сделал» стоит внизу экрана,
     // и второй тап по ней попадал бы во вкладку меню, выросшую на её месте, мимо пика награды (e2e «двойной тап»)
-    const immersive = phase === 'starting' || phase === 'running' || (phase === 'done' && !restRevealed)
+    const immersive = !help && (phase === 'starting' || phase === 'running' || (phase === 'done' && !restRevealed))
     if (immersive) document.body.dataset.focusImmersive = 'true'
     else delete document.body.dataset.focusImmersive
-  }, [phase, restRevealed])
+  }, [phase, restRevealed, help])
   // уборка — только при уходе с экрана: снятый на миг между фазами флаг менял высоту экрана ровно тогда, когда кот
   // замеряет своё новое место, и переезд начинался со скачка (26.12, «Без фона», 36 px)
   useLayoutEffect(
@@ -861,10 +1082,10 @@ function FocusScreens() {
   const timeUp = phase === 'running' && !waiting && secondsLeft === 0
   const timeUpRef = useRef(false)
   useEffect(() => {
-    if (phase === 'running' && !timeUp && !waiting && sound !== 'off') startAmbient(sound)
+    if (phase === 'running' && !timeUp && !waiting && !help && sound !== 'off') startAmbient(sound)
     else stopAmbient()
     return () => stopAmbient()
-  }, [phase, timeUp, waiting, sound])
+  }, [phase, timeUp, waiting, help, sound])
   // Сцена сессии: шесть дневных рисунков или прежняя ночь (lib/focus-scenes.ts); выбор — до первого кадра, как звук
   const [sceneKey, setSceneKey] = useState<FocusSceneKey>(readFocusScene)
   const [scenePicker, setScenePicker] = useState(false)
@@ -942,8 +1163,13 @@ function FocusScreens() {
   const [calling, setCalling] = useState(() => !!restored?.pausedAt && Date.now() - restored.pausedAt >= PAUSE_REMIND_MS)
   const callingRef = useRef(calling)
   // «Отвлёкся»: мысль уходит в записку («Дела → Мысли на потом»), таймер идёт дальше
-  const [thoughtOpen, setThoughtOpen] = useState(false)
-  const [thought, setThought] = useState('')
+  // Недописанная мысль переживает «назад», другой экран и обновление страницы (№57)
+  const [thought, setThoughtText] = useState(() => (restored ? readDraft('thought') : ''))
+  const [thoughtOpen, setThoughtOpen] = useState(() => thought.trim() !== '')
+  const setThought = (v: string) => {
+    setThoughtText(v)
+    saveDraft('thought', v)
+  }
   const [thoughtSaved, setThoughtSaved] = useState(false)
   const thoughtRef = useRef('')
   useEffect(() => {
@@ -955,8 +1181,9 @@ function FocusScreens() {
   const cardIdRef = useRef<string | null>(null)
   const [dayDone, setDayDone] = useState(false)
   const [nextTime, setNextTime] = useState<string | null>(null)
-  const [breakEnd, setBreakEnd] = useState(0)
-  const [breakLeft, setBreakLeft] = useState(0)
+  const [times, setTimes] = useState<string[]>([])
+  const [breakEnd, setBreakEnd] = useState(open.next?.breakEnd ?? 0)
+  const [breakLeft, setBreakLeft] = useState(() => Math.max(0, Math.ceil((breakEnd - Date.now()) / 1000)))
 
   // Честный таймер: остаток вычисляется от абсолютного времени старта,
   // а не тиками — фоновая вкладка и троттлинг браузера не искажают часы.
@@ -999,64 +1226,10 @@ function FocusScreens() {
   }, [phase])
 
   // Пока время идёт (или кот ждёт с паузы, чтобы позвать), экран телефона не гаснет: иначе конец сессии проходит молча
-  const awake = phase === 'running' && !waiting && secondsLeft > 0 && !calling
+  const awake = (phase === 'running' && !waiting && secondsLeft > 0 && !calling) || (phase === 'break' && breakLeft > 0)
   useEffect(() => {
     if (awake) return keepAwake()
   }, [awake])
-
-  // Сессия переживает закрытие вкладки: если при открытии страницы есть
-  // незавершённая сессия — продолжаем с правильного места (или сразу финиш)
-  const restoredRef = useRef(false)
-  useEffect(() => {
-    if (restoredRef.current) return
-    restoredRef.current = true
-    getActiveSession().then((s) => {
-      if (!s) {
-        if (autoStart) {
-          // Параметры убираем сразу: перезагрузка после финиша не должна
-          // запустить вторую сессию (активная восстановится и без них)
-          // источник (from, t, s, метки ролика) оставляем — перезагрузка после финиша ведёт туда же
-          const keep = new URLSearchParams(window.location.search)
-          for (const k of ['step', 'auto', 'd', 'plan']) keep.delete(k)
-          const q = keep.toString()
-          window.history.replaceState(null, '', q ? `/app/session?${q}` : '/app/session')
-          void start()
-        } else if (breakOnOpen) {
-          // «Разломать на шаг» с Дома: дело уже в поле — дробим сразу, человек выбирает шаг и жмёт старт сам.
-          // Пометку убираем из адреса: перезагрузка не должна дробить второй раз
-          const keep = new URLSearchParams(window.location.search)
-          keep.delete('break')
-          const q = keep.toString()
-          window.history.replaceState(null, '', q ? `/app/session?${q}` : '/app/session')
-          void requestBreak()
-        }
-        return
-      }
-      if (searchParams.get('break') === '1') {
-        // сессия уже идёт — новое дело с Дома не теряем: оно ждёт в «Делах», разломаем после этой сессии
-        if (breakable(prefilledStep) && prefilledStep !== s.task) upsertDeal(prefilledStep)
-        const keep = new URLSearchParams(window.location.search)
-        keep.delete('break')
-        const q = keep.toString()
-        window.history.replaceState(null, '', q ? `/app/session?${q}` : '/app/session')
-      }
-      totalRef.current = s.minutes * 60
-      startedAtRef.current = s.startedAt
-      startIdRef.current = s.startId
-      dealIdRef.current = s.deal
-      firedMomentsRef.current = new Set()
-      setTask(s.task)
-      setMinutes(s.minutes)
-      waitingRef.current = !!s.waiting
-      setWaiting(!!s.waiting)
-      setSecondsLeft(Math.max(0, Math.ceil(s.minutes * 60 - sessionElapsed(s))))
-      setVoice(fallbackVoice.start)
-      setPhase('running')
-    })
-    // Только при открытии: восстановить идущую сессию или автостарт — один раз (restoredRef бережёт от повтора).
-    // start создаётся заново на каждом рендере: в зависимостях эффект срабатывал бы каждый раз.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
 
   // Время вышло: тихий выдох и лёгкий толчок. Кнопки в этот миг меняются местами — палец, который тянулся к «Сделал»,
   // не должен попасть в соседнюю. Пустое поле «мысль» закрываем: закрыть его больше нечем
@@ -1128,12 +1301,21 @@ function FocusScreens() {
     [],
   )
 
+  // №6: нажали ▶ у другого дела, а сессия уже идёт — раньше молча открывался старый таймер
+  const [tellWanted, setTellWanted] = useState(!!wanted)
+  useEffect(() => {
+    if (!tellWanted) return
+    const t = window.setTimeout(() => setTellWanted(false), 6000)
+    return () => window.clearTimeout(t)
+  }, [tellWanted])
   // Реплика кота: событие (старт, четверть пути, возврат, мысль, пауза) показывает её на 4 секунды, потом она тает (владелец
   // 26.12). Конец события — не событие: раньше «Я тут. Продолжаем?» истекало через 6 секунд, и посреди таяния снова
   // всплывала прежняя фраза. Поэтому текст запоминается, а не вычисляется из флагов каждый раз
   const event = thoughtSaved
     ? 'Положил в Дела. *Возвращаемся*.'
-    : paused
+    : tellWanted && wanted
+      ? wantedLine(wanted)
+      : paused
       ? PAUSE_LINE
       : backFromDrift
         ? 'Я тут. *Продолжаем?*'
@@ -1147,8 +1329,11 @@ function FocusScreens() {
     // сняли с паузы раньше 4 секунд — «Можешь отдохнуть» уже неправда
     else setBubble((b) => (b?.on && b.text === PAUSE_LINE ? { ...b, on: false } : b))
   }, [phase, event])
+  // событие важнее реплики по ходу: пришедшая с сервера «Я рядом» не затирает «Сначала закроем это»
+  const eventRef = useRef(event)
+  eventRef.current = event
   useEffect(() => {
-    if (phase === 'running') setBubble({ text: voice, on: true })
+    if (phase === 'running') setBubble({ text: eventRef.current ?? voice, on: true })
     else if (phase !== 'starting') setBubble(null)
   }, [phase, voice])
   useEffect(() => {
@@ -1157,7 +1342,7 @@ function FocusScreens() {
     return () => window.clearTimeout(t)
   }, [phase, bubble])
   // вопрос, «я жду» и зов с паузы не тают: они ждут ответа
-  const line = waiting ? WAIT_LINE : timeUp ? timeUpLine(minutes) : calling ? PAUSE_BACK : (bubble?.text ?? voice)
+  const line = waiting ? WAIT_LINE : timeUp ? timeUpLine(Math.round(totalRef.current / 60), wanted) : calling ? PAUSE_BACK : (bubble?.text ?? voice)
   const lineShown = waiting || timeUp || calling || (bubble?.on ?? true)
 
   // «закончишь к 19:40»: считается от часов в эффекте (чтение времени при рендере — нечистая функция)
@@ -1188,63 +1373,12 @@ function FocusScreens() {
   const finishingRef = useRef(false)
   /** дело, чей шаг сейчас идёт: отмечаем и предлагаем следующий только в нём */
   const dealIdRef = useRef(restored?.deal)
-  async function start(label: string = task) {
-    if (!label.trim() || leaving) return
-    // звук начнётся, когда кот доедет, а разрешение браузер даёт только в самом касании
-    if (sound !== 'off') wakeAmbient()
-    // сессия по разбивке началась — после неё Фокус ведёт к следующему шагу сам, открытая разбивка больше не нужна
-    clearFocusPlan()
-    if (label !== task) setTask(label)
-    const task_ = label
-    // дело, из которого взят шаг: следующий шаг после сессии — того же дела, кнопка в «Делах» — её номер в адресе,
-    // разбивка — по названию
-    dealIdRef.current = dealIdOf(task_, { id: label === nextUp.step ? dealIdRef.current : searchParams.get('deal'), title: dealTitle })
-    hapticStart()
-    playStartSigh()
-    totalRef.current = minutes * 60
-    setSecondsLeft(minutes * 60)
-    firedMomentsRef.current = new Set()
-    lastQuarterRef.current = 0
-    finishingRef.current = false
-    endPause()
-    setThoughtOpen(false)
-    setThoughtSaved(false)
-    setHowWas(null)
-    setDayDone(false)
-    setNextTime(null)
-    // остальные шаги дела — в старую очередь тоже (финал и Дом прошлых версий читают её)
-    // ключ — то, что дробили (дело или шаг очереди), а не выбранный подшаг: иначе подшаги не вставали на место
-    // раздробленного шага и остальные шаги дела пропадали (e2e «дробление следующего шага не стирает очередь»)
-    if (brokenSteps) void spliceQueue(dealTitle ?? task_, brokenSteps.map((b) => b.text).filter((t) => t !== task_))
-    setVoice(fallbackVoice.start)
-    startedAtRef.current = Date.now()
-    startIdRef.current = null
-    const wait = minutes <= WAIT_UP_TO
-    waitingRef.current = wait
-    setWaiting(wait)
-    goToSession()
-    // Ждём «Поехали»: старт ещё не состоялся — его запишет begin. Обновит страницу — кот так и ждёт
-    if (wait) await saveActiveSession({ startedAt: startedAtRef.current, minutes, task: task_, startId: '', waiting: true, deal: dealIdRef.current })
-    else await begin(task_)
-  }
-
-  /** «Поехали»: время пошло с полного числа минут */
-  function go() {
-    if (!waitingRef.current || finishingRef.current) return
-    // на месте «Поехали» встаёт «Сделал»
-    muteTaps()
-    if (sound !== 'off') wakeAmbient()
-    hapticStart()
-    waitingRef.current = false
-    setWaiting(false)
-    startedAtRef.current = Date.now()
-    setBubble({ text: voice, on: true })
-    void begin(task)
-  }
-
-  async function begin(task_: string) {
+  /** старт пришёл из плана: план закроется, когда время пойдёт (у короткого шага — после «Поехали») */
+  const planRef = useRef(!!restored?.plan)
+  async function begin(task_: string, mins: number) {
     // Старт записывается в момент старта: инициация — и есть валюта
-    const entry = await recordStart({ label: task_, fromPlan, planned: minutes })
+    const fromPlan = planRef.current
+    const entry = await recordStart({ label: task_, fromPlan, planned: mins })
     trackEvent('session_started')
     startIdRef.current = entry.id
 
@@ -1254,7 +1388,8 @@ function FocusScreens() {
     // Сессия переживает закрытие вкладки
     await saveActiveSession({
       startedAt: startedAtRef.current,
-      minutes,
+      minutes: mins,
+      planned: mins,
       task: task_,
       startId: entry.id,
       deal: dealIdRef.current,
@@ -1275,42 +1410,194 @@ function FocusScreens() {
     speak('start', task_)
   }
 
-  // «Сделаю позже»: дерево не растёт, старт не засчитан, шаг ждёт в «Делах». Без упрёка (владелец 29.12)
-  async function later() {
-    if (finishingRef.current) return
-    finishingRef.current = true
-    muteTaps()
+  /** `mins` и `fromDeal` — свои у каждого шага: следующий шаг не наследует время прошлого и не ищет себя в чужом деле (№4) */
+  async function start(label: string = task, mins: number = minutes, fromDeal?: string) {
+    const task_ = label.trim()
+    if (!task_ || leaving || trouble(task_)) return
+    const setup = phase === 'setup'
+    // чувство вместо дела («мне одиноко», «я устал»): сначала кот отвечает, а не включает таймер. Ещё раз — значит, так и нужно
+    const mood = setup && !brokenSteps && !preset ? feelingOf(task_) : null
+    if (mood && moodSaid.current !== task_) {
+      moodSaid.current = task_
+      return setBreakNote(mood)
+    }
+    // звук начнётся, когда кот доедет, а разрешение браузер даёт только в самом касании
+    if (sound !== 'off') wakeAmbient()
+    // сессия по разбивке началась — после неё Фокус ведёт к следующему шагу сам, открытая разбивка больше не нужна
+    clearFocusPlan()
+    saveNextUp(null)
+    if (sameText(readDraft('focus'), task_)) clearDraft('focus')
+    if (task_ !== task) setTask(task_)
+    // шаг из «Дел» поправили прямо в поле — поправился и сам шаг, а не появился второй рядом (№22)
+    const origin = setup && !brokenSteps && !fromDeal ? originRef.current : null
+    if (origin && !sameText(origin.step, task_) && sameIdea(origin.step, task_)) replaceStep(origin.deal, origin.step, [{ text: task_ }])
+    // дело, из которого взят шаг: следующий шаг после сессии — того же дела, кнопка в «Делах» — её номер в адресе,
+    // разбивка — по названию
+    dealIdRef.current = dealIdOf(task_, { id: fromDeal ?? origin?.deal ?? linkDeal, title: setup ? dealTitle : null })
+    planRef.current = setup && searchParams.get('plan') === '1'
+    askedRef.current = true
+    hapticStart()
+    playStartSigh()
+    setMinutes(mins)
+    totalRef.current = mins * 60
+    setSecondsLeft(mins * 60)
+    firedMomentsRef.current = new Set()
+    lastQuarterRef.current = 0
+    finishingRef.current = false
     endPause()
     setThoughtOpen(false)
+    setThoughtSaved(false)
+    setHowWas(null)
+    setDayDone(false)
+    setNextTime(null)
+    setUnfinished(false)
+    // остальные шаги дела — в старую очередь тоже (финал и Дом прошлых версий читают её)
+    // ключ — то, что дробили (дело или шаг очереди), а не выбранный подшаг: иначе подшаги не вставали на место
+    // раздробленного шага и остальные шаги дела пропадали (e2e «дробление следующего шага не стирает очередь»).
+    // Только с экрана разбивки: после сессии на нём остаются и сделанные шаги, и они возвращались в очередь (№3)
+    if (setup && brokenSteps) void spliceQueue(dealTitle ?? task_, brokenSteps.map((b) => b.text).filter((t) => !sameText(t, task_)))
+    setVoice(fallbackVoice.start)
+    startedAtRef.current = nowMs()
+    startIdRef.current = null
+    const wait = mins <= WAIT_UP_TO
+    waitingRef.current = wait
+    setWaiting(wait)
+    goToSession()
+    // Ждём «Поехали»: старт ещё не состоялся — его запишет begin. Обновит страницу — кот так и ждёт
+    if (wait)
+      await saveActiveSession({
+        startedAt: startedAtRef.current,
+        minutes: mins,
+        planned: mins,
+        task: task_,
+        startId: '',
+        waiting: true,
+        deal: dealIdRef.current,
+        ...(planRef.current ? { plan: true } : {}),
+      })
+    else await begin(task_, mins)
+  }
+
+  /** «Поехали»: время пошло с полного числа минут */
+  function go() {
+    if (!waitingRef.current || finishingRef.current) return
+    // на месте «Поехали» встаёт «Сделал»
+    muteTaps()
+    if (sound !== 'off') wakeAmbient()
+    hapticStart()
+    waitingRef.current = false
+    setWaiting(false)
+    startedAtRef.current = nowMs()
+    setBubble({ text: voice, on: true })
+    void begin(task, minutes)
+  }
+
+  // Сессия переживает закрытие вкладки: если при открытии страницы есть
+  // незавершённая сессия — продолжаем с правильного места (или сразу финиш)
+  const restoredRef = useRef(false)
+  useEffect(() => {
+    if (restoredRef.current) return
+    restoredRef.current = true
+    // кот сел и ждал «Поехали», а человек пришёл за другим делом: тот шаг ждёт в «Делах», старта у него ещё не было
+    if (open.unstarted) {
+      keepStep(open.unstarted.task, open.unstarted.deal)
+      void clearActiveSession()
+    }
+    if (!restored) {
+      if (autoStart) {
+        // Параметры убираем сразу: перезагрузка после финиша не должна
+        // запустить вторую сессию (активная восстановится и без них)
+        // источник (from, t, s, метки ролика) оставляем — перезагрузка после финиша ведёт туда же
+        dropParams('step', 'auto', 'd', 'plan')
+        void start()
+      } else if (open.kept) {
+        if (open.again) upsertDeal(open.again)
+        dropParams('break')
+      } else if (breakOnOpen) {
+        // «Разломать на шаг» с Дома: дело уже в поле — дробим сразу, человек выбирает шаг и жмёт старт сам.
+        // Пометку убираем из адреса: перезагрузка не должна дробить второй раз
+        dropParams('break')
+        requestBreak()
+      }
+      return
+    }
+    // сессия уже идёт — новое дело с Дома не теряем: оно ждёт в «Делах», разломаем после этой сессии. Адрес пока тот же:
+    // обновили страницу — кот помнит, что было попрошено
+    if (wanted?.split) upsertDeal(wanted.step)
+    waitingRef.current = !!restored.waiting
+    // Только при открытии: восстановить идущую сессию или автостарт — один раз (restoredRef бережёт от повтора).
+    // start создаётся заново на каждом рендере: в зависимостях эффект срабатывал бы каждый раз.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  // Сессия началась — просьба из адреса исполнена: обновил страницу после финала, и она не звала бы снова на сделанный шаг
+  // (№11). Не в момент нажатия: смена адреса перерисовывает экран, посреди переезда кота это стоило бы кадров
+  const askedRef = useRef(false)
+  useEffect(() => {
+    if (phase !== 'running' || !askedRef.current) return
+    askedRef.current = false
+    planInHistory.current = false
+    dropParams(...REQUEST)
+  }, [phase])
+
+  /** Недописанная мысль на финале не пропадает: ложится в «Мысли на потом» (№57). В ней беда — сначала помощь, false */
+  function keepThought(): boolean {
+    const text = thought.trim()
+    if (text && trouble(text)) return false
+    if (text) addThought(text)
+    setThought('')
+    setThoughtOpen(false)
+    return true
+  }
+  /** сколько минут правда отработано: ожидание «Поехали» и пауза не считаются, больше длины сессии не бывает */
+  const workedNow = (at = pausedAtRef.current ?? Date.now()) =>
+    waitingRef.current ? 0 : Math.min((at - startedAtRef.current) / 60000, totalRef.current / 60)
+  /** Главная кнопка после сессии — и память о ней: обновил страницу или заглянул в «Мир», шаг ждёт на месте (№11) */
+  function aim(next: NextUpView) {
+    setNextUp(next)
+    saveNextUp(next.step ? { step: next.step, minutes: next.minutes, deal: next.deal } : null)
+    setWanted(null)
+    dropParams(...REQUEST)
+  }
+  const wantedNext = (w: Wanted): NextUpView => ({ kind: 'wanted', step: w.step, minutes: w.minutes ?? 25, deal: w.deal, split: w.split, queueTask: null })
+
+  // «Сделаю позже»: дерево не растёт, старт не засчитан, шаг ждёт в «Делах». Без упрёка (владелец 29.12). Отработанные минуты
+  // при этом не пропадают: карточка «Начато» лежит в «Делах», кот их называет (№54)
+  async function later() {
+    if (finishingRef.current || !keepThought()) return
+    finishingRef.current = true
+    muteTaps()
+    const did = Math.round(workedNow())
+    endPause()
     const deal = keepStep(task, dealIdRef.current)
     void returnQueueStep(deal, task)
     if (startIdRef.current) removeStart(startIdRef.current)
     await clearActiveSession()
+    setWorked(did)
+    if (did) addCard({ win: `Начато: ${task}`, next: task, minutes: did })
+    aim(wanted ? wantedNext(wanted) : NOTHING_NEXT)
     setPhase('later')
     trackEvent('session_postponed')
   }
 
   /** `answer`: 'done' — шаг сделан; 'part' — время вышло, шаг начат, но не закончен */
   async function finish(answer: 'done' | 'part') {
-    if (finishingRef.current) return
+    if (finishingRef.current || !keepThought()) return
     finishingRef.current = true
     const full = timeUpRef.current
     // шанс редкой находки честно зависит от отработанного времени
     const early = progress < 0.6
     const part = answer === 'part'
-    // закончил прямо с паузы — отдых в отработанные минуты не идёт
-    const endedAt = pausedAtRef.current ?? Date.now()
+    // закончил прямо с паузы — отдых в отработанные минуты не идёт; вкладка могла быть закрыта надолго
+    const workedMin = workedNow()
     endPause()
     // несделанное не отмечаем: шаг остаётся в «Делах» и предлагается первым
     const kept = part ? keepStep(task, dealIdRef.current) : null
-    if (kept) void returnQueueStep(kept, task)
-    else markStepDone(task, dealIdRef.current)
+    const own = part ? null : markStepDone(task, dealIdRef.current)
+    if (kept) await returnQueueStep(kept, task)
+    // старая очередь не знает про отметки в «Делах»: сделанное дело звало к своему первому шагу (№3)
+    const lying = peekStepQueue()
+    if (lying) await saveStepQueue(lying.task, stillOpen(lying.task, lying.steps))
     await clearActiveSession()
-    // Не больше длительности сессии: вкладка могла быть закрыта надолго
-    const workedMin = Math.min(
-      (endedAt - startedAtRef.current) / 60000,
-      totalRef.current / 60,
-    )
     if (startIdRef.current) {
       await updateStartMinutes(startIdRef.current, workedMin)
     }
@@ -1356,44 +1643,23 @@ function FocusScreens() {
     setDoneVoice(null)
     setRestRevealed(false)
 
-    // «Ещё разок»: следующая цель видна в момент пика, не после него.
-    // Тизер честный: ориентиры детерминированы — называем; пул случаен —
-    // называем только реальное число ненайденного.
-    const queue = await getStepQueue()
-    let tease: string | null = null
-    if (n < LANDMARK_COUNT) {
-      const nextName = elementNameForStartNumber(n + 1)
-      if (nextName) tease = `следующий старт вырастит «${nextName}»`
-    } else {
-      const allFinds = await getFinds()
-      const foundKeys = new Set(allFinds.map((f) => f.key))
-      const unfound = ISLAND_POOL.filter((e) => !foundKeys.has(e.key)).length
-      // Pity дозрел (5+ обычных подряд) — drawFind ГАРАНТИРУЕТ необычную+,
-      // и это честно сказать вслух: далёкая цель «ещё N находок» превращается
-      // в близкую «следующая будет особенной» (variable ratio + goal gradient)
-      let pityNow = 0
-      for (let i = allFinds.length - 1; i >= 0 && allFinds[i].rarity === 'common'; i--)
-        pityNow++
-      tease =
-        pityNow >= 5
-          ? 'следующая находка будет необычной — или лучше'
-          : unfound === 1
-            ? 'на острове осталась последняя ненайденная находка'
-            : unfound > 0
-              ? `на острове ещё ${unfound} ${pluralFinds(unfound)}`
-              : 'остров собран полностью — теперь он густеет'
-    }
-    // следующий шаг того же дела — из «Дел» (там вся цепочка), иначе из старой очереди
-    const fromDeal = part ? null : nextAfter(task, dealIdRef.current)
-    const nextStep = part ? task : (fromDeal?.step.text ?? queue?.steps[0] ?? null)
-    setNextUp({
-      step: nextStep,
-      queueTask: kept ?? fromDeal?.deal.title ?? queue?.task ?? null,
-      tease,
-    })
+    // что попросили посреди сессии — главнее; потом тот же шаг, если не закончен; потом следующий шаг того же дела — из
+    // «Дел» (там вся цепочка). Старая очередь — только когда дела в «Делах» нет: у законченного дела следующего шага не бывает
+    const after = part ? null : nextAfter(task, own?.id ?? dealIdRef.current)
+    const queue = own ? null : peekStepQueue()
+    const next: NextUpView = wanted
+      ? wantedNext(wanted)
+      : part
+        ? { kind: 'same', step: task, minutes, deal: dealIdRef.current, queueTask: kept }
+        : after
+          ? { kind: 'next', step: after.step.text, minutes: after.step.minutes ? clampMin(after.step.minutes) : minutes, deal: after.deal.id, queueTask: after.deal.title }
+          : queue
+            ? { kind: 'next', step: queue.steps[0], minutes, queueTask: queue.task }
+            : NOTHING_NEXT
+    aim(next)
     // карточка итога ложится в копилку «Дел» (три строки: получилось, дальше, понял — последнюю человек выберет сам)
     setWorked(Math.round(workedMin))
-    cardIdRef.current = addCard({ win: part ? `Начато: ${task}` : task, next: nextStep ?? undefined, minutes: Math.round(workedMin) }).id
+    cardIdRef.current = addCard({ win: part ? `Начато: ${task}` : task, next: next.step ?? undefined, minutes: Math.round(workedMin) }).id
 
     setPhase('done')
     trackEvent('session_completed')
@@ -1401,10 +1667,52 @@ function FocusScreens() {
     fetchVoice(part ? 'early-exit' : full ? 'done' : 'step-done', task).then(setDoneVoice)
   }
 
+  /** Первый экран Фокуса с чистого листа (раньше «Ещё одна сессия» возвращала на прошлую разбивку) */
+  function freshSetup(text = '') {
+    backToStart()
+    setTask(text)
+    setMinutes(pickDuration(ownMinutes.current))
+    setGrownElement(null)
+    setDoneVoice(null)
+    setUnfinished(false)
+    setPhase('setup')
+  }
+  /** Главная кнопка финала, перерыва и «Отложили»; `finer` — сначала разломать мельче: шаг был тяжёлым (№63) */
+  function goNext(finer = false) {
+    const n = nextUp
+    if (!n.step) return freshSetup()
+    if (!n.split && !finer) return void start(n.step, n.minutes, n.deal)
+    freshSetup(n.step)
+    if (n.split) return requestBreak(n.step)
+    const whole = planById(n.deal)
+    if (!whole) return void breakDown(false, energy, { target: n.step })
+    // шаг дробится внутри своего дела: подшаги встают на его место, остальные шаги — на месте
+    const v = planView(whole, null, n.step)
+    setDealTitle(v.title)
+    setBrokenSteps(v.steps)
+    setReceipt(null)
+    pick(v.card)
+    void breakDown(true, energy, { target: v.card.text, title: v.title, steps: v.steps })
+  }
+  /** «На сегодня всё»: звать на шаг больше не надо — он ждёт в «Делах» */
+  function endDay() {
+    saveNextUp(null)
+    setTimes(nextTimes())
+    setDayDone(true)
+  }
+  function takeBreak() {
+    const end = Date.now() + BREAK_MS
+    setBreakEnd(end)
+    setBreakLeft(BREAK_MS / 1000)
+    saveNextUp({ step: nextUp.step, minutes: nextUp.minutes, deal: nextUp.deal, breakEnd: end })
+    setPhase('break')
+  }
+
   const keepSession = (pauseNote?: string) =>
     saveActiveSession({
       startedAt: startedAtRef.current,
       minutes: totalRef.current / 60,
+      planned: minutes,
       task,
       startId: startIdRef.current ?? '',
       deal: dealIdRef.current,
@@ -1432,16 +1740,15 @@ function FocusScreens() {
     })
   }
   function plusFive() {
+    // только эта сессия длиннее: выбранное до старта время (`minutes`) не трогаем — следующий шаг взял бы лишние пять (№4)
     totalRef.current += 5 * 60
-    setMinutes((m) => m + 5)
     setSecondsLeft((v) => v + 5 * 60)
     if (pausedAtRef.current) void pauseNoteRef.current.then((note) => keepSession(note ?? undefined))
     else void keepSession()
   }
   function saveThought() {
-    addThought(thought)
-    setThought('')
-    setThoughtOpen(false)
+    // беда в «мысли на потом» — не мысль на потом: помощь сейчас, слова на месте, время сессии идёт
+    if (!keepThought()) return
     setThoughtSaved(true)
     window.setTimeout(() => setThoughtSaved(false), 5000)
   }
@@ -1455,33 +1762,56 @@ function FocusScreens() {
       /* приватный режим */
     }
   }
-  // перерыв 5 минут: кот спит, время идёт, потом «Продолжим?»
+  // Перерыв 5 минут: кот спит, время идёт, потом «Продолжим?» — вслух, как и конец сессии (№10): раньше перерыв кончался молча,
+  // и человек с телефоном в руке уходил насовсем. Вернулся из другого приложения — зовёт сразу
+  const breakOn = useRef(false)
   useEffect(() => {
     if (phase !== 'break') return
-    const tick = () => setBreakLeft(Math.max(0, Math.ceil((breakEnd - Date.now()) / 1000)))
+    const tick = () => {
+      const left = Math.max(0, Math.ceil((breakEnd - Date.now()) / 1000))
+      setBreakLeft(left)
+      if (left) breakOn.current = true
+      else if (breakOn.current) {
+        breakOn.current = false
+        hapticReward()
+        playPauseCall()
+      }
+    }
     tick()
     const id = setInterval(tick, 1000)
-    return () => clearInterval(id)
+    const onVisible = () => {
+      if (!document.hidden) tick()
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      breakOn.current = false
+      clearInterval(id)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
   }, [phase, breakEnd])
 
   const mm = String(Math.floor(secondsLeft / 60)).padStart(2, '0')
   const ss = String(secondsLeft % 60).padStart(2, '0')
   const progress = totalRef.current > 0 ? 1 - secondsLeft / totalRef.current : 0
 
-  if (phase === 'setup') {
+  if (phase === 'setup' || help) {
     const sel = brokenSteps ? Math.max(0, brokenSteps.findIndex((b) => b.text === task)) : -1
     const others = brokenSteps ? brokenSteps.filter((_, i) => i !== sel) : []
     // «дело»: идёт первое дробление или шаги уже есть — экран один и тот же от полена до итога, ничего не перестраивается
     // (17.11, запись владельца: на время дробления показывался экран выбора шага, потом всё перескакивало под полено)
-    const deal = !!brokenSteps || busy
+    const deal = !help && (!!brokenSteps || busy)
     // полено ждёт удара: шагов ещё нет
-    const waiting = busy && !brokenSteps
+    const waiting = deal && !brokenSteps
     // «ожидание»: реплика, кот крупно сидит на полене (владелец 17.11) — пока кот
     // разламывает дело и пока бьёт лапой; с расколом экран встаёт в «дело»
-    const stage = waiting || (!!reveal && !split)
+    const stage = waiting || (deal && !!reveal && !split)
     // пока полено ждёт и колется, длительность и старт невидимы, но их место занято — в конце они проявляются на своих местах
     const staging = waiting || !!reveal
-    const line = breakNote
+    // шаг пришёл со своим временем (из «Дел», с прошлого финала): вместо ряда 5/15/25/45 — его минуты на кнопке у старта (№5)
+    const dial = !!preset && !deal
+    const line = help
+      ? help.line
+      : breakNote
       ? breakNote
       : finerError
       ? 'Сейчас не вышло разломать мельче. *Попробуем ещё раз?*'
@@ -1493,10 +1823,10 @@ function FocusScreens() {
       ? (receipt ?? 'Начнём *с этого*. Остальное я положил в Дела.')
       : busy
         ? 'Секунду, *разламываю*…'
-        : buildSetupLine(prefilledStep, priorSessions, companionName)
+        : buildSetupLine(preset ? preset.step : prefilledStep, priorSessions, companionName)
     return (
-      <div ref={setupRef} data-rv={reveal ? 'playing' : undefined} data-stage={stage ? '' : undefined} data-leaving={leaving ? '' : undefined} data-vt-arrived="focus" className={`relative z-10 mx-auto flex w-full max-w-md flex-1 flex-col px-4 pb-5 ${deal ? 'pt-2' : 'pt-5'} ${deal && !stage ? 'max-h-[calc(100dvh-4.5rem-var(--sab))] min-h-0' : ''}`}>
-        <h1 className="sr-only">Фокус-сессия: выбери первый шаг</h1>
+      <div ref={setupRef} data-rv={reveal ? 'playing' : undefined} data-stage={stage ? '' : undefined} data-leaving={leaving ? '' : undefined} data-vt-arrived="focus" className={`relative z-10 mx-auto flex w-full max-w-md flex-1 flex-col px-4 pb-5 ${deal ? 'pt-[max(0.5rem,var(--sat))]' : 'pt-[max(1.25rem,var(--sat))]'} ${deal && !stage ? 'max-h-[calc(100dvh-4.5rem-var(--sab))] min-h-0' : ''}`}>
+        <h1 className="sr-only">{help ? 'Помощь рядом' : 'Фокус-сессия: выбери первый шаг'}</h1>
         {/* Сцена: реплика сверху, кот под ней — крупный и внизу, прямо над полем (владелец 16.11). Размер от высоты экрана:
             на 360×640 кнопка старта не уходит под меню */}
         {/* В «деле» на низком экране (ниже 700 px — iPhone с панелями Safari) кот маленький и сбоку от пузыря, иначе — под ним:
@@ -1505,10 +1835,10 @@ function FocusScreens() {
         <div data-cat-block className={stage ? 'flex flex-1 flex-col items-center justify-center pb-[117px]' : deal ? 'flex flex-none flex-col items-center justify-end gap-1 [@media(max-height:699px)]:flex-row-reverse [@media(max-height:699px)]:items-end [@media(max-height:699px)]:gap-2' : 'flex flex-1 flex-col items-center justify-end gap-1'}>
           {/* Пузырь стоит на месте, меняется только реплика в нём (16.11, покадровая съёмка): раньше он целиком уходил и
               приходил заново (AnimatePresence mode="wait"), и между репликами ~0,25 с кот был без пузыря */}
-          {/* в деле пузырь стоит над своим местом (absolute): его высота не влияет на раскладку вообще — ни смена реплики,
-              ни лишняя строка (на медленном CI старая и новая реплика на миг стояли вместе и сдвигали экран) */}
-          <div className={stage ? 'relative h-[4.25rem] w-full shrink-0' : deal ? 'relative h-[4.25rem] w-full [@media(max-height:699px)]:min-w-0 [@media(max-height:699px)]:flex-1' : 'contents'}>
-          <p data-rv-bubble className={`glass text-balance rounded-2xl px-4 py-2 text-center font-sans text-[0.95rem] leading-relaxed ${stage ? 'absolute inset-x-0 bottom-1 mx-auto w-fit max-w-[min(20rem,calc(100%-2rem))]' : deal ? 'absolute inset-x-0 bottom-0 mx-auto w-fit max-w-[min(20rem,calc(100%-9rem))] [@media(max-height:699px)]:right-[3.75rem] [@media(max-height:699px)]:mx-0 [@media(max-height:699px)]:max-w-none [@media(max-height:699px)]:px-3 [@media(max-height:699px)]:text-left' : 'max-w-80'}`}>
+          {/* в деле у пузыря своё место на две строки: смена реплики ничего не сдвигает. Реплика длиннее (узкий телефон) —
+              место растёт вниз; раньше лишняя строка уходила вверх, под часы и кнопки Telegram (№58) */}
+          <div className={stage ? 'relative h-[4.25rem] w-full shrink-0' : deal ? 'relative flex min-h-[4.25rem] w-full items-end justify-center [@media(max-height:699px)]:min-w-0 [@media(max-height:699px)]:flex-1 [@media(max-height:699px)]:justify-start' : 'contents'}>
+          <p data-rv-bubble className={`glass text-balance rounded-2xl px-4 py-2 text-center font-sans text-[0.95rem] leading-relaxed ${stage ? 'absolute inset-x-0 bottom-1 mx-auto w-fit max-w-[min(20rem,calc(100%-2rem))]' : deal ? 'w-fit max-w-[min(20rem,calc(100%-9rem))] [@media(max-height:699px)]:mr-[3.75rem] [@media(max-height:699px)]:max-w-none [@media(max-height:699px)]:px-3 [@media(max-height:699px)]:text-left' : 'max-w-80'}`}>
             {/* реплика сменяется на месте: новая сразу вместо старой и коротко проявляется. Раньше старая уходила через
                 AnimatePresence и на миг стояла вместе с новой — в пузыре было две реплики сразу (скриншот владельца 17.11) */}
             <motion.span
@@ -1521,7 +1851,7 @@ function FocusScreens() {
             >
               <EmphasisText text={line} />
             </motion.span>
-            {dropped && (
+            {dropped && !help && (
               <button type="button" onClick={undoDrop} className="press ml-2 inline-flex min-h-11 items-center px-1 font-semibold text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                 Вернуть
               </button>
@@ -1583,12 +1913,18 @@ function FocusScreens() {
             onClose={() => setDialOpen(false)}
             onPick={(m) => {
               setMinutes(m)
+              if (dial) ownMinutes.current = m
               setDurationTouched(true)
               setDialOpen(false)
             }}
           />
         )}
         {/* блок дела прижат к низу: кнопка старта стоит пиксель в пиксель там же, где на обычном экране Фокуса */}
+        {help ? (
+          <div className="mt-auto">
+            <FocusHelp calls={help.calls} onBack={closeHelp} />
+          </div>
+        ) : (
         <div className={stage || !deal ? 'mt-auto flex flex-col gap-4' : 'flex min-h-0 flex-1 flex-col gap-4 pt-3'}>
           {stage ? null : deal ? (
             // Этап 1 (research/24 C): один шаг крупно и уже выбран, ещё два — мельче, остальные свёрнуты. Полный список
@@ -1641,11 +1977,11 @@ function FocusScreens() {
                 {editing ? (
                   <input
                     autoFocus
-                    value={task}
+                    value={draft}
                     maxLength={STEP_MAX}
-                    onChange={(e) => renameStep(e.target.value)}
-                    onBlur={() => setEditing(false)}
-                    onKeyDown={(e) => e.key === 'Enter' && setEditing(false)}
+                    onChange={(e) => setDraft(e.target.value)}
+                    onBlur={commitEdit}
+                    onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && commitEdit()}
                     aria-label="Шаг своими словами"
                     className="field field-compact"
                   />
@@ -1673,7 +2009,10 @@ function FocusScreens() {
                   <button
                     type="button"
                     disabled={busy}
-                    onClick={() => void breakDown(true)}
+                    onClick={() => {
+                      const cur = commitEdit()
+                      if (cur) void breakDown(true, energy, { target: cur.text, steps: cur.steps })
+                    }}
                     className="note-btn note-btn-go gap-1.5"
                   >
                     <Sparkles className="size-3.5 shrink-0" aria-hidden="true" />
@@ -1681,7 +2020,10 @@ function FocusScreens() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setEditing(true)}
+                    onClick={() => {
+                      setDraft(task)
+                      setEditing(true)
+                    }}
                     className="note-btn"
                   >
                     <span className="truncate">Своими словами</span>
@@ -1734,9 +2076,13 @@ function FocusScreens() {
               value={task}
               maxLength={STEP_MAX}
               onChange={(e) => {
-                setTask(e.target.value)
-                setBrokenSteps(null)
+                const v = e.target.value
+                setTask(v)
+                saveDraft('focus', v)
                 setBreakNote(null)
+                setBreakError(false)
+                // пишут другое дело — время прошлого шага к нему не относится
+                if (preset && !sameIdea(v, preset.step)) setMinutes(ownMinutes.current)
               }}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229 && task.trim()) {
@@ -1759,7 +2105,7 @@ function FocusScreens() {
                   обводка, бортик, нажатие (владелец 17.11); размер прежний */}
               <button
                 type="button"
-                onClick={() => void requestBreak()}
+                onClick={() => requestBreak()}
                 disabled={busy}
                 className="note-btn note-btn-go focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring !px-4 !text-sm"
               >
@@ -1781,11 +2127,6 @@ function FocusScreens() {
               </button>
             </div>
           )}
-          {careReply && (
-            <p role="status" className="glass rounded-2xl px-4 py-3 text-[0.95rem] leading-relaxed text-foreground">
-              {careReply}
-            </p>
-          )}
           {breakError && !brokenSteps && !busy && (
             <div
               role="status"
@@ -1794,7 +2135,7 @@ function FocusScreens() {
               Сейчас не вышло раздробить.
               <button
                 type="button"
-                onClick={() => void requestBreak()}
+                onClick={() => requestBreak()}
                 className="press inline-flex min-h-11 items-center font-semibold text-primary underline-offset-4 hover:underline"
               >
                 Ещё раз
@@ -1804,7 +2145,7 @@ function FocusScreens() {
           {/* длительность: пока полено ждёт и колется — её нет на экране, но место занято; в конце проявляется на своём месте.
               Кнопка старта ниже видна всё время — неактивная, пиксель в пиксель там же (владелец 17.11) */}
           {/* в разбивке ряда длительности нет: время — кнопка рядом со стартом и круг в листе (владелец 21.11) */}
-          {!deal && (
+          {!deal && !dial && (
           <div ref={durRef} inert={staging} aria-hidden={staging || undefined} className={`flex flex-col gap-2 transition-opacity duration-300 ${staging ? 'pointer-events-none opacity-0' : 'opacity-100'}`}>
             <span className="font-mono text-xs uppercase tracking-widest text-muted-foreground">
               Длительность
@@ -1816,6 +2157,7 @@ function FocusScreens() {
                     type="button"
                     onClick={() => {
                       if (minutes !== d) hapticThreshold()
+                      ownMinutes.current = d
                       setMinutes(d)
                       setDurationTouched(true)
                     }}
@@ -1847,7 +2189,10 @@ function FocusScreens() {
             <motion.div className="min-w-0 flex-1" whileTap={reducedMotion ? undefined : { scale: 0.96 }}>
               <Button
                 size="lg"
-                onClick={() => void start()}
+                onClick={() => {
+                  const cur = commitEdit()
+                  if (cur) void start(cur.text, cur.minutes)
+                }}
                 disabled={!task.trim() || busy || staging}
                 className="h-14 w-full text-[17px]"
               >
@@ -1856,7 +2201,7 @@ function FocusScreens() {
             </motion.div>
             {/* время первого шага: по умолчанию оценка шага из базы, тап — круг в листе (владелец 21.11). Пока полено
                 колется, кнопка на месте, но неактивна — как старт: ничего не сдвигается */}
-            {deal && (
+            {(deal || dial) && (
               <button
                 type="button"
                 onClick={() => setDialOpen(true)}
@@ -1870,6 +2215,7 @@ function FocusScreens() {
             )}
           </div>
         </div>
+        )}
       </div>
     )
   }
@@ -2105,10 +2451,10 @@ function FocusScreens() {
     const bs = String(breakLeft % 60).padStart(2, '0')
     return (
       // кот и время — по центру свободного места, кнопки прижаты к низу над меню: в зоне большого пальца (Hoober)
-      <div className="relative z-10 mx-auto flex w-full max-w-md flex-1 flex-col items-center gap-5 px-4 pb-[calc(5.5rem+var(--sab))] pt-8">
+      <div className="relative z-10 mx-auto flex w-full max-w-md flex-1 flex-col items-center gap-5 px-4 pb-[calc(5.5rem+var(--sab))] pt-[max(2rem,var(--sat))]">
         <h1 className="sr-only">Перерыв</h1>
         <div className="flex flex-1 flex-col items-center justify-center gap-5">
-        <MascotSvg expression="sleepy" label="Напарник отдыхает" size={160} />
+        <MascotSvg expression={breakLeft > 0 ? 'sleepy' : 'happy'} label={breakLeft > 0 ? 'Напарник отдыхает' : 'Напарник зовёт дальше'} size={160} />
         <div className="text-center">
           <p className="text-4xl font-bold tabular-nums">{breakLeft > 0 ? `${bm}:${bs}` : 'Отдохнули'}</p>
           <p className="mt-1 text-[0.95rem] text-muted-foreground">
@@ -2120,18 +2466,20 @@ function FocusScreens() {
           <Button
             size="lg"
             className="h-auto min-h-14 py-3 text-[17px] whitespace-normal"
+            onClick={() => goNext()}
+          >
+            {nextUp.step ? `Продолжим: «${trimLabel(nextUp.step, 40)}»${nextUp.split ? '' : ` · ${nextUp.minutes} мин`}` : 'Продолжим'}
+          </Button>
+          <Button
+            variant="ghost"
+            className="h-11 text-muted-foreground"
             onClick={() => {
               setGrownElement(null)
-              if (nextUp.step) void start(nextUp.step)
-              else {
-                setTask('')
-                setPhase('setup')
-              }
+              setRestRevealed(true)
+              setPhase('done')
+              endDay()
             }}
           >
-            {nextUp.step ? `Продолжим: «${trimLabel(nextUp.step, 40)}»` : 'Продолжим'}
-          </Button>
-          <Button variant="ghost" className="h-11 text-muted-foreground" onClick={() => { setGrownElement(null); setRestRevealed(true); setPhase('done'); setDayDone(true) }}>
             На сегодня всё
           </Button>
         </div>
@@ -2146,7 +2494,9 @@ function FocusScreens() {
         <div className="flex flex-col gap-2 text-center">
           <h1 className="text-2xl font-bold">Отложили.</h1>
           <p className="text-balance font-sans text-[0.95rem] leading-relaxed text-muted-foreground">
-            <EmphasisText text="Шаг ждёт тебя в *Делах*. Вернёшься, когда захочешь." />
+            <EmphasisText
+              text={`${worked ? `${worked} ${plural(worked, 'минута', 'минуты', 'минут')} работы уже есть, я это *помню*. ` : ''}Шаг ждёт тебя в *Делах*. Вернёшься, когда захочешь.`}
+            />
           </p>
         </div>
         <Link href="/app/deals" className="deal-card press flex w-full items-center gap-3 rounded-[20px] p-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
@@ -2156,15 +2506,15 @@ function FocusScreens() {
         <div className="mt-1 flex w-full flex-col gap-2.5">
           <button
             type="button"
-            onClick={() => {
-              backToStart()
-              setTask('')
-              setPhase('setup')
-            }}
+            onClick={() => goNext()}
             onTouchStart={() => {}}
-            className="btn-chunky block w-full select-none rounded-[16px] outline-none"
+            className="btn-chunky block w-full select-none rounded-[16px] text-left outline-none"
           >
-            <span className="btn-face flex h-[56px] items-center justify-center rounded-[16px] bg-primary px-6 text-[17px] font-bold text-primary-foreground">Взять другой шаг</span>
+            {nextUp.step ? (
+              <NextFace title={nextTitle(nextUp)} step={nextUp.step} />
+            ) : (
+              <span className="btn-face flex h-[56px] items-center justify-center rounded-[16px] bg-primary px-6 text-[17px] font-bold text-primary-foreground">Взять другой шаг</span>
+            )}
           </button>
           <Link href="/app" className="glass glass-interactive press flex h-12 items-center justify-center rounded-2xl text-sm font-semibold">
             На сегодня всё
@@ -2173,6 +2523,10 @@ function FocusScreens() {
       </div>
     )
 
+  // ответили «Тяжело» — кот и правда предлагает разломать, а не тот же шаг (№63); что попросили посреди сессии — не трогаем
+  const canSplit = !!nextUp.step && nextUp.kind !== 'wanted'
+  const finer = canSplit && howWas === 'Тяжело'
+  const nextPlan = { task: nextUp.queueTask ?? task, firstStep: nextUp.step ?? task }
   return (
     <div className="relative z-10 mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center gap-2 px-4 pb-3 pt-[max(0.75rem,var(--sat))]">
       <MascotSvg expression="excited" action="celebrate" label="Напарник радуется" size={72} className="size-[clamp(52px,calc((100dvh-var(--sat))*0.2-78px),72px)]" />
@@ -2266,12 +2620,10 @@ function FocusScreens() {
             variant="ghost"
             className="h-11 text-muted-foreground"
             onClick={() => {
-              setTask(nextUp.step ?? task)
+              freshSetup(nextUp.step ?? task)
               // первая сессия была двухминутной (FIRST_MINUTES) — «подольше» значит обычные 25, не те же 2
               setMinutes(25)
               setFirstEver(false)
-              setGrownElement(null)
-              setPhase('setup')
             }}
           >
             Хочу ещё — посидим подольше
@@ -2281,45 +2633,31 @@ function FocusScreens() {
       <>
       {/* Три карточки итога (Shimmer: Win / Action / Insight) — сразу после находки, до кнопок: сначала «что вышло»,
           потом «что дальше». Третью человек заполняет одним тапом, можно не отвечать */}
-      {restRevealed && !dayDone && <WinCards win={task} unfinished={unfinished} minutes={worked} next={nextUp.step} howWas={howWas} onHowWas={answerHowWas} />}
+      {restRevealed && !dayDone && <WinCards win={task} unfinished={unfinished} minutes={worked} next={nextUp.step} howWas={howWas} onHowWas={answerHowWas} finer={canSplit} />}
       {/* Этап 1 (research/24 C/A): «Как было?» по желанию, потом три пути — следующий шаг сразу с тем же котом /
           перерыв 5 минут / «на сегодня всё» + «когда следующий раз?». Раньше здесь были «план на завтра» и «ещё одна» */}
       {!dayDone ? (
         <div className="flex w-full flex-col gap-2">
           <button
             type="button"
-            onClick={() => {
-              setGrownElement(null)
-              setDoneVoice(null)
-              setUnfinished(false)
-              if (nextUp.step) void start(nextUp.step)
-              else {
-                setTask('')
-                setPhase('setup')
-              }
-            }}
+            onClick={() => goNext(finer)}
             onTouchStart={() => {}}
             className="btn-chunky block w-full select-none rounded-[16px] text-left outline-none"
           >
-            <span className="btn-face flex min-h-[56px] flex-col justify-center rounded-[16px] bg-primary px-5 py-2 text-primary-foreground">
-              <span className="text-[16px] font-bold">{unfinished ? 'Продолжить' : nextUp.step ? 'Следующий шаг' : 'Ещё одна сессия'}</span>
-              {nextUp.step && <span className="line-clamp-1 text-[13px] opacity-80">«{trimLabel(nextUp.step, 60)}» · кот остаётся рядом</span>}
-            </span>
+            {/* время шага — на самой кнопке: следующий начинается сразу, и раньше человек узнавал минуты уже внутри (№4) */}
+            <NextFace title={finer ? 'Разломать мельче' : nextTitle(nextUp)} step={nextUp.step} />
           </button>
           <div className="flex gap-2">
             <button
               type="button"
-              onClick={() => {
-                setBreakEnd(Date.now() + 5 * 60 * 1000)
-                setPhase('break')
-              }}
+              onClick={takeBreak}
               className="glass glass-interactive press h-12 flex-1 rounded-2xl text-sm font-semibold"
             >
               Перерыв 5 минут
             </button>
             <button
               type="button"
-              onClick={() => setDayDone(true)}
+              onClick={endDay}
               className="glass glass-interactive press h-12 flex-1 rounded-2xl text-sm font-semibold"
             >
               На сегодня всё
@@ -2330,14 +2668,14 @@ function FocusScreens() {
         <div className="glass flex w-full flex-col gap-3 rounded-2xl p-4">
           <p className="text-center text-sm font-semibold">Когда следующий раз?</p>
           <div className="flex flex-wrap justify-center gap-2">
-            {['Сегодня вечером', 'Завтра утром', 'Завтра вечером', 'Пока не знаю'].map((t) => (
+            {times.map((t) => (
               <button
                 key={t}
                 type="button"
                 onClick={() => {
                   setNextTime(t)
                   if (t !== 'Пока не знаю')
-                    void savePlan({ task: nextUp.queueTask ?? task, firstStep: nextUp.step ?? task, startTime: t })
+                    void savePlan({ ...nextPlan, startTime: t, forDate: planDate(t) })
                 }}
                 className="press h-11 rounded-full border border-white/10 px-3.5 text-[13px] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
@@ -2366,7 +2704,7 @@ function FocusScreens() {
             )}
             {nextTime !== 'Пока не знаю' && (
               <div className="flex justify-center">
-                <TgRemind plan={{ task: nextUp.queueTask ?? task, firstStep: nextUp.step ?? task, startTime: nextTime }} current />
+                <TgRemind plan={{ ...nextPlan, startTime: nextTime, forDate: planDate(nextTime) }} current />
               </div>
             )}
           </div>
@@ -2382,6 +2720,21 @@ function FocusScreens() {
   )
 }
 
+
+/** слова на главной кнопке после сессии: что будет и сколько это займёт */
+function nextTitle(n: NextUpView): string {
+  if (!n.step) return 'Ещё одна сессия'
+  if (n.split) return 'Разломать другое дело'
+  return `${n.kind === 'same' ? 'Продолжить' : n.kind === 'wanted' ? 'Теперь другое дело' : 'Следующий шаг'} · ${n.minutes} мин`
+}
+function NextFace({ title, step }: { title: string; step: string | null }) {
+  return (
+    <span className="btn-face flex min-h-[56px] flex-col justify-center rounded-[16px] bg-primary px-5 py-2 text-primary-foreground">
+      <span className="text-[16px] font-bold">{title}</span>
+      {step && <span className="line-clamp-1 text-[13px] opacity-80">«{trimLabel(step, 60)}» · кот остаётся рядом</span>}
+    </span>
+  )
+}
 
 /** Круглая кнопка под цифрами таймера с подписью (у Tiimo — «+5» и пауза под временем) */
 function RoundControl({

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { dealIdOf, getDeals, keepStep, markStepDone, nextAfter, removeDeal, restoreDeal, splitDump, upsertDeal } from '@/lib/deals'
+import { dealIdOf, getDeals, keepStep, markStepDone, nextAfter, removeDeal, restoreDeal, upsertDeal } from '@/lib/deals'
+import { splitDump } from '@/lib/dump'
 import { installStorage } from './storage-stub'
 
 // Что ломалось у тех, кто пользуется каждый день (29.12)
@@ -48,6 +49,6 @@ describe('дела у постоянных пользователей', () => {
     expect(getDeals()).toEqual(before)
   })
   it('без сервера длинный список делится целиком', () => {
-    expect(splitDump(Array.from({ length: 22 }, (_, i) => `дело ${i}`).join(', '), 60)).toHaveLength(22)
+    expect(splitDump(Array.from({ length: 22 }, (_, i) => `дело ${i}`).join(', '))).toHaveLength(22)
   })
 })

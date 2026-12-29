@@ -35,6 +35,8 @@ export type TgUser = {
   clicks?: number
   /** план с сайта или из разговора с котом: о нём напоминание */
   plan?: { task: string; firstStep: string; startTime?: string }
+  /** не звать раньше этого дня (ГГГГ-ММ-ДД по часам человека): план на завтра не зовёт сегодня (№2) */
+  callFrom?: string
   /** отпечаток устройства, с которым связан чат (lib/tg/link.ts): сайт присылает план по своему жетону */
   device?: string
   /** привязка ждёт «Да, связать» в боте: чат уже знаком с ботом, молча переписывать его план и устройство нельзя */
@@ -47,7 +49,7 @@ export type TgUser = {
 }
 
 /** Что сайт передал боту при привязке (живёт LINK_TTL_S секунд, читается один раз) */
-export type LinkPayload = { device: string; task?: string; firstStep?: string; startTime?: string; tz?: number }
+export type LinkPayload = { device: string; task?: string; firstStep?: string; startTime?: string; forDate?: string; tz?: number }
 
 export const HISTORY_MAX = 12
 export const HISTORY_TTL_MS = 24 * 3_600_000

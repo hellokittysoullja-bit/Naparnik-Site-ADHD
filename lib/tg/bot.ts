@@ -8,6 +8,7 @@ import { scriptedReply } from '@/lib/scripted-companion'
 import { plainText } from '@/lib/emphasis'
 import { EMPTY_SNAPSHOT } from '@/lib/ai/memory/provider'
 import { linkCode } from './link'
+import { planDay, saidDay, wallAt, wallKey } from '@/lib/plan-when'
 import { HISTORY_MAX, HISTORY_TTL_MS, LINK_TTL_S, type LinkPayload, type Store, type TgUser, type Tone } from './store'
 
 /**
@@ -307,7 +308,7 @@ export const T = {
   timeAsk: 'Сколько у тебя сейчас времени? Напиши, например, 14:30.',
   // привязка сайта (lib/tg/link.ts)
   linked: 'Готово, мы на связи: сайт и этот чат теперь вместе.',
-  linkedPlan: (step: string, h: number, tz: number) => `Готово, мы на связи. Напишу в ${hh(h)} ${tzLabel(tz)} и позову на шаг «${step}».`,
+  linkedPlan: (step: string, h: number, tz: number, day = '') => `Готово, мы на связи. Напишу ${day}в ${hh(h)} ${tzLabel(tz)} и позову на шаг «${step}».`,
   linkedStep: (step: string) => `Готово, мы на связи. Твой шаг: «${step}».`,
   linkExpired: 'Эта ссылка уже не работает: она живёт 15 минут и срабатывает один раз. Открой сайт и нажми «Напоминать в Telegram» ещё раз.',
   linkAsk: (step?: string) =>
@@ -315,7 +316,7 @@ export const T = {
   linkNo: 'Хорошо, не связываю. Здесь всё осталось как было.',
   unlinked: 'Готово, сайт отвязан: планы оттуда сюда больше не приходят. Напоминания выключает /stop.',
   notLinked: 'Этот чат и так не связан с сайтом.',
-  planSaved: (step: string, h: number, tz: number) => `Записал. Напишу в ${hh(h)} ${tzLabel(tz)} и позову на шаг «${step}».`,
+  planSaved: (step: string, h: number, tz: number, day = '') => `Записал. Напишу ${day}в ${hh(h)} ${tzLabel(tz)} и позову на шаг «${step}».`,
   planSavedNoHour: (step: string) => `Записал шаг «${step}». Скажи, во сколько позвать?`,
   forgotten: 'Готово, стёр всё, что знал: дело, шаг, время напоминаний и нашу переписку. Писать больше не буду. Захочешь начать заново, жми /start.',
   /** пересланное без ИИ: чужие слова — не дело человека */
@@ -385,14 +386,64 @@ function remember(u: TgUser, who: 'user' | 'cat', text: string, now: number) {
   u.history = [...recentHistory(u, now), { who, text: text.slice(0, 600), at: now }].slice(-HISTORY_MAX)
 }
 
-/** План (с сайта или из разговора) → дело, шаг и, если время понятно, час напоминания */
-export function applyPlan(u: TgUser, plan: { task?: string; firstStep?: string; startTime?: string }, opts: { resume?: boolean } = {}): number | null {
+/** кнопки сайта «Завтра утром», «Сегодня вечером» → час: те же, что в знакомстве (components/onboarding/after-first.tsx) */
+const PARTS: [RegExp, number][] = [
+  [/^завтра утром$/i, 9],
+  [/^(?:сегодня|завтра) вечером$/i, 19],
+]
+
+/**
+ * Час плана с сайта. Там переспросить некому: «Завтра утром» раньше не понималось вовсе, и бот звал в прежний час.
+ * «Сегодня вечером», нажатое в восемь вечера, — ближайший целый час, а не прошедшие семь
+ */
+function siteHour(startTime: string | undefined, forDate: string | undefined, now: number, tz: number): number | null {
+  const part = PARTS.find(([re]) => re.test((startTime ?? '').trim()))
+  if (!part) return null
+  const wall = wallAt(now, tz)
+  const hour = forDate === wallKey(wall) ? Math.max(part[1], wall.getUTCHours() + 1) : part[1]
+  return hour <= HOUR_MAX ? hour : null
+}
+
+/** день плана принимаем, только если он рядом: битая дата не должна отложить напоминание на годы */
+const PLAN_AHEAD = 60 * DAY
+/** полночь дня плана по часам человека, мс UTC; 0 — дня нет или он прошёл */
+function planOpens(u: TgUser, now: number): number {
+  const day = u.callFrom ? Date.parse(`${u.callFrom}T00:00:00Z`) : NaN
+  if (!Number.isFinite(day)) return 0
+  const at = day - u.tz * 60_000
+  return at > now && at - now <= PLAN_AHEAD ? at : 0
+}
+
+/** Когда бот напишет в следующий раз: не раньше дня плана и не раньше конца паузы (№2: «завтра в 14» звало сегодня) */
+export function nextCall(u: TgUser, now: number): number {
+  const from = Math.max(now, u.pausedUntil ?? 0, planOpens(u, now) - 1)
+  return nextAt(u.hour!, u.tz, from, intervalDays(u.ignored))
+}
+
+/** «сегодня », «завтра » — по настоящему расписанию, а не по словам: что сказано, то и придёт */
+function callDay(u: TgUser, now: number): string {
+  const day = wallKey(wallAt(nextCall(u, now), u.tz))
+  const wall = wallAt(now, u.tz)
+  if (day === wallKey(wall)) return 'сегодня '
+  if (day === wallKey(new Date(wall.getTime() + DAY))) return 'завтра '
+  return `${Number(day.slice(8))}.${day.slice(5, 7)} `
+}
+
+/** План (с сайта или из разговора) → дело, шаг, день и, если время понятно, час напоминания */
+export function applyPlan(
+  u: TgUser,
+  plan: { task?: string; firstStep?: string; startTime?: string; forDate?: string },
+  opts: { now: number; resume?: boolean; site?: boolean },
+): number | null {
   if (!plan.firstStep) return null
+  // день не прислали (разговор в чате, старая версия сайта) — берём из самих слов: «завтра в 10», «в пятницу в 12»
+  const forDate = plan.forDate ?? planDay(plan.startTime, wallAt(opts.now, u.tz)) ?? undefined
   u.plan = { task: (plan.task ?? plan.firstStep).slice(0, 200), firstStep: plan.firstStep.slice(0, 160), startTime: plan.startTime?.slice(0, 40) }
+  u.callFrom = forDate
   u.task = u.plan.task
   u.steps = undefined
   u.stepIdx = 0
-  const hour = hourOf(plan.startTime)
+  const hour = hourOf(plan.startTime) ?? (opts.site ? siteHour(plan.startTime, forDate, opts.now, u.tz) : null)
   if (hour !== null) {
     u.hour = hour
     // «Стоп» и паузу снимает только сам человек в боте (привязка, разговор, /remind): план, молча присланный сайтом,
@@ -420,11 +471,11 @@ export async function link(d: Deps, u: TgUser, payload: LinkPayload) {
   u.pendingLink = undefined
   u.device = payload.device
   if (typeof payload.tz === 'number' && Number.isFinite(payload.tz) && Math.abs(payload.tz) <= 14 * 60) u.tz = Math.round(payload.tz / 30) * 30
-  const hour = applyPlan(u, payload)
+  const hour = applyPlan(u, payload, { now: d.now(), site: true })
   await d.store.saveUser(u)
   await d.store.bindDevice(payload.device, u.id)
   await reschedule(d, u)
-  if (u.plan && hour !== null) return say(d, u.id, T.linkedPlan(u.plan.firstStep, hour, u.tz), stepKeyboard(d, u))
+  if (u.plan && hour !== null) return say(d, u.id, T.linkedPlan(u.plan.firstStep, hour, u.tz, callDay(u, d.now())), stepKeyboard(d, u))
   if (u.plan) {
     await say(d, u.id, T.linkedStep(u.plan.firstStep), stepKeyboard(d, u))
     if (u.hour == null) await say(d, u.id, T.askRemind, remindKeyboard())
@@ -531,8 +582,7 @@ function touch(u: TgUser, now: number) {
 export async function reschedule(d: Pick<Deps, 'store' | 'now'>, u: TgUser) {
   const now = d.now()
   if (u.stopped || u.quiet || u.hour == null) return d.store.schedule(u.id, null)
-  const from = u.pausedUntil && u.pausedUntil > now ? u.pausedUntil : now
-  return d.store.schedule(u.id, nextAt(u.hour, u.tz, from, intervalDays(u.ignored)))
+  return d.store.schedule(u.id, nextCall(u, now))
 }
 
 async function offerStep(d: Deps, u: TgUser, text: string, html = false) {
@@ -744,6 +794,8 @@ async function onMessage(msg: TgUpdate['message'], d: Deps): Promise<void> {
       return
     }
     u.awaiting = null
+    // «завтра в 10» в ответ на «во сколько позвать?»: день — тоже часть ответа, иначе в восемь утра звало бы сегодня
+    u.callFrom = planDay(text, wallAt(d.now(), u.tz)) ?? u.callFrom
     await setHour(d, u, h)
   } else if (text.length >= 2 && !text.startsWith('/')) {
     // бот ждал время, а человек написал словами о другом: вопрос снят, разговор идёт дальше (а не «мне нужен час» по кругу)
@@ -807,6 +859,7 @@ async function breakAndOffer(d: Deps, u: TgUser, task: string, whole: boolean) {
   if (whole) remember(u, 'user', task, d.now())
   u.task = name
   u.plan = undefined
+  u.callFrom = undefined
   u.steps = steps
   u.stepIdx = 0
   const msg = whole ? planText(name, steps) : T.stepFromTask(name, steps[0])
@@ -882,9 +935,12 @@ async function catSays(d: Deps, u: TgUser, userText: string, reply: CatReply) {
   let text = reply.text.trim()
   let keyboard: Keyboard | undefined
   if (reply.plan) {
-    const hour = applyPlan(u, reply.plan)
+    // день — из слов человека, если модель оставила от «давай завтра в десять» только «10:00»: иначе бот звал сегодня (№2)
+    const wall = wallAt(now, u.tz)
+    const forDate = planDay(reply.plan.startTime, wall) ?? saidDay(userText, wall) ?? undefined
+    const hour = applyPlan(u, { ...reply.plan, forDate }, { now })
     // «записал, напишу в 10» говорит код по тому, что действительно сохранено, а не модель по своему ощущению
-    const saved = hour !== null ? T.planSaved(u.plan!.firstStep, hour, u.tz) : T.planSavedNoHour(u.plan!.firstStep)
+    const saved = hour !== null ? T.planSaved(u.plan!.firstStep, hour, u.tz, callDay(u, now)) : T.planSavedNoHour(u.plan!.firstStep)
     text = text ? `${text}\n\n${saved}` : saved
     if (hour === null) u.awaiting = 'hour'
   }
@@ -893,6 +949,7 @@ async function catSays(d: Deps, u: TgUser, userText: string, reply: CatReply) {
     // и прежний план — тоже, если кот зовёт на его же шаг
     if (!reply.plan && reply.startFocus.firstStep !== u.plan?.firstStep) {
       u.plan = undefined
+      u.callFrom = undefined
       u.steps = [reply.startFocus.firstStep.slice(0, 160)]
       u.stepIdx = 0
     }
@@ -994,6 +1051,7 @@ async function onCallback(q: NonNullable<TgUpdate['callback_query']>, d: Deps) {
     // «другой шаг» под шагом из плана (старая кнопка): план снят, показываем первый шаг по сфере, а не второй
     if (u.plan) {
       u.plan = undefined
+      u.callFrom = undefined
       u.task = undefined
       u.steps = STEPS[u.sphere ?? 'unsure']
       u.stepIdx = 0

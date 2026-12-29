@@ -1,11 +1,14 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { PawPrint, Sprout, Zap } from "lucide-react";
-import { splitDump, upsertDeal } from "@/lib/deals";
-import { BREAK_TOO_SHORT, breakable } from "@/lib/break-task";
+import { dealIdOf, upsertDeals } from "@/lib/deals";
+import { BREAK_TOO_SHORT, breakable, TASK_MAX } from "@/lib/break-task";
+import { careHref, careOf, isFeeling } from "@/lib/care";
+import { clearDraft, readDraft, saveDraft } from "@/lib/draft";
+import { inOneLine, splitDump } from "@/lib/dump";
 import { NightScene } from "@/components/landing/night-scene";
 import { Knoll, Moon } from "@/components/hero-scene";
 import { MascotDoll } from "@/components/mascot-doll";
@@ -37,6 +40,7 @@ import { tgBridge } from "@/lib/tg-webapp";
  * над кнопкой (а позже — текст самой кнопки). Поэтому высота блока постоянна, и кот не сдвигается ни при каких данных.
  */
 type Data = { profile: HomeProfile; finds: number; fire: number };
+const clip = (t: string) => (t.length > 24 ? `${t.slice(0, 23).trimEnd()}…` : t);
 
 function readData(): Data {
   try {
@@ -53,7 +57,14 @@ export function HomeCamp() {
   const clientMount = useClientMount();
   // переход по табу — память читаем сразу; гидратация статического HTML — после монтирования (hooks/use-client-mount)
   const [data, setData] = useState<Data | null>(() => (clientMount ? readData() : null));
-  const [text, setText] = useState("");
+  // набранное ждёт на месте: заглянул в «Мир» или обновил страницу — слова не пропали (№34)
+  const [text, setTextRaw] = useState(() => (clientMount ? readDraft("home") : ""));
+  const field = useRef<HTMLInputElement>(null);
+  const setText = (v: string) => {
+    setTextRaw(v);
+    saveDraft("home", v);
+    setTooShort(false);
+  };
   // «Разломать» с делом, которое нечем разламывать («Hh»): кот просит слова в строке над кнопкой, экран не меняется
   const [tooShort, setTooShort] = useState(false);
   const [sphere, setSphere] = useState<Sphere | null>(() => (clientMount ? homeSphere(peekProfile()) : null));
@@ -71,6 +82,10 @@ export function HomeCamp() {
     if (!data) {
       refresh();
       setSphere(homeSphere(peekProfile()));
+      // до загрузки кода поле уже на экране: то, что человек успел в нём написать, и черновик, который поставил скрипт
+      // первого кадра, — в самом поле, а не в состоянии. Без этого «Разломать» брало бы запасное дело вместо его слов
+      const typed = field.current?.value || readDraft("home");
+      if (typed) setText(typed);
     }
     // ответы знакомства, изменённые в другой вкладке или забытые в чате, сразу видны на Доме
     window.addEventListener("naparnik:memory", refresh);
@@ -89,23 +104,32 @@ export function HomeCamp() {
   const hint = data ? homeHint(profile) : null;
   // пустое поле — дробится дело из ответов знакомства (сфера + помеха), чтобы кнопка никогда не вела в никуда
   // Этап 2 (research/24 A №5): можно вывалить несколько дел через запятую — кот берёт первое сейчас, остальные кладёт в «Дела»
-  const dump = splitDump(text);
+  const parts = useMemo(() => splitDump(text), [text]);
+  // «курсовая, устал как собака»: чувство — не дело, в «Дела» не ложится и не считается
+  const dump = useMemo(() => parts.filter((d) => !isFeeling(d)), [parts]);
   const many = dump.length > 1;
-  const target = (many ? dump[0] : text.trim()) || homeFallbackTask(sphere, profile);
+  const target = (parts.length > 1 && dump[0]) || text.trim() || homeFallbackTask(sphere, profile);
   const href = target ? breakHref(target) : "/app/session";
-  const keepRest = () => {
-    if (many) for (const d of dump.slice(1)) upsertDeal(d);
-  };
   // пустое поле разламывает дело из ответов знакомства; написанное — только если его можно разламывать (lib/break-task.ts)
   const canBreak = !text.trim() || breakable(target);
   // «Разломать на шаг»: клавиатура закрывается сразу, и следующий кадр — уже Фокус с поленом, без промежуточных кадров
   // и наплывов (17.11, владелец: «сразу без доп кадров должен быть кадр с бревном»)
   const go = () => {
-    if (!canBreak) return setTooShort(true);
-    keepRest();
     const el = document.activeElement;
+    // беда вместо дела — сразу помощь, а не разбивка (№50, 51). Смотрим весь текст, а не первое дело из него; слова
+    // остаются в поле: «Назад» вернёт к ним
+    const care = careOf(text);
+    if (care) {
+      if (el instanceof HTMLElement) el.blur();
+      return router.push(careHref(care));
+    }
+    if (!canBreak) return setTooShort(true);
+    // длинное дело ложится в «Дела» целиком: в адрес помещается только его начало (inFull в lib/deals.ts)
+    const long = target.length > TASK_MAX;
+    upsertDeals([...(long ? [target] : []), ...(many ? dump.slice(1) : [])]);
+    clearDraft("home");
     if (el instanceof HTMLElement) el.blur();
-    router.push(href);
+    router.push(long ? breakHref(target, dealIdOf(target)) : href);
   };
 
   return (
@@ -158,10 +182,16 @@ export function HomeCamp() {
             </label>
             <input
               id="home-task"
+              ref={field}
               value={text}
-              onChange={(e) => {
-                setText(e.target.value.slice(0, 120));
-                setTooShort(false);
+              onChange={(e) => setText(e.target.value)}
+              // вставленный список: поле в одну строку склеило бы его строки пробелом в одно дело
+              onPaste={(e) => {
+                const said = e.clipboardData.getData("text");
+                if (!/\S\s*[\r\n]\s*\S/.test(said)) return;
+                e.preventDefault();
+                const { selectionStart, selectionEnd, value } = e.currentTarget;
+                setText(value.slice(0, selectionStart ?? value.length) + inOneLine(said) + value.slice(selectionEnd ?? value.length));
               }}
               placeholder={homeExample(sphere)}
               enterKeyHint="go"
@@ -211,7 +241,7 @@ export function HomeCamp() {
               </p>
             ) : many ? (
               <p className="mx-auto line-clamp-2 max-w-[34ch] text-balance text-[15px] font-bold leading-[21px] text-[oklch(0.93_0.04_90)]">
-                Возьму «{dump[0].slice(0, 24)}» сейчас, остальное ({dump.length - 1}) положу в Дела
+                Возьму «{clip(dump[0])}» сейчас, остальное ({dump.length - 1}) положу в Дела
               </p>
             ) : (
               hint && <p className="mx-auto line-clamp-2 max-w-[34ch] text-balance text-[16px] font-bold leading-[22px] text-[oklch(0.93_0.04_90)]">{hint}</p>

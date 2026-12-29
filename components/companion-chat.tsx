@@ -39,6 +39,7 @@ import {
   todayKey,
   type MemoryContext,
 } from '@/lib/memory'
+import { planDate } from '@/lib/plan-when'
 import { scriptedReply } from '@/lib/scripted-companion'
 import { buildSuggestions } from '@/lib/chat-chips'
 import { CARE, callsIn, careOf } from '@/lib/care'
@@ -278,7 +279,8 @@ export function CompanionChat({
         const parsed = savePlanInput.safeParse(coerceToolInput(toolCall.input))
         if (!parsed.success) return done(false)
         const { task, firstStep, startTime } = parsed.data
-        savePlan({ task, firstStep, startTime })
+        // «напомни сегодня в шесть» — модель могла оставить от этого только «18:00»: день берём из слов человека (№2)
+        savePlan({ task, firstStep, startTime, forDate: planDate(startTime, new Date(), lastUserTextRef.current) })
           .then(async () => {
             const fresh = await buildMemoryContext()
             memoryRef.current = fresh

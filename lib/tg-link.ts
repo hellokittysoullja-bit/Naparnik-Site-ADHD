@@ -79,7 +79,8 @@ export function refreshTgState(force = false): Promise<TgState> {
   return inFlight
 }
 
-export type PlanForBot = { task?: string; firstStep?: string; startTime?: string }
+/** forDate — на какой день лёг план (ГГГГ-ММ-ДД, по часам человека): без него «завтра в 14» днём звало сегодня же (№2) */
+export type PlanForBot = { task?: string; firstStep?: string; startTime?: string; forDate?: string }
 
 /** Начать привязку: адрес бота с одноразовым кодом. null — бота нет */
 export async function beginTgLink(plan: PlanForBot = {}): Promise<string | null> {

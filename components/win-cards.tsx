@@ -14,8 +14,10 @@ import { ArrowRight, Lightbulb, Trophy } from 'lucide-react'
 const INSIGHT: Record<string, string> = {
   Легко: 'Такие шаги мне по силам. Можно брать чуть больше.',
   Нормально: 'Размер шага в самый раз. Так и держим.',
-  Тяжело: 'Шаг был великоват. Следующий делаем мельче.',
+  Тяжело: 'Шаг был великоват. Такие лучше ломать мельче.',
 }
+/** обещаем только то, что кнопка ниже правда делает (№63) */
+const FINER = 'Шаг был великоват. Давай разломаем мельче.'
 
 export function WinCards({
   win,
@@ -24,6 +26,7 @@ export function WinCards({
   next,
   howWas,
   onHowWas,
+  finer = false,
 }: {
   win: string
   /** шаг начат, но не закончен: карточка не говорит «получилось» */
@@ -32,6 +35,8 @@ export function WinCards({
   next: string | null
   howWas: string | null
   onHowWas: (v: string) => void
+  /** следующий шаг есть, и кнопка под карточками его разломает */
+  finer?: boolean
 }) {
   return (
     <div className="relative z-[1] -mt-7 grid w-full grid-cols-3 gap-0 px-1" aria-label="Итог сессии">
@@ -46,7 +51,7 @@ export function WinCards({
       </article>
       <article className="win-card relative z-[3] -ml-2 flex min-h-[clamp(86px,calc((100dvh-var(--sat))*0.15-14px),104px)] flex-col gap-1.5 rounded-2xl p-2.5" style={{ ['--tilt' as string]: '-1.5deg', ['--hue' as string]: 320, ['--d' as string]: '180ms' }}>
         <Tag icon={Lightbulb} label="Понял" />
-        <p className="text-[12.5px] font-bold leading-[1.25]">{howWas ? INSIGHT[howWas] : 'Как было? Ответь ниже, запишу вывод.'}</p>
+        <p className="text-[12.5px] font-bold leading-[1.25]">{howWas ? (finer && howWas === 'Тяжело' ? FINER : INSIGHT[howWas]) : 'Как было? Ответь ниже, запишу вывод.'}</p>
       </article>
       {/* ответ — отдельным рядом под карточками: три кнопки внутри карточки выходили по 26 px, пальцем не попасть */}
       {!howWas && (

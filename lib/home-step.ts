@@ -1,3 +1,4 @@
+import { TASK_MAX } from './break-task'
 import { defaultStep, type Blocker, type Motive, type Sphere } from './onboarding'
 /**
  * Дом «Привал» (research/22-chat-and-home/E-home-design.md §10–12, согласовано владельцем 13.11): у всех один экран —
@@ -119,9 +120,9 @@ export function homeFallbackTask(sphere: Sphere | null, profile: HomeProfile): s
   return defaultStep(sphere, asBlocker(profile?.blocker))
 }
 
-/** Адрес «Разломать на шаг»: Фокус с делом в поле и сразу запущенным дроблением */
-export function breakHref(step: string): string {
-  const q = new URLSearchParams({ step: step.trim().slice(0, 120), break: '1' })
+/** Адрес «Разломать на шаг»: Фокус с делом в поле и сразу запущенным дроблением. `deal` — номер дела, если оно уже лежит */
+export function breakHref(step: string, deal?: string): string {
+  const q = new URLSearchParams({ step: step.trim().slice(0, TASK_MAX), break: '1', ...(deal ? { deal } : {}) })
   return `/app/session?${q.toString()}`
 }
 
