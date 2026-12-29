@@ -16,6 +16,10 @@ test('правка: название, шаг, новый шаг и крести�
   await page.getByRole('button', { name: 'Инструменты: Сдать отчот' }).click()
   await page.getByRole('button', { name: 'Изменить дело' }).click()
   const form = page.getByRole('form', { name: 'Правка: Сдать отчот' })
+  // «Готово» сразу в кадре, а не под нижней панелью
+  const nav = page.getByRole('navigation').last()
+  const go = form.getByRole('button', { name: 'Готово' })
+  await expect.poll(async () => (await nav.boundingBox())!.y - (await go.boundingBox())!.y - (await go.boundingBox())!.height).toBeGreaterThanOrEqual(0)
   await form.getByLabel('Название дела').fill('Сдать отчёт')
   await form.getByLabel('Шаг 2', { exact: true }).fill('Вписать цифры за месяц')
   await form.getByRole('button', { name: 'Убрать шаг 3' }).click()

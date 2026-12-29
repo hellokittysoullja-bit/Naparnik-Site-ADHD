@@ -1,6 +1,7 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useReducedMotion } from "motion/react";
 import { Check, Plus, X } from "lucide-react";
 import { editDeal, type Deal, type StepDraft } from "@/lib/deals";
 
@@ -45,10 +46,18 @@ export function DealEditor({ deal, onClose }: { deal: Deal; onClose: () => void 
   const nextKey = useRef(deal.steps.length);
   const [steps, setSteps] = useState<(StepDraft & { key: number; fresh?: boolean })[]>(() => deal.steps.map((s, key) => ({ key, text: s.text, was: s })));
   const [taken, setTaken] = useState(false);
+  // форма выше карточки: «Готово» оказывалась под нижней панелью — подводим её в кадр целиком (не влезает — от названия)
+  const formRef = useRef<HTMLFormElement>(null);
+  const reduce = useReducedMotion();
+  const calm = useRef(reduce);
+  useEffect(() => {
+    formRef.current?.scrollIntoView({ block: "nearest", behavior: calm.current ? "auto" : "smooth" });
+  }, []);
   return (
     <form
+      ref={formRef}
       aria-label={`Правка: ${deal.title}`}
-      className="flex flex-col gap-2.5 p-3"
+      className="flex scroll-mb-[calc(5.5rem+var(--sab))] scroll-mt-[calc(0.75rem+var(--sat))] flex-col gap-2.5 p-3"
       onKeyDown={(e) => e.key === "Escape" && onClose()}
       onSubmit={(e) => {
         e.preventDefault();
