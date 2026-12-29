@@ -50,6 +50,8 @@ test('длинное название в открытой карточке ви�
   await page.getByRole('button', { name: 'Убрать дело' }).click()
   await expect(page.getByText(`Убрал «${LONG}»`)).toBeVisible()
   expect(await deals(page)).toHaveLength(2)
+  // карточка уходит за 0,16 с; «Вернуть» раньше этого вернуло бы её раскрытой, и касание ниже закрыло бы её
+  await expect(page.getByRole('button', { name: 'Убрать дело' })).toHaveCount(0)
   await page.getByRole('button', { name: 'Вернуть' }).click()
   await expect(title).toBeVisible()
   expect((await deals(page)).map((d) => d.title)).toEqual(DEALS.map((d) => d.title))
