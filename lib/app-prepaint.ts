@@ -141,7 +141,7 @@ export function prepaint(w: Window, d: Document, D: PrepaintData): void {
     const seen = J('naparnik:worldSeen', 0)
     set('data-world-new', ns - (N(seen) ? seen : 0) > 0)
     const a = J('naparnik:activeSession', null)
-    const left = O(a) && N(a.startedAt) && N(a.minutes) && S(a.task) && S(a.startId) ? Math.ceil((a.minutes * 60 - (Date.now() - a.startedAt) / 1000) / 60) : 0
+    const left = O(a) && N(a.startedAt) && N(a.minutes) && S(a.task) && S(a.startId) && !a.waiting ? Math.ceil((a.minutes * 60 - (Date.now() - a.startedAt) / 1000) / 60) : 0
     set('data-focus-left', left > 0)
     css('--focus-left', left > 0 ? left + 'м' : null)
 

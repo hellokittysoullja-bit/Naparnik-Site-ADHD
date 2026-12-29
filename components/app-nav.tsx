@@ -36,7 +36,7 @@ export function AppNav() {
   useEffect(() => {
     const tick = async () => {
       const s = await getActiveSession();
-      if (!s) {
+      if (!s || s.waiting) {
         setMinutesLeft(null);
         return;
       }

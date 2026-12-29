@@ -11,6 +11,7 @@ export type FunnelEvent =
   | 'cta_clicked'
   | 'session_started'
   | 'session_completed'
+  | 'session_postponed'
   | 'share_clicked'
   // «Не могу начать» (владелец 22.11): только имя события, без текста дела
   | 'step_shown'

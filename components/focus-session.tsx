@@ -16,7 +16,7 @@ import dynamic from 'next/dynamic'
 import { SoundChip, type SoundChoice } from '@/components/sound-chip'
 import { CALM_CAT, FocusCalm } from '@/components/focus-calm'
 import { FLIGHT_MS, FocusCat, FocusCatStage, useFocusCat } from '@/components/focus-cat'
-import { FocusDay, preloadScene, RingBackdrop, ScenePicker, OutlinedTime } from '@/components/focus-day'
+import { FocusDay, preloadScene, RingBackdrop, ScenePicker, SessionAnswers, OutlinedTime } from '@/components/focus-day'
 import { dayScene, GARLAND, readFocusScene, saveFocusScene, sceneSrc, type FocusSceneKey } from '@/lib/focus-scenes'
 import { currentRing, ringSrc, takeRing, upcomingRing } from '@/lib/ring-bg'
 import type { Fineness } from '@/components/breakdown-prefs'
@@ -54,6 +54,8 @@ import {
   peekPatterns,
   peekProfile,
   recordStart,
+  removeStart,
+  returnQueueStep,
   saveActiveSession,
   savePlan,
   saveStepQueue,
@@ -80,7 +82,7 @@ import { trimLabel } from '@/lib/utils'
 import { FIRST_MINUTES } from '@/lib/onboarding'
 import { trackEvent } from '@/lib/events'
 import { withAttribution } from '@/lib/visitor'
-import { addCard, addThought, markStepDone, nextAfter, updateCard, upsertDeal } from '@/lib/deals'
+import { addCard, addThought, keepStep, markStepDone, nextAfter, updateCard, upsertDeal } from '@/lib/deals'
 
 // 5 минут — «просто начать» (этап 1, research/24 C: слепота ко времени, порог старта); оценка шага сама выбирает длительность
 const durations = [5, 15, 25, 45]
@@ -108,6 +110,29 @@ function pluralFinds(n: number): string {
 
 // Готовые шаги: пустое поле для СДВГ — стена. Нажал чип — поехали.
 
+/** «Две минуты есть. Как шаг?» — вопрос кота, когда время вышло (владелец 29.12) */
+const MINUTES_IN_WORDS: Record<number, string> = { 1: 'Одна', 2: 'Две', 3: 'Три', 4: 'Четыре', 5: 'Пять', 10: 'Десять', 15: 'Пятнадцать' }
+function timeUpLine(m: number): string {
+  const [d, h] = [m % 10, m % 100]
+  const word = d === 1 && h !== 11 ? 'минута' : d >= 2 && d <= 4 && (h < 12 || h > 14) ? 'минуты' : 'минут'
+  return `${MINUTES_IN_WORDS[m] ?? m} ${word} есть. *Как шаг?*`
+}
+
+/** Шаг до 5 минут включительно — время стоит, пока человек не нажмёт «Поехали» (владелец 29.12): в коротком шаге каждая
+ *  секунда на счету, а пока устраиваешься, она утекала */
+const WAIT_UP_TO = 5
+const WAIT_LINE = 'Устройся. Я жду, *не тороплю*.'
+
+/** Экран под пальцем сменился: второй тап по старой кнопке не должен нажать то, что встало на её место */
+function muteTaps(ms = 500) {
+  const stop = (e: Event) => {
+    e.preventDefault()
+    e.stopPropagation()
+  }
+  window.addEventListener('click', stop, true)
+  window.setTimeout(() => window.removeEventListener('click', stop, true), ms)
+}
+
 const HIDE_DIGITS_KEY = 'naparnik:hideDigits'
 
 /**
@@ -130,7 +155,7 @@ function buildSetupLine(
 }
 const AMBIENT_KEY = 'naparnik:ambient'
 
-type Moment = 'start' | 'middle' | 'late' | 'done' | 'early-exit'
+type Moment = 'start' | 'middle' | 'late' | 'done' | 'step-done' | 'early-exit'
 
 const fallbackVoice: Record<Moment, string> = {
   start: 'Я рядом. *Одно действие* за раз.',
@@ -138,6 +163,7 @@ const fallbackVoice: Record<Moment, string> = {
   late: 'Осталось чуть-чуть. *Финишная прямая*.',
   // без рода и без тире (правила владельца 12.11); без «всё равно»: оно звучит как утешение за неудачу
   done: 'Начато и отработано. Мой остров стал чуть больше. Без пафоса: это *сильно*.',
+  'step-done': 'Шаг сделан. Остров стал *больше*.',
   'early-exit': 'Старт есть, это *главное*. Остров вырос. Ноль стыда.',
 }
 
@@ -161,7 +187,7 @@ async function fetchVoice(moment: Moment, task: string): Promise<string> {
   }
 }
 
-type Phase = 'setup' | 'starting' | 'running' | 'done' | 'break'
+type Phase = 'setup' | 'starting' | 'running' | 'done' | 'later' | 'break'
 
 const AUTO_START_KEY = 'naparnik:autoStart'
 /** Первый шаг — «крошечный и конкретный»: 120 знаков хватает с запасом, а экран сессии не уезжает вбок */
@@ -730,11 +756,12 @@ function FocusScreens() {
   // Как только выбор стал осознанным — метка больше не нужна.
   const [durationTouched, setDurationTouched] = useState(Boolean(prefilledDuration))
   const [secondsLeft, setSecondsLeft] = useState(() =>
-    restored ? Math.max(0, Math.ceil(restored.minutes * 60 - (Date.now() - restored.startedAt) / 1000)) : 0,
+    restored ? (restored.waiting ? restored.minutes * 60 : Math.max(0, Math.ceil(restored.minutes * 60 - (Date.now() - restored.startedAt) / 1000))) : 0,
   )
   const [voice, setVoice] = useState(fallbackVoice.start)
   const [doneVoice, setDoneVoice] = useState<string | null>(null)
-  const [endedEarly, setEndedEarly] = useState(false)
+  // «Начал, но не закончил»: дерево выросло, а шаг не отмечен и предлагается снова
+  const [unfinished, setUnfinished] = useState(false)
   // Самый первый старт в жизни продукта — пик называем по имени шага,
   // а не общей фразой: это момент, который человек запомнит (Peak-End)
   const [firstEver, setFirstEver] = useState(false)
@@ -822,11 +849,17 @@ function FocusScreens() {
       return 'off'
     }
   })
+  // Время вышло (владелец 29.12): экран больше не пишет «Сделано» сам, а ждёт честного ответа человека
+  // кот сел, время ещё не пошло: ждём «Поехали»; старт в этот момент ещё не записан
+  const [waiting, setWaiting] = useState(() => !!restored?.waiting)
+  const waitingRef = useRef(waiting)
+  const timeUp = phase === 'running' && !waiting && secondsLeft === 0
+  const timeUpRef = useRef(false)
   useEffect(() => {
-    if (phase === 'running' && sound !== 'off') startAmbient(sound)
+    if (phase === 'running' && !timeUp && !waiting && sound !== 'off') startAmbient(sound)
     else stopAmbient()
     return () => stopAmbient()
-  }, [phase, sound])
+  }, [phase, timeUp, waiting, sound])
   // Сцена сессии: шесть дневных рисунков или прежняя ночь (lib/focus-scenes.ts); выбор — до первого кадра, как звук
   const [sceneKey, setSceneKey] = useState<FocusSceneKey>(readFocusScene)
   const [scenePicker, setScenePicker] = useState(false)
@@ -903,6 +936,10 @@ function FocusScreens() {
   const [thoughtOpen, setThoughtOpen] = useState(false)
   const [thought, setThought] = useState('')
   const [thoughtSaved, setThoughtSaved] = useState(false)
+  const thoughtRef = useRef('')
+  useEffect(() => {
+    thoughtRef.current = thought
+  }, [thought])
   // финал: «Как было?» по желанию и три пути
   const [howWas, setHowWas] = useState<string | null>(null)
   const [worked, setWorked] = useState(0)
@@ -917,7 +954,7 @@ function FocusScreens() {
   useEffect(() => {
     if (phase !== 'running') return
     const update = () => {
-      if (pausedAtRef.current) return
+      if (pausedAtRef.current || waitingRef.current) return
       const elapsed = (Date.now() - startedAtRef.current) / 1000
       setSecondsLeft(Math.max(0, Math.ceil(totalRef.current - elapsed)))
     }
@@ -986,7 +1023,9 @@ function FocusScreens() {
       firedMomentsRef.current = new Set()
       setTask(s.task)
       setMinutes(s.minutes)
-      const elapsed = (Date.now() - s.startedAt) / 1000
+      waitingRef.current = !!s.waiting
+      setWaiting(!!s.waiting)
+      const elapsed = s.waiting ? 0 : (Date.now() - s.startedAt) / 1000
       setSecondsLeft(Math.max(0, Math.ceil(s.minutes * 60 - elapsed)))
       setVoice(fallbackVoice.start)
       setPhase('running')
@@ -996,13 +1035,16 @@ function FocusScreens() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // Завершение по нулю — отдельным эффектом, а не изнутри setState-апдейтера
-  useEffect(() => {
-    if (phase === 'running' && secondsLeft === 0 && totalRef.current > 0) {
-      finish(false)
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [secondsLeft, phase])
+  // Время вышло: тихий выдох и лёгкий толчок. Кнопки в этот миг меняются местами — палец, который тянулся к «Сделал»,
+  // не должен попасть в соседнюю. Пустое поле «мысль» закрываем: закрыть его больше нечем
+  useLayoutEffect(() => {
+    timeUpRef.current = timeUp
+    if (!timeUp) return
+    muteTaps()
+    hapticDone()
+    playStartSigh()
+    setThoughtOpen((open) => open && thoughtRef.current.trim() !== '')
+  }, [timeUp])
 
   // Старт (владелец 26.12): нажал — всё лишнее гаснет, кот с места едет прямо туда, где сидит во время сессии, и как
   // только доехал (arrive), проявляется остальное. Из знакомства кот приезжает переходом между экранами — ехать неоткуда,
@@ -1043,7 +1085,7 @@ function FocusScreens() {
   const [cheering, setCheering] = useState(false)
   const cheerTimerRef = useRef<number | null>(null)
   useEffect(() => {
-    if (phase !== 'running' || totalRef.current === 0 || pausedAtRef.current) return
+    if (phase !== 'running' || totalRef.current === 0 || pausedAtRef.current || waitingRef.current) return
     // Четверть считается от настоящих часов, а не от остатка на экране: «+5» меняет общую длину сразу, а остаток —
     // следующим кадром, и между ними выходило «прошла четверть» на десятой секунде (гонка, поймана на съёмке 15.11)
     const q = Math.floor(((Date.now() - startedAtRef.current) / 1000 / totalRef.current) * 4)
@@ -1091,8 +1133,9 @@ function FocusScreens() {
     const t = window.setTimeout(() => setBubble((b) => b && { ...b, on: false }), 4000)
     return () => window.clearTimeout(t)
   }, [phase, bubble])
-  const line = bubble?.text ?? voice
-  const lineShown = bubble?.on ?? true
+  // вопрос и «я жду» не тают: они ждут ответа
+  const line = waiting ? WAIT_LINE : timeUp ? timeUpLine(minutes) : (bubble?.text ?? voice)
+  const lineShown = waiting || timeUp || (bubble?.on ?? true)
 
   // «закончишь к 19:40»: считается от часов в эффекте (чтение времени при рендере — нечистая функция)
   const [endLabel, setEndLabel] = useState('')
@@ -1102,7 +1145,7 @@ function FocusScreens() {
 
   // Реплики по ходу сессии
   useEffect(() => {
-    if (phase !== 'running' || totalRef.current === 0) return
+    if (phase !== 'running' || totalRef.current === 0 || secondsLeft === 0) return
     const progress = 1 - secondsLeft / totalRef.current
     if (progress >= 0.85) speak('late', task)
     else if (progress >= 0.5) speak('middle', task)
@@ -1139,8 +1182,31 @@ function FocusScreens() {
     if (brokenSteps) void spliceQueue(dealTitle ?? task_, brokenSteps.map((b) => b.text).filter((t) => t !== task_))
     setVoice(fallbackVoice.start)
     startedAtRef.current = Date.now()
+    startIdRef.current = null
+    const wait = minutes <= WAIT_UP_TO
+    waitingRef.current = wait
+    setWaiting(wait)
     goToSession()
+    // Ждём «Поехали»: старт ещё не состоялся — его запишет begin. Обновит страницу — кот так и ждёт
+    if (wait) await saveActiveSession({ startedAt: startedAtRef.current, minutes, task: task_, startId: '', waiting: true })
+    else await begin(task_)
+  }
 
+  /** «Поехали»: время пошло с полного числа минут */
+  function go() {
+    if (!waitingRef.current || finishingRef.current) return
+    // на месте «Поехали» встаёт «Сделал»
+    muteTaps()
+    if (sound !== 'off') wakeAmbient()
+    hapticStart()
+    waitingRef.current = false
+    setWaiting(false)
+    startedAtRef.current = Date.now()
+    setBubble({ text: voice, on: true })
+    void begin(task)
+  }
+
+  async function begin(task_: string) {
     // Старт записывается в момент старта: инициация — и есть валюта
     const entry = await recordStart({ label: task_, fromPlan, planned: minutes })
     trackEvent('session_started')
@@ -1172,12 +1238,36 @@ function FocusScreens() {
     speak('start', task_)
   }
 
-  async function finish(early: boolean, claimedDone = false) {
+  // «Сделаю позже»: дерево не растёт, старт не засчитан, шаг ждёт в «Делах». Без упрёка (владелец 29.12)
+  async function later() {
     if (finishingRef.current) return
     finishingRef.current = true
+    muteTaps()
     pausedAtRef.current = null
     setPaused(false)
-    markStepDone(task)
+    setThoughtOpen(false)
+    const deal = keepStep(task)
+    void returnQueueStep(deal, task)
+    if (startIdRef.current) removeStart(startIdRef.current)
+    await clearActiveSession()
+    setPhase('later')
+    trackEvent('session_postponed')
+  }
+
+  /** `answer`: 'done' — шаг сделан; 'part' — время вышло, шаг начат, но не закончен */
+  async function finish(answer: 'done' | 'part') {
+    if (finishingRef.current) return
+    finishingRef.current = true
+    const full = timeUpRef.current
+    // шанс редкой находки честно зависит от отработанного времени
+    const early = progress < 0.6
+    const part = answer === 'part'
+    pausedAtRef.current = null
+    setPaused(false)
+    // несделанное не отмечаем: шаг остаётся в «Делах» и предлагается первым
+    const kept = part ? keepStep(task) : null
+    if (kept) void returnQueueStep(kept, task)
+    else markStepDone(task)
     await clearActiveSession()
     // Не больше длительности сессии: вкладка могла быть закрыта надолго
     const workedMin = Math.min(
@@ -1224,8 +1314,7 @@ function FocusScreens() {
       })
     }
     hapticDone()
-    // «Сделал» раньше времени — победа, а не «бросил»: шанс редкой находки честно зависит от отработанного, слова — нет
-    setEndedEarly(early && !claimedDone)
+    setUnfinished(part)
     setFirstEver(n === 1)
     setDoneVoice(null)
     setRestRevealed(false)
@@ -1258,20 +1347,21 @@ function FocusScreens() {
               : 'остров собран полностью — теперь он густеет'
     }
     // следующий шаг того же дела — из «Дел» (там вся цепочка), иначе из старой очереди
-    const fromDeal = nextAfter(task)
-    const nextStep = fromDeal?.step.text ?? queue?.steps[0] ?? null
+    const fromDeal = part ? null : nextAfter(task)
+    const nextStep = part ? task : (fromDeal?.step.text ?? queue?.steps[0] ?? null)
     setNextUp({
       step: nextStep,
-      queueTask: fromDeal?.deal.title ?? queue?.task ?? null,
+      queueTask: kept ?? fromDeal?.deal.title ?? queue?.task ?? null,
       tease,
     })
     // карточка итога ложится в копилку «Дел» (три строки: получилось, дальше, понял — последнюю человек выберет сам)
     setWorked(Math.round(workedMin))
-    cardIdRef.current = addCard({ win: task, next: nextStep ?? undefined, minutes: Math.round(workedMin) }).id
+    cardIdRef.current = addCard({ win: part ? `Начато: ${task}` : task, next: nextStep ?? undefined, minutes: Math.round(workedMin) }).id
 
     setPhase('done')
     trackEvent('session_completed')
-    fetchVoice(early && !claimedDone ? 'early-exit' : 'done', task).then(setDoneVoice)
+    // «целиком» и «полная сессия» — только когда время правда вышло (раньше кот говорил так и через 5 секунд)
+    fetchVoice(part ? 'early-exit' : full ? 'done' : 'step-done', task).then(setDoneVoice)
   }
 
   function togglePause() {
@@ -1755,7 +1845,12 @@ function FocusScreens() {
       thought,
       onThought: setThought,
       onThoughtSave: saveThought,
-      onDone: () => finish(progress < 0.6, true),
+      timeUp,
+      waiting,
+      onGo: go,
+      onDone: () => finish('done'),
+      onPart: () => finish('part'),
+      onLater: () => void later(),
     }
     return (
       <div data-vt-arrived="session" className="contents">
@@ -1774,7 +1869,7 @@ function FocusScreens() {
         <div
           data-vt-arrived="session"
           data-arriving={starting ? '' : undefined}
-          className="focus-ring-ui relative z-10 mx-auto flex w-full max-w-md flex-1 flex-col items-center px-4 pt-[max(0.75rem,var(--sat))] pb-[max(1rem,var(--sab))]"
+          className="focus-ring-ui relative z-10 mx-auto flex min-h-0 w-full max-w-md flex-1 flex-col items-center px-4 pt-[max(0.75rem,var(--sat))] pb-[max(0.375rem,var(--sab))]"
         >
           <h1 className="sr-only">{starting ? 'Напарник садится рядом' : 'Идёт фокус-сессия'}</h1>
           {/* Верхний ряд — как у таймера Tiimo: слева плашка звука, справа круглая кнопка вида (у нас — спрятать цифры) */}
@@ -1804,18 +1899,20 @@ function FocusScreens() {
           </div>
           {/* Название дела — над кругом (Tiimo: «Laundry» над таймером; Focus Friend: строка над персонажем). Не больше
               двух строк, перенос по любому месту: вставленная ссылка иначе растягивала страницу */}
-          <p className="sui mt-[clamp(0.25rem,2.5dvh,1.5rem)] line-clamp-2 max-w-full text-center font-mono text-[13px] font-semibold uppercase tracking-widest text-foreground/85 [overflow-wrap:anywhere]">
+          <p className="sui mt-[clamp(0.25rem,2.5dvh,1.5rem)] line-clamp-2 max-w-full shrink-0 [@media(max-height:600px)]:line-clamp-1 text-balance text-center text-[16px] font-extrabold leading-5 text-foreground/85 [overflow-wrap:anywhere]">
             «{task}»
           </p>
           {/* Круг с котом. Дуга показывает ОСТАВШЕЕСЯ время и тает по часовой стрелке от 12 часов (Tiimo: сиреневая дуга
               убывает, на её конце искра). Видимое, убывающее количество времени — приём Time Timer при слепоте ко времени.
               Трек и дуга — два отдельных <svg>: свечение — фильтр на целом <svg> дуги, его применяет видеокарта (14.11);
               искра — HTML-обёртка, которая поворачивается вместе со временем (transform, без перерисовки). */}
-          <div className="focus-ring-wrap relative mt-[clamp(1.25rem,5dvh,4.5rem)] mb-[clamp(0.5rem,3dvh,2rem)] flex items-center justify-center [@media(max-height:600px)]:mt-5 [@media(max-height:600px)]:mb-4">
+          {/* зазоры вокруг кольца сжимаются первыми: название в две строки иначе выталкивало «Сделаю позже» за экран (29.12) */}
+          <div aria-hidden="true" className="min-h-4 shrink basis-[clamp(1.25rem,5dvh,4.5rem)] [@media(max-height:600px)]:basis-5" />
+          <div className="focus-ring-wrap relative flex shrink-0 items-center justify-center">
             <svg className="sui pointer-events-none absolute -left-4 -top-4 size-[calc(100%+2rem)]" viewBox="0 0 156 156" aria-hidden="true">
               <circle cx="78" cy="78" r="72" fill="none" stroke="color-mix(in oklab, var(--foreground) 14%, transparent)" strokeWidth="6.5" />
             </svg>
-            <svg className="sui focus-ring-arc pointer-events-none absolute -left-4 -top-4 size-[calc(100%+2rem)]" viewBox="0 0 156 156" aria-hidden="true">
+            {!timeUp && <svg className="sui focus-ring-arc pointer-events-none absolute -left-4 -top-4 size-[calc(100%+2rem)]" viewBox="0 0 156 156" aria-hidden="true">
               <circle
                 cx="78"
                 cy="78"
@@ -1832,8 +1929,8 @@ function FocusScreens() {
                   transition: reducedMotion ? 'none' : 'stroke-dashoffset 1s linear, stroke-dasharray 1s linear',
                 }}
               />
-            </svg>
-            {progress < 0.995 && (
+            </svg>}
+            {!timeUp && !waiting && progress < 0.995 && (
               <div
                 className="sui focus-ring-head"
                 aria-hidden="true"
@@ -1856,9 +1953,10 @@ function FocusScreens() {
               />
             </div>
           </div>
+          <div aria-hidden="true" className="min-h-4 shrink basis-[clamp(1rem,3dvh,2rem)]" />
           {hideDigits ? (
             <p className="ring-time sui flex items-center font-sans text-lg text-muted-foreground">
-              <EmphasisText text={paused ? 'пауза' : 'время идёт, я *слежу*'} />
+              <EmphasisText text={waiting ? 'Время пока стоит' : timeUp ? 'Время вышло' : paused ? 'пауза' : 'время идёт, я *слежу*'} />
             </p>
           ) : (
             // без aria-live: role="timer" по умолчанию молчит, иначе скринридер объявлял бы каждую секунду
@@ -1869,14 +1967,14 @@ function FocusScreens() {
               {/* время окончания словами: при слепоте ко времени «к 19:40» понятнее, чем «осталось 12:31» */}
               {/* шрифт и цвет — как подпись «Какое дело сейчас висит?» на Доме (владелец 19.11) */}
               <p className="mt-1.5 h-[18px] text-[16px] font-extrabold leading-[18px] text-[oklch(0.93_0.04_90)]">
-                {paused ? 'На паузе' : endLabel ? `Закончишь к ${endLabel}` : ''}
+                {waiting ? 'Время пока стоит' : timeUp ? 'Время вышло' : paused ? 'На паузе' : endLabel ? `Закончишь к ${endLabel}` : ''}
               </p>
             </div>
           )}
           {/* Под цифрами — как у Tiimo: «+5» и пауза рядом с временем, всегда на месте (в прототипе «+5» появлялась только
               в последние 5 минут — у источника она есть всю сессию: продлить хочется в любой момент, когда пошло).
               Третья — «мысль»: отвлёкся — записал, таймер идёт. Подписи под значками: значок без слова пришлось бы угадывать */}
-          <div className="sui mt-2 flex items-start justify-center gap-5">
+          {!timeUp && !waiting && <div className="sui mt-2 flex items-start justify-center gap-5">
             <RoundControl label="+5 мин" onClick={plusFive} ariaLabel="Добавить пять минут">
               <span className="font-mono text-[15px] font-bold">+5</span>
             </RoundControl>
@@ -1893,8 +1991,8 @@ function FocusScreens() {
             <RoundControl label="мысль" onClick={() => setThoughtOpen((v) => !v)} active={thoughtOpen} ariaLabel="Отвлёкся: записать мысль на потом">
               <NotebookPen className="size-[19px]" aria-hidden="true" />
             </RoundControl>
-          </div>
-          <div className={`sui mt-2 flex min-h-[52px] w-full items-center justify-center ${thoughtOpen ? '' : '[@media(max-height:600px)]:hidden'}`}>
+          </div>}
+          <div className={`sui mt-2 flex w-full shrink basis-[52px] items-center justify-center ${thoughtOpen || timeUp || waiting ? '' : '[@media(max-height:600px)]:hidden'}`}>
             {thoughtOpen ? (
               // «Отвлёкся»: мысль не держим в голове и не бросаем дело — кладём в записку, таймер идёт
               <form
@@ -1934,14 +2032,15 @@ function FocusScreens() {
               выйти раньше — тоже победа, наказаний нет. Раньше здесь были две кнопки рядом, «Сделал» и «Закончить раньше» */}
           <button
             type="button"
-            onClick={() => finish(progress < 0.6, true)}
+            onClick={waiting ? go : () => void finish('done')}
             onTouchStart={() => {}}
             className="sui btn-chunky mt-auto block w-full select-none rounded-[16px] outline-none"
           >
             <span className="btn-face flex h-[56px] items-center justify-center rounded-[16px] bg-primary px-6 text-[18px] font-bold tracking-[-0.01em] text-primary-foreground">
-              Сделал
+              {waiting ? 'Поехали' : 'Сделал'}
             </span>
           </button>
+          <SessionAnswers timeUp={timeUp} onPart={() => void finish('part')} onLater={() => void later()} />
         </div>
       </>
     )
@@ -1986,19 +2085,53 @@ function FocusScreens() {
     )
   }
 
+  if (phase === 'later')
+    return (
+      <div className="relative z-10 mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center gap-4 px-4 pb-6 pt-[max(1rem,var(--sat))]">
+        <MascotSvg expression="happy" label="Напарник рядом" size={96} />
+        <div className="flex flex-col gap-2 text-center">
+          <h1 className="text-2xl font-bold">Отложили.</h1>
+          <p className="text-balance font-sans text-[0.95rem] leading-relaxed text-muted-foreground">
+            <EmphasisText text="Шаг ждёт тебя в *Делах*. Вернёшься, когда захочешь." />
+          </p>
+        </div>
+        <Link href="/app/deals" className="deal-card press flex w-full items-center gap-3 rounded-[20px] p-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <span className="line-clamp-3 min-w-0 flex-1 text-[16px] font-bold leading-snug [overflow-wrap:anywhere]">{task}</span>
+          <span className="shrink-0 font-mono text-[11px] uppercase tracking-widest text-muted-foreground">ждёт</span>
+        </Link>
+        <div className="mt-1 flex w-full flex-col gap-2.5">
+          <button
+            type="button"
+            onClick={() => {
+              backToStart()
+              setTask('')
+              setPhase('setup')
+            }}
+            onTouchStart={() => {}}
+            className="btn-chunky block w-full select-none rounded-[16px] outline-none"
+          >
+            <span className="btn-face flex h-[56px] items-center justify-center rounded-[16px] bg-primary px-6 text-[17px] font-bold text-primary-foreground">Взять другой шаг</span>
+          </button>
+          <Link href="/app" className="glass glass-interactive press flex h-12 items-center justify-center rounded-2xl text-sm font-semibold">
+            На сегодня всё
+          </Link>
+        </div>
+      </div>
+    )
+
   return (
-    <div className="relative z-10 mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center gap-3 px-4 pb-24 pt-4">
-      <MascotSvg expression="excited" action="celebrate" label="Напарник радуется" size={72} />
+    <div className="relative z-10 mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center gap-2 px-4 pb-3 pt-[max(0.75rem,var(--sat))]">
+      <MascotSvg expression="excited" action="celebrate" label="Напарник радуется" size={72} className="size-[clamp(52px,calc((100dvh-var(--sat))*0.2-78px),72px)]" />
       <div className="flex flex-col gap-2 text-center">
         <h1 className="text-2xl font-bold">
-          {firstEver ? 'Первое дело сдвинуто.' : endedEarly ? 'Ты начал.' : 'Сделано.'}
+          {firstEver ? 'Первое дело сдвинуто.' : unfinished ? 'Ты начал.' : 'Сделано.'}
         </h1>
         <p className="font-sans text-[0.95rem] leading-relaxed text-muted-foreground">
           <EmphasisText
             text={
               firstEver
                 ? `«${trimLabel(task, 40)}» — начато. А начать и есть самое трудное. Смотри, что выросло.`
-                : (doneVoice ?? fallbackVoice[endedEarly ? 'early-exit' : 'done'])
+                : (doneVoice ?? fallbackVoice[unfinished ? 'early-exit' : 'done'])
             }
           />
         </p>
@@ -2023,7 +2156,7 @@ function FocusScreens() {
             aria-disabled={!restRevealed}
             tabIndex={restRevealed ? undefined : -1}
             style={{ pointerEvents: restRevealed ? undefined : 'none' }}
-            className="group glass glass-interactive press flex w-full flex-col items-center gap-2 overflow-hidden rounded-2xl px-4 pb-4 pt-3 text-center"
+            className="group glass glass-interactive press flex w-full flex-col items-center overflow-hidden rounded-2xl px-3 pb-3.5 pt-1 text-center"
           >
             <RevealIsland
               landmarksUnlocked={grownElement.landmarksUnlocked}
@@ -2049,7 +2182,7 @@ function FocusScreens() {
 
       {/* План и кнопки появляются после того, как находка отыграла свой момент */}
       <motion.div
-        className="flex w-full flex-col items-center gap-3"
+        className="flex w-full flex-col items-center gap-2.5"
         initial={false}
         animate={{ opacity: restRevealed ? 1 : 0, y: restRevealed ? 0 : 12 }}
         transition={{ duration: 0.45, ease: 'easeOut' }}
@@ -2094,7 +2227,7 @@ function FocusScreens() {
       <>
       {/* Три карточки итога (Shimmer: Win / Action / Insight) — сразу после находки, до кнопок: сначала «что вышло»,
           потом «что дальше». Третью человек заполняет одним тапом, можно не отвечать */}
-      {restRevealed && !dayDone && <WinCards win={task} minutes={worked} next={nextUp.step} howWas={howWas} onHowWas={answerHowWas} />}
+      {restRevealed && !dayDone && <WinCards win={task} unfinished={unfinished} minutes={worked} next={nextUp.step} howWas={howWas} onHowWas={answerHowWas} />}
       {/* Этап 1 (research/24 C/A): «Как было?» по желанию, потом три пути — следующий шаг сразу с тем же котом /
           перерыв 5 минут / «на сегодня всё» + «когда следующий раз?». Раньше здесь были «план на завтра» и «ещё одна» */}
       {!dayDone ? (
@@ -2104,7 +2237,7 @@ function FocusScreens() {
             onClick={() => {
               setGrownElement(null)
               setDoneVoice(null)
-              setEndedEarly(false)
+              setUnfinished(false)
               if (nextUp.step) void start(nextUp.step)
               else {
                 setTask('')
@@ -2115,7 +2248,7 @@ function FocusScreens() {
             className="btn-chunky block w-full select-none rounded-[16px] text-left outline-none"
           >
             <span className="btn-face flex min-h-[56px] flex-col justify-center rounded-[16px] bg-primary px-5 py-2 text-primary-foreground">
-              <span className="text-[16px] font-bold">{nextUp.step ? 'Следующий шаг' : 'Ещё одна сессия'}</span>
+              <span className="text-[16px] font-bold">{unfinished ? 'Продолжить' : nextUp.step ? 'Следующий шаг' : 'Ещё одна сессия'}</span>
               {nextUp.step && <span className="line-clamp-1 text-[13px] opacity-80">«{trimLabel(nextUp.step, 60)}» · кот остаётся рядом</span>}
             </span>
           </button>

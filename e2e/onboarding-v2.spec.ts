@@ -134,6 +134,9 @@ test('финал первой сессии из знакомства ведёт 
   await page.keyboard.press('Enter')
   await expect(page).toHaveURL(/\/app\/session\?.*from=onb/)
   await expect(page.getByRole('timer')).toBeVisible({ timeout: 10_000 })
+  // первый шаг короткий: время ждёт «Поехали» (владелец 29.12); полсекунды после смены кнопки нажатия глушатся
+  await page.getByRole('button', { name: 'Поехали' }).click()
+  await page.waitForTimeout(600)
   await page.getByRole('button', { name: 'Сделал' }).click()
   await expect(page.getByRole('link', { name: 'Дальше', exact: true })).toHaveAttribute('href', /\/app\/start\/after\?m=relief&b=fear&s=work/, { timeout: 15000 })
 })
@@ -174,6 +177,8 @@ for (const height of [553, 650, 664, 844]) {
     await page.keyboard.press('Enter')
     const timer = page.getByText(/^\d\d:\d\d$/)
     await timer.waitFor({ timeout: 15000 })
+    // короткий шаг ждёт «Поехали» (владелец 29.12) — кнопки паузы и «Сделал» появляются после него
+    await page.getByRole('button', { name: 'Поехали' }).click()
     await page.waitForTimeout(1500) // въезд экрана (opacity 0 → 1)
     // текст таймера светлый: в его прямоугольнике должны быть яркие пиксели, а не тёмный фон
     const shot = (await timer.screenshot()).toString('base64')

@@ -359,6 +359,11 @@ export function markHome(hasStarts: boolean): void {
   }
 }
 
+/** «Сделаю позже»: старт не состоялся — остров от него не растёт */
+export function removeStart(id: string): void {
+  write(KEYS.starts, peekStarts().filter((s) => s.id !== id))
+}
+
 export async function updateStartMinutes(id: string, minutes: number): Promise<void> {
   const starts = await getStarts()
   const entry = starts.find((s) => s.id === id)
@@ -409,6 +414,8 @@ export type ActiveSession = {
   minutes: number
   task: string
   startId: string
+  /** короткий шаг ждёт «Поехали»: время ещё не пошло, старт не записан (startId пустой) */
+  waiting?: boolean
 }
 
 const isActiveSession: Guard<ActiveSession> = (v): v is ActiveSession =>
@@ -457,6 +464,13 @@ export async function getStepQueue(): Promise<StepQueue | null> {
 export async function saveStepQueue(task: string, steps: string[]): Promise<void> {
   const clean = steps.map((s) => s.trim()).filter(Boolean)
   write(STEP_QUEUE_KEY, clean.length > 0 ? { task, steps: clean } : null)
+}
+
+/** Шаг отложен или не закончен — возвращается в начало очереди своего дела */
+export async function returnQueueStep(task: string, step: string): Promise<void> {
+  const q = await getStepQueue()
+  if (!q || q.task.trim().toLowerCase() !== task.trim().toLowerCase() || q.steps.includes(step)) return
+  write(STEP_QUEUE_KEY, { task: q.task, steps: [step, ...q.steps] })
 }
 
 /** Шаг исполнен — очередь короче; пустая очередь очищается целиком */

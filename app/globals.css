@@ -2350,6 +2350,9 @@ textarea.field {
   field-sizing: content;
   max-height: 160px;
 }
+/* поля правки дела в «Делах»: одна строка — 48 px, длинный шаг растёт вниз */
+textarea.deal-edit-field { min-height: 48px; padding: 11px 14px; border-radius: 14px; overflow: hidden; }
+textarea.deal-edit-title { font-size: 17px; font-weight: 700; }
 /* поле с приставкой (стоит «ДЕЛО» перед текстом): рамка у обёртки, сам input прозрачный */
 .field-shell {
   display: flex;
@@ -2590,6 +2593,7 @@ html[data-tg-fs] .home-moon {
 .day-top > div:first-child > button { display: flex; }
 .day-chip:active { transform: translateY(1px); }
 .day-chip:focus-visible, .day-control:focus-visible > span, .day-done:focus-visible { outline: 3px solid var(--on); outline-offset: 2px; }
+.day-controls { margin-bottom: 0.75rem; }
 .day-control { display: flex; width: 4rem; flex-direction: column; align-items: center; gap: 7px; outline: none; -webkit-tap-highlight-color: transparent; }
 .day-control > span { display: grid; width: 54px; height: 54px; place-items: center; border-radius: 50%; background: var(--paper); color: var(--ink); border: 2.5px solid var(--ink); box-shadow: 0 4px 0 var(--ink); transition: transform 80ms, box-shadow 80ms; }
 .day-control > span[data-active] { background: #ffb26b; }
@@ -2598,6 +2602,16 @@ html[data-tg-fs] .home-moon {
 .day-control > em { font-style: normal; font-size: 13px; font-weight: 700; line-height: 1.1; color: var(--on); }
 .day-done { display: block; width: 100%; height: 58px; margin-bottom: 5px; border-radius: 18px; background: #a6e22e; color: var(--ink); border: 2.5px solid var(--ink); box-shadow: 0 5px 0 var(--ink); font-size: 19px; font-weight: 800; outline: none; transition: transform 80ms, box-shadow 80ms; -webkit-tap-highlight-color: transparent; }
 .day-done:active { transform: translateY(4px); box-shadow: 0 1px 0 var(--ink); }
+/* ответы под «Сделал» (29.12): «Начал, но не закончил» и тихая «Сделаю позже» — палец 44 px */
+.session-part { display: flex; width: 100%; min-height: 50px; margin-top: 12px; justify-content: center; font-size: 15.5px; }
+.session-later { display: block; width: 100%; height: 44px; margin-top: 4px; border-radius: 14px; font-size: 16px; font-weight: 800; color: var(--on, oklch(0.93 0.04 90)); outline: none; transition: opacity 80ms; -webkit-tap-highlight-color: transparent; }
+.session-later:active { opacity: 0.6; }
+.session-later:focus-visible { outline: 3px solid var(--on, var(--ring)); outline-offset: -3px; }
+@media (max-height: 600px) { .session-part { min-height: 44px; margin-top: 9px; } .session-later { height: 40px; margin-top: 2px; } }
+/* компьютер: кот на рисунке сидит низко — ряд под «Сделал» тоньше, чтобы кнопки таймера не легли на лапы */
+@media (min-width: 700px) and (min-aspect-ratio: 1/1) and (max-height: 860px) { .session-later { height: 32px; margin-top: 0; } .day-controls { margin-bottom: 4px; } }
+.focus-calm .session-part { background: transparent; box-shadow: none; border-width: 2px; border-color: var(--ink); color: var(--ink); transform: none; }
+.focus-calm .calm-note .text-primary { color: inherit; font-weight: 800; }
 
 /* воздух сцены: только transform и opacity */
 .day-air { position: absolute; inset: 0; overflow: hidden; }

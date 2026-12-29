@@ -22,6 +22,17 @@ for (const scene of ['night', 'glade', 'calm'])
     await page.waitForTimeout(500)
     const cdp = await page.context().newCDPSession(page)
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 })
+    // сколько кадров эта машина успевает за время переезда (0,76 с), пока кот просто сидит: с этим и сравниваем. Голое число
+    // («больше 8») мерило скорость раннера, а не плавность: на GitHub на том же коде выходило то 8, то 9 (29.12)
+    const idle = await page.evaluate(
+      () =>
+        new Promise<number>((res) => {
+          let n = 0
+          const t0 = performance.now()
+          const tick = () => (performance.now() - t0 >= 760 ? res(n) : (n++, requestAnimationFrame(tick)))
+          requestAnimationFrame(tick)
+        }),
+    )
     await page.evaluate(() => {
       type F = { x: number; y: number; w: number; same: boolean; poster: boolean; ui: boolean; flying: boolean }
       const w = window as unknown as { frames: F[] }
@@ -44,7 +55,7 @@ for (const scene of ['night', 'glade', 'calm'])
     await expect(page.getByRole('timer')).toBeVisible({ timeout: 10_000 })
     const frames = await page.evaluate(() => (window as unknown as { frames: { x: number; y: number; w: number; same: boolean; poster: boolean; ui: boolean; flying: boolean }[] }).frames)
     const fly = frames.filter((f) => f.flying)
-    expect(fly.length).toBeGreaterThan(8)
+    expect(fly.length, `в покое ${idle}, в пути ${fly.length}`).toBeGreaterThanOrEqual(Math.max(4, Math.floor(idle / 2)))
     expect(frames.every((f) => f.same && !f.poster), 'тот же холст, без постера').toBe(true)
     expect(fly.some((f) => f.ui), 'кнопки ждут, пока кот доедет').toBe(false)
     // всю дорогу — по прямой от старта к месту: ни один кадр не в стороне и не назад

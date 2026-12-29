@@ -17,6 +17,8 @@ test('новичок: лендинг → знакомство → первая �
   await expect(page).toHaveURL(/\/app\/session/)
   // автостарт от знакомства: сессия идёт без второго «старт» (пропуск в sessionStorage)
   await expect(page.getByRole('timer')).toBeVisible({ timeout: 10_000 })
+  // первый шаг короткий (до 5 минут): время ждёт «Поехали» (владелец 29.12)
+  await page.getByRole('button', { name: 'Поехали' }).click()
   await expect(page.getByRole('button', { name: 'Сделал' })).toBeVisible()
 
   await page.goto('/app')

@@ -2,8 +2,9 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { Eye, EyeOff, Image as ImageIcon, NotebookPen, Pause, Play } from 'lucide-react'
-import { DayControl, ScenePicker, ThoughtForm, useNightCovered, type FocusDayProps } from '@/components/focus-day'
+import { DayControl, ScenePicker, SessionAnswers, ThoughtForm, useNightCovered, type FocusDayProps } from '@/components/focus-day'
 import { FocusCat } from '@/components/focus-cat'
+import { EmphasisText } from '@/components/emphasis-text'
 import { SoundChip } from '@/components/sound-chip'
 import { asset } from '@/lib/asset-versions'
 
@@ -45,7 +46,7 @@ export function FocusCalm(p: Omit<FocusDayProps, 'scene'> & { secondsLeft: numbe
   return (
     <div className="focus-day focus-calm contents" data-arriving={starting ? '' : undefined}>
       <div className={`pointer-events-none fixed inset-0 z-0 calm-paper ${fade}`} data-day-scene="calm" data-top="#e4dac8" data-bottom="#e4dac8" />
-      <div className="relative z-10 mx-auto flex w-full max-w-md flex-1 flex-col items-center px-4 pt-[max(0.75rem,var(--sat))] pb-[max(1rem,var(--sab))]">
+      <div className="relative z-10 mx-auto flex w-full max-w-md flex-1 flex-col items-center px-4 pt-[max(0.75rem,var(--sat))] pb-[max(0.375rem,var(--sab))]">
         <h1 className="sr-only">{starting ? 'Напарник садится рядом' : 'Идёт фокус-сессия'}</h1>
         <div className="calm-fade day-top flex min-h-11 w-full items-center justify-between" data-on={shown && !starting ? '' : undefined}>
           <SoundChip value={p.sound} onChange={p.onSound} />
@@ -71,7 +72,7 @@ export function FocusCalm(p: Omit<FocusDayProps, 'scene'> & { secondsLeft: numbe
             <span style={{ transform: `scaleX(${1 - p.progress})` }} />
           </div>
           <div className="flex h-[60px] w-full items-center justify-center">
-            {p.thoughtOpen ? <ThoughtForm value={p.thought} onChange={p.onThought} onSave={p.onThoughtSave} /> : <p className="calm-note">{paused ? 'На паузе' : ''}</p>}
+            {p.thoughtOpen ? <ThoughtForm value={p.thought} onChange={p.onThought} onSave={p.onThoughtSave} /> : <p className="calm-note">{p.timeUp || p.waiting ? <EmphasisText text={p.line} /> : paused ? 'На паузе' : ''}</p>}
           </div>
           <div role="img" aria-label="Напарник тихо сидит рядом" className="calm-cat">
             {/* приезжает живой кот и садится в свою неподвижную картинку: закрыл глаза — и тишина */}
@@ -82,7 +83,7 @@ export function FocusCalm(p: Omit<FocusDayProps, 'scene'> & { secondsLeft: numbe
         </div>
 
         <div className="w-full">
-          <div className="calm-fade mb-3 flex items-start justify-center gap-6" data-on={shown && !starting ? '' : undefined}>
+          {!p.timeUp && !p.waiting && <div className="calm-fade mb-3 flex items-start justify-center gap-6" data-on={shown && !starting ? '' : undefined}>
             <DayControl label="+5 мин" ariaLabel="Добавить пять минут" onClick={p.onPlusFive}>
               <span className="text-[15px] font-extrabold">+5</span>
             </DayControl>
@@ -92,10 +93,11 @@ export function FocusCalm(p: Omit<FocusDayProps, 'scene'> & { secondsLeft: numbe
             <DayControl label="мысль" ariaLabel="Отвлёкся: записать мысль на потом" onClick={p.onThoughtToggle} active={p.thoughtOpen}>
               <NotebookPen className="size-[20px]" aria-hidden="true" />
             </DayControl>
-          </div>
-          <button type="button" onClick={p.onDone} disabled={starting} onTouchStart={() => {}} className="day-done sui">
-            Сделал
+          </div>}
+          <button type="button" onClick={p.waiting ? p.onGo : p.onDone} disabled={starting} onTouchStart={() => {}} className="day-done sui">
+            {p.waiting ? 'Поехали' : 'Сделал'}
           </button>
+          <SessionAnswers timeUp={p.timeUp} onPart={p.onPart} onLater={p.onLater} />
         </div>
       </div>
       <ScenePicker open={picker} value="calm" onClose={() => setPicker(false)} onPick={p.onScene} />
