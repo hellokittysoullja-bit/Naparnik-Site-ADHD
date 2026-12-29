@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { dayKey, nextTimes, planDate, planDay, saidDay, wallAt, whenToday } from '@/lib/plan-when'
+import { dayKey, nextTimes, onDay, planDate, planDay, saidDay, wallAt, whenToday } from '@/lib/plan-when'
 
 /** №2 (29.12): «Сегодня вечером» ложилось на завтра, утром кот говорил «в Завтра утром» */
 const at = (s: string) => new Date(s)
@@ -90,6 +90,28 @@ describe('кнопки «Когда следующий раз?»', () => {
         const want = /^Сегодня/.test(t) || h < 5 ? dayKey(now) : dayKey(next)
         expect(day, `${h}:30 «${t}»`).toBe(want)
       }
+    }
+  })
+})
+
+describe('«план на …» называет настоящий день, а не всегда «завтра»', () => {
+  it.each([
+    ['2026-12-29', 'сегодня'],
+    ['2026-12-30', 'завтра'],
+    ['2026-12-31', 'послезавтра'],
+    ['2027-01-01', 'пятницу'],
+    ['2027-01-04', 'понедельник'],
+    // через неделю день недели уже не говорит, какой именно
+    ['2027-01-05', '5 января'],
+    ['2027-01-15', '15 января'],
+    ['2026-12-20', '20 декабря'],
+    ['не дата', 'завтра'],
+    ['', 'завтра'],
+  ])('%s → «на %s»', (day, want) => expect(onDay(day, at(DAY))).toBe(want))
+  it('поздним вечером и ночью день тот же, что у самого плана', () => {
+    for (const t of ['2026-12-29T23:50:00', NIGHT]) {
+      const now = at(t)
+      expect(onDay(planDate('завтра утром', now), now), t).toBe(t === NIGHT ? 'сегодня' : 'завтра')
     }
   })
 })

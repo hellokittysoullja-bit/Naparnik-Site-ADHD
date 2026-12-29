@@ -26,7 +26,8 @@ import {
   type Plan,
 } from "@/lib/memory";
 import { focusHref, stillOpen } from "@/lib/deals";
-import { whenToday } from "@/lib/plan-when";
+import { onDay, whenToday } from "@/lib/plan-when";
+import { botCalls, peekTgState } from "@/lib/tg-link";
 import {
   ISLAND_ELEMENT_NAMES,
   ISLAND_POOL,
@@ -102,6 +103,7 @@ function buildFirstWord(
   companionName: string | null,
   intro: IntroChoice = null,
   lastFindName: string | null = null,
+  botWrites = false,
 ): FirstWord {
   const hour = now.getHours();
   // Ночь отделена от вечера. Прежнее `hour >= 18 || hour < 4` называло
@@ -210,14 +212,15 @@ function buildFirstWord(
   // План на завтра уже положен, сейчас день — подтверждение
   if (plan && !isLate) {
     return {
-      greeting: `На завтра у нас уже лежит план: «${plan.task}». А *сегодня* можно ничего не доказывать. Хочешь — поболтаем, хочешь — начнём что-то маленькое.`,
+      greeting: `На ${onDay(plan.forDate, now)} у нас уже лежит план: «${plan.task}». А *сегодня* можно ничего не доказывать. Хочешь — поболтаем, хочешь — начнём что-то маленькое.`,
       actionStep: null,
     };
   }
 
   if (plan && isLate) {
     return {
-      greeting: `План на завтра уже готов: «${plan.task}», *первый шаг* — ${plan.firstStep.toLowerCase()}. Утром ${companionName ?? "я"} напишу первым. Можешь спать спокойно.`,
+      // «напишу первым» — только когда бот правда напишет (№165)
+      greeting: `План на ${onDay(plan.forDate, now)} уже готов: «${plan.task}», *первый шаг* — ${plan.firstStep.toLowerCase()}. ${botWrites ? "Напишу тебе в Telegram" : "Он ждёт тебя здесь"}. Можешь спать спокойно.`,
       actionStep: null,
     };
   }
@@ -328,7 +331,7 @@ function readHomeData() {
     queuedTask: queued ? (queue?.task ?? null) : null,
     rareFound: finds.filter((f) => f.rarity === "rare").length,
     pityRipe: pity >= 5,
-    firstWord: buildFirstWord(plan, patterns, new Date(), name, intro, lastFind),
+    firstWord: buildFirstWord(plan, patterns, new Date(), name, intro, lastFind, botCalls() && peekTgState().active),
     stats: patterns,
     companionName: name,
   };

@@ -12,7 +12,6 @@ import { MascotDoll as MascotSvg } from '@/components/mascot-doll'
 import { EmphasisText } from '@/components/emphasis-text'
 import { RevealIsland, type RevealNewItem } from '@/components/reveal-island'
 import { ChevronLeft, Eye, EyeOff, Image as ImageIcon, LayoutList, NotebookPen, Pause, Play, Sparkles, Timer } from 'lucide-react'
-import dynamic from 'next/dynamic'
 import { SoundChip, type SoundChoice } from '@/components/sound-chip'
 import { CALM_CAT, FocusCalm } from '@/components/focus-calm'
 import { FLIGHT_MS, FocusCat, FocusCatStage, useFocusCat } from '@/components/focus-cat'
@@ -24,11 +23,14 @@ import type { Fineness } from '@/components/breakdown-prefs'
 import type { Template } from '@/lib/templates'
 
 // Листы, карточки итога и напоминание нужны не всем и не сразу: грузятся отдельно, когда до них дошло дело.
-// Иначе первый пакет кода Фокуса вырастал на 16 КБ и выходил за предел (e2e/bundle-budget.spec.ts)
-const TemplatesSheet = dynamic(() => import('@/components/templates-sheet').then((m) => m.TemplatesSheet), { ssr: false })
-const WinCards = dynamic(() => import('@/components/win-cards').then((m) => m.WinCards), { ssr: false })
-const TimeDialSheet = dynamic(() => import('@/components/time-dial-sheet').then((m) => m.TimeDialSheet), { ssr: false })
-const TgRemind = dynamic(() => import('@/components/tg-remind').then((m) => m.TgRemind), { ssr: false })
+// Иначе первый пакет кода Фокуса вырастал на 16 КБ и выходил за предел (e2e/bundle-budget.spec.ts). Качаются заранее, в
+// простое, и без сети экран не роняют (lib/lazy-part.ts)
+const TemplatesSheet = lazyPart(() => import('@/components/templates-sheet').then((m) => m.TemplatesSheet))
+const WinCards = lazyPart(() => import('@/components/win-cards').then((m) => m.WinCards))
+const TimeDialSheet = lazyPart(() => import('@/components/time-dial-sheet').then((m) => m.TimeDialSheet))
+const TgRemind = lazyPart(() => import('@/components/tg-remind').then((m) => m.TgRemind))
+const pauseNotes = lazyCode(() => import('@/lib/pause-note'))
+const calendar = lazyCode(() => import('@/lib/calendar'))
 const FINENESS_KEY = 'naparnik:fineness'
 function readFineness(): Fineness {
   try {
@@ -82,11 +84,14 @@ import { FIRST_MINUTES } from '@/lib/onboarding'
 import { trackEvent } from '@/lib/events'
 import { withAttribution } from '@/lib/visitor'
 import { keepAwake } from '@/lib/keep-awake'
+import { lazyCode, lazyPart, warm } from '@/lib/lazy-part'
+import { botCalls, warmTgState } from '@/lib/tg-link'
 import {
   addCard,
   addThought,
   dealIdOf,
   inFull,
+  inField,
   insertStep,
   keepStep,
   keptLine,
@@ -304,6 +309,8 @@ const LEAVE_MS = 130
 
 // пауза (владелец 29.12): сколько угодно раз, время стоит, через 10 минут кот зовёт обратно
 const PAUSE_LINE = 'Можешь отдохнуть, я *напомню*.'
+// бот не позовёт — напомнит только открытый экран (он в паузу не гаснет, keepAwake): так и говорим (№165)
+const PAUSE_STAY = 'Можешь отдохнуть. Не закрывай меня, и я *напомню*.'
 const PAUSE_BACK = 'Я тут. *Продолжим* с того же места?'
 const PAUSE_REMIND_MS = 10 * 60_000
 
@@ -631,7 +638,7 @@ function FocusScreens() {
   }
   /** В поле список: берём первое, остальные ложатся в «Дела» — кот сказал об этом ещё до нажатия */
   function takeFirst(text: string): string {
-    const [first, ...rest] = listOf(text)
+    const [first, ...rest] = inField(text, listOf)
     if (!rest.length) return text
     upsertDeals(rest)
     clearDraft('focus')
@@ -641,7 +648,7 @@ function FocusScreens() {
   /** Первое дробление дела: готовое дело — шаги сразу, иначе модель. Одно и то же с Дома, из «Дел», «Не могу начать» и кнопкой здесь */
   function requestBreak(from: string = task) {
     if (trouble(from)) return
-    if (!breakable(listOf(from)[0] ?? '')) return setBreakNote(BREAK_TOO_SHORT)
+    if (!breakable(inField(from, listOf)[0] ?? '')) return setBreakNote(BREAK_TOO_SHORT)
     const text = takeFirst(from)
     const mine = planOf(text)
     if (mine?.own) return showPlan(mine)
@@ -1095,6 +1102,11 @@ function FocusScreens() {
   // фон кольца — свой у каждой сессии; после обновления страницы — тот же
   const [ring, setRing] = useState(() => (autoStart && !restored ? upcomingRing() : currentRing()))
   const dayKey = day?.key
+  // листы, итог и напоминание — заранее: сеть может пропасть посреди сессии (lib/lazy-part.ts)
+  useEffect(() => {
+    warm()
+    warmTgState()
+  }, [])
   useEffect(() => {
     if (phase !== 'setup') return
     if (dayKey === 'snow') preloadScene(() => GARLAND)
@@ -1166,6 +1178,7 @@ function FocusScreens() {
   // Момент паузы лежит в памяти: закрыл приложение — время всё равно стоит
   const pausedAtRef = useRef<number | null>(restored?.pausedAt ?? null)
   const [paused, setPaused] = useState(!!restored?.pausedAt)
+  const [rest, setRest] = useState(() => (restored?.pausedAt && botCalls() ? PAUSE_LINE : PAUSE_STAY))
   const pauseNoteRef = useRef<Promise<string | null>>(Promise.resolve(restored?.pauseNote ?? null))
   // пауза дольше 10 минут — кот зовёт обратно; вернулся к такой паузе — зовёт сразу
   const [calling, setCalling] = useState(() => !!restored?.pausedAt && Date.now() - restored.pausedAt >= PAUSE_REMIND_MS)
@@ -1326,7 +1339,7 @@ function FocusScreens() {
     : tellWanted && wanted
       ? wantedLine(wanted)
       : paused
-      ? PAUSE_LINE
+      ? rest
       : backFromDrift
         ? 'Я тут. *Продолжаем?*'
         : cheering
@@ -1337,8 +1350,8 @@ function FocusScreens() {
     if (phase !== 'running') return
     if (event) setBubble({ text: event, on: true })
     // сняли с паузы раньше 4 секунд — «Можешь отдохнуть» уже неправда
-    else setBubble((b) => (b?.on && b.text === PAUSE_LINE ? { ...b, on: false } : b))
-  }, [phase, event])
+    else setBubble((b) => (b?.on && b.text === rest ? { ...b, on: false } : b))
+  }, [phase, event, rest])
   // событие важнее реплики по ходу: пришедшая с сервера «Я рядом» не затирает «Сначала закроем это»
   const eventRef = useRef(event)
   useLayoutEffect(() => {
@@ -1373,7 +1386,7 @@ function FocusScreens() {
 
   /** Пауза кончилась (продолжил, закончил или отложил): кот больше не зовёт, и бот тоже */
   function endPause() {
-    if (pausedAtRef.current) void pauseNoteRef.current.then((note) => (note ? import('@/lib/pause-note').then((m) => m.dropPauseNote(note)).catch(() => {}) : undefined))
+    if (pausedAtRef.current) void pauseNoteRef.current.then((note) => (note ? pauseNotes().then((m) => m.dropPauseNote(note)).catch(() => {}) : undefined))
     pauseNoteRef.current = Promise.resolve(null)
     pausedAtRef.current = null
     callingRef.current = false
@@ -1745,10 +1758,15 @@ function FocusScreens() {
     // цифры — ровно на миг паузы: после закрытия приложения будут те же самые
     setSecondsLeft(Math.max(0, Math.ceil(totalRef.current - (at - startedAtRef.current) / 1000)))
     void keepSession()
-    pauseNoteRef.current = import('@/lib/pause-note').then((m) => m.askPauseNote()).catch(() => null)
+    const promised = botCalls()
+    setRest(promised ? PAUSE_LINE : PAUSE_STAY)
+    pauseNoteRef.current = pauseNotes().then((m) => m.askPauseNote()).catch(() => null)
     // номер напоминания — в память: закрыл приложение, вернулся и продолжил — отменить его всё ещё можно
     void pauseNoteRef.current.then((note) => {
-      if (note && pausedAtRef.current === at) void keepSession(note)
+      if (pausedAtRef.current !== at) return
+      if (note) void keepSession(note)
+      // чат отвязали, бота выключили, сети нет — обещание поправляем сразу
+      else if (promised) setRest(PAUSE_STAY)
     })
   }
   function plusFive() {
@@ -1821,7 +1839,7 @@ function FocusScreens() {
     const staging = waiting || !!reveal
     // шаг пришёл со своим временем (из «Дел», с прошлого финала): вместо ряда 5/15/25/45 — его минуты на кнопке у старта (№5)
     const dial = !!preset && !deal
-    const list = deal || preset ? 1 : listOf(task).length
+    const list = deal || preset ? 1 : inField(task, listOf).length
     const line = help
       ? help.line
       : breakNote
@@ -2693,7 +2711,7 @@ function FocusScreens() {
             {nextTime.startsWith('Завтра') && (
               <button
                 type="button"
-                onClick={() => void import('@/lib/calendar').then((m) => m.downloadIcs(nextTime.toLowerCase(), nextTime === 'Завтра утром' ? '09:00' : '19:00', nextUp.step ?? task))}
+                onClick={() => void calendar().then((m) => m.downloadIcs(nextTime.toLowerCase(), nextTime === 'Завтра утром' ? '09:00' : '19:00', nextUp.step ?? task))}
                 className="press mx-auto mt-2 inline-flex h-11 items-center rounded-full border border-white/10 px-4 text-[13px] font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 Добавить в календарь

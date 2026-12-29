@@ -115,3 +115,44 @@ describe('бот без ИИ: дело — в шаги, остальное — �
     expect(r.texts()).toEqual([T.forwardedNoAi])
   })
 })
+
+describe('бот без ИИ разбивает любое дело и честно говорит, что план простой (№164)', () => {
+  /** настоящая разбивка сервера, а не заглушка: ключей в тестах нет, модель молчит */
+  const real = async () => {
+    const { breakdown } = await import('@/lib/ai/agents/breakdown')
+    const r = rig()
+    r.deps.breakdown = async (task) => {
+      const b = await breakdown({ task })
+      if (b.kind === 'care') return { steps: [], fallback: false, care: b.reply }
+      return b.kind === 'steps' ? { steps: b.steps, fallback: b.source === 'fallback', title: b.title, simple: b.source === 'simple' } : { steps: [], fallback: true }
+    }
+    return r
+  }
+  it('дела нет в базе — простой план с припиской; есть — план базы без неё', async () => {
+    const r = await real()
+    await r.msg('Разбей собрать дирижабль из спичек')
+    const odd = r.sent.map((s) => String(s.body.text ?? '')).join('\n')
+    expect(odd).toContain(T.simplePlan)
+    expect(odd.toLowerCase()).toContain('собрать дирижабль из спичек')
+    expect((await r.user())?.steps?.length).toBeGreaterThanOrEqual(3)
+    const known = await real()
+    await known.msg('Разбей помыть посуду')
+    const base = known.sent.map((s) => String(s.body.text ?? '')).join('\n')
+    expect(base).not.toContain(T.simplePlan)
+    expect((await known.user())?.steps?.length).toBeGreaterThanOrEqual(3)
+  })
+  it('длинное дело не роняет бота: план есть, слова человека на месте', async () => {
+    const long = `Разбей ${'собрать документы на визу и ничего не забыть, '.repeat(60)}`
+    const r = await real()
+    await r.msg(long.slice(0, 4096))
+    expect((await r.user())?.steps?.length).toBeGreaterThanOrEqual(3)
+    expect((await r.user())?.task?.toLowerCase()).toContain('собрать документы на визу')
+    for (const s of r.sent) expect(String(s.body.text ?? '').length).toBeLessThanOrEqual(4096)
+  })
+  it('набор букв — просьба, а не план', async () => {
+    const r = await real()
+    await r.msg('Разбей фывапролд ывап')
+    expect((await r.user())?.steps ?? []).toEqual([])
+    expect(r.sent.map((s) => String(s.body.text ?? '')).join('\n')).not.toContain(T.simplePlan)
+  })
+})

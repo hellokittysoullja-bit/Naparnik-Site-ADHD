@@ -4,6 +4,7 @@ import { BLOCKER_KEYS, MOTIVE_KEYS, findsLabel, homeChips, homeExample, homeHint
 import { LANDMARK_COUNT } from '@/lib/island-elements'
 import { getActiveSession, getUnseenWorldCount, peekFinds, peekProfile, getStarts, sessionBadge } from '@/lib/memory'
 import { RIDGE, moonPhase, phaseForHour } from '@/lib/sky'
+import { readDraft } from '@/lib/draft'
 
 /**
  * Скрипт первого кадра /app (lib/app-prepaint.ts) обязан поставить РОВНО то, что потом покажут React-компоненты: иначе
@@ -145,6 +146,25 @@ describe('первый кадр /app совпадает с тем, что пок
   it('строка для HTML — та же функция: исходный текст работает сам по себе', async () => {
     await check({ ...answers({ sphere: 'message', blocker: 'tired', motive: 'proof' }), 'naparnik:finds': JSON.stringify([find(1)]), 'naparnik:starts': JSON.stringify([start(1)]) }, true)
     expect(prepaintScript()).not.toMatch(/<\/script/i)
+  })
+  it('Дом: недописанное дело стоит в поле с первого кадра — то же, что покажет экран (№34)', async () => {
+    const drafts: unknown[] = [
+      { text: 'купить батарейки', at: Date.now() },
+      { text: 'вчерашнее', at: Date.now() - 25 * 3_600_000 },
+      { text: '', at: Date.now() },
+      { text: 'без времени' },
+      { text: 5, at: Date.now() },
+      { text: '«кавычки», </script> и 😀', at: Date.now() - 1000 },
+      'строка',
+      null,
+    ]
+    for (const viaScript of [false, true])
+      for (const d of drafts) {
+        const { input } = await run({ 'naparnik-draft:home': JSON.stringify(d) }, viaScript)
+        expect((input as { value?: string }).value ?? '', JSON.stringify(d)).toBe(readDraft('home'))
+      }
+    const { input } = await run({ 'naparnik-draft:home': '{битый' })
+    expect((input as { value?: string }).value ?? '').toBe('')
   })
   it('хранилище бросает (Safari с блокировкой cookie): небо по часу, остальное — как без памяти', () => {
     const html = fakeHtml()

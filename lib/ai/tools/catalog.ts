@@ -94,7 +94,7 @@ export const tools = new ToolRegistry()
     description: 'Сохранить план на завтра, когда он согласован с человеком. Вызывай один раз, с самым важным делом.',
     input: savePlanInput,
     executor: 'client',
-    clientResult: 'План сохранён. Утром напомнишь про первый шаг.',
+    clientResult: 'План сохранён. Обещай написать первым, только если напоминания в Telegram подключены.',
     tasks: ['chat'],
   })
   .register({

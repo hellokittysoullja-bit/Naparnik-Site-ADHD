@@ -47,7 +47,9 @@ for (const from of ['Дом', 'Фокус: «Раздробить»', 'Фоку�
       await expect(button(page, /Время на первый шаг: 6 мин/)).toBeVisible()
       await button(page, /^Начали/).click()
     }
-    await expect.poll(async () => await session(page)).toMatchObject({ task: 'Помыть только чашки', deal: 'own', minutes: 6 })
+    // «Начали» без разбивки — сессия на всё дело, как человек и написал, но это то же самое дело, а не новое рядом
+    const want = from === 'Фокус: «Начали»' ? { task: 'Помыть посуду!', deal: 'own', minutes: 25 } : { task: 'Помыть только чашки', deal: 'own', minutes: 6 }
+    await expect.poll(async () => await session(page)).toMatchObject(want)
     expect(asked).toHaveLength(0)
     expect(await deals(page)).toHaveLength(1)
     expect(await steps(page)).toEqual(['+Включить музыку', 'Помыть только чашки', 'Остальное'])
@@ -66,8 +68,9 @@ test('шаг, поправленный «Своими словами», — то
   await expect(page.locator('[data-rv-card]')).toContainText('Собрать чашки со стола')
   expect(await steps(page)).toEqual(['Собрать чашки со стола', 'Замочить', 'Помыть'])
   await button(page, /^Начали/).click()
-  const go = button(page, 'Поехали')
-  if (await go.isVisible({ timeout: 3000 }).catch(() => false)) await go.click()
+  await button(page, 'Поехали').click()
+  // на месте «Поехали» встаёт «Сделал»: полсекунды касания не в счёт (muteTaps)
+  await page.waitForTimeout(700)
   await button(page, 'Сделал').click()
   await expect.poll(() => steps(page)).toEqual(['+Собрать чашки со стола', 'Замочить', 'Помыть'])
   await expect(button(page, /Следующий шаг.*Замочить/)).toBeVisible()
@@ -114,9 +117,8 @@ test('дело без шагов закрывается в «Делах» одн
     { id: 'b', title: 'Купить хлеб', createdAt: 1, steps: [] },
   ])
   await page.goto('/app/deals')
-  const mark = page.getByRole('checkbox', { name: /Позвонить маме/ }).or(button(page, /Позвонить маме.*сделано|Сделано.*Позвонить маме|Отметить.*Позвонить маме/i)).first()
-  await expect(mark).toBeVisible()
-  await mark.click()
+  await button(page, /^Позвонить маме/).first().click()
+  await page.getByRole('checkbox', { name: 'Позвонить маме' }).click()
   await expect.poll(async () => (await deals(page)).find((d) => d.id === 'a')?.steps).toEqual([{ text: 'Позвонить маме', done: true }])
   await page.reload()
   await expect(page.getByText(/Сделано · 1/)).toBeVisible()

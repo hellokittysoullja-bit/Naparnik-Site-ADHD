@@ -90,13 +90,17 @@ test('«Вывали всё»: на чувство и на пустое «и» �
   await silent(page)
   await page.goto('/app/deals')
   const dump = page.locator('#dump')
-  for (const text of ['мне плохо', 'привет', '...', 'и', 'так всё достало', 'дело']) {
+  for (const text of ['мне плохо', 'привет', 'и', 'так всё достало', 'дело']) {
     await dump.fill(text)
     await expect(page.locator('[data-cat-answer]'), text).toBeVisible()
     await expect(page.getByRole('button', { name: 'Положить в Дела' }), text).toBeDisabled()
     // слова остались в поле: ничего не стёрто
     await expect(dump).toHaveValue(text)
   }
+  // одни знаки — слов ещё нет: кот молчит, но и дела не выходит
+  await dump.fill('...')
+  await expect(page.locator('[data-cat-answer]')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Положить в Дела' })).toBeDisabled()
   expect(await titles(page)).toEqual([])
 })
 
@@ -126,8 +130,8 @@ for (const from of ['Дом', 'Фокус', 'Дела'] as const)
     await silent(page)
     if (from === 'Дом') {
       await page.goto('/app')
-      // одно дело, а не список: точки с запятой внутри него заменены, чтобы кот не резал фразу
-      await page.locator('#home-task').fill(LONG.replaceAll(';', ' и').replaceAll(',', ' и').replaceAll(':', ''))
+      // одно дело, а не список: без «;», запятых и «ещё», по которым Дом делит набранное на дела
+      await page.locator('#home-task').fill(LONG.replaceAll(/[;,] (?:а ещё )?/g, ' и ').replaceAll(':', ''))
       await page.getByRole('link', { name: 'Разломать на шаг' }).click()
     } else if (from === 'Фокус') {
       await page.goto('/app/session')
@@ -178,17 +182,17 @@ test('правка дела переживает «Назад», другой э
     await page.getByRole('button', { name: 'Изменить дело' }).click()
   }
   await openEditor()
-  await page.getByLabel('Шаг 2').fill('Написать введение и выводы')
+  await page.getByRole('textbox', { name: 'Шаг 2', exact: true }).fill('Написать введение и выводы')
   // ушёл на Дом и вернулся — форма открыта, слова на месте
   await nav(page, 'Дом').click()
   await nav(page, 'Дела').click()
-  await expect(page.getByLabel('Шаг 2')).toHaveValue('Написать введение и выводы')
+  await expect(page.getByRole('textbox', { name: 'Шаг 2', exact: true })).toHaveValue('Написать введение и выводы')
   await page.reload()
-  await expect(page.getByLabel('Шаг 2')).toHaveValue('Написать введение и выводы')
+  await expect(page.getByRole('textbox', { name: 'Шаг 2', exact: true })).toHaveValue('Написать введение и выводы')
   await page.getByRole('button', { name: 'Готово' }).click()
   await expect.poll(async () => (await deals(page))[0].steps).toEqual([{ text: 'Открыть файл', done: true }, { text: 'Написать введение и выводы' }])
   await openEditor()
-  await expect(page.getByLabel('Шаг 2')).toHaveValue('Написать введение и выводы')
+  await expect(page.getByRole('textbox', { name: 'Шаг 2', exact: true })).toHaveValue('Написать введение и выводы')
 })
 
 test('мысль посреди сессии не пропадает: другой экран, обновление, конец сессии (№57)', async ({ page }) => {

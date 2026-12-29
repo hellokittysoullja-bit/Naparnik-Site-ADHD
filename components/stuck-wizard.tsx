@@ -165,7 +165,10 @@ export function StuckWizard() {
   const closeHelp = () => (help === opened ? leave() : setHelp(null));
   const [stage, setStage] = useState<0 | 1 | 2>(0);
   const [kind, setKind] = useState<Kind | null>(null);
-  const [word, setWord] = useState("");
+  // ответ помнится по каждой причине: вернулся к списку и выбрал её снова — слова на месте (№34)
+  const [words, setWords] = useState<Partial<Record<Kind, string>>>({});
+  const word = (kind && words[kind]) ?? "";
+  const setWord = (w: string) => kind && setWords((all) => ({ ...all, [kind]: w }));
   const [picked, setPicked] = useState<string | null>(null);
   const [left, setLeft] = useState(0);
   // каждый заход — со следующего вопроса; счётчик живёт на устройстве. Номер считается ДО первого кадра: раньше первым
@@ -216,13 +219,13 @@ export function StuckWizard() {
   const choose = (k: Kind) => {
     hapticThreshold();
     setKind(k);
-    setWord(k === "unclear" && !task ? readDraft(DRAFT) : "");
-    setPicked(null);
+    if (k === "unclear" && !task) setWords((all) => ({ ...all, [k]: all[k] ?? readDraft(DRAFT) }));
+    if (k !== kind) setPicked(null);
     setStage(1);
   };
   const restart = () => {
     setKind(null);
-    setWord("");
+    setWords({});
     setPicked(null);
     setStage(0);
     setOpener((n) => (n + 1) % OPENERS.length);

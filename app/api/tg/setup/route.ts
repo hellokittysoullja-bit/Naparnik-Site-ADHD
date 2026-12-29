@@ -1,4 +1,5 @@
 import { rateLimit } from '@/lib/api-guard'
+import { canCall, idleCommands } from '@/lib/tg/ready'
 import { getStore } from '@/lib/tg/store'
 import { ensureSchedule } from '@/lib/tg/qstash'
 import { botToken, tg, webhookSecret } from '@/lib/tg/telegram'
@@ -53,12 +54,14 @@ export async function GET(req: Request) {
     secret_token: webhookSecret(),
     allowed_updates: ['message', 'callback_query'],
   })
-  await tg('setMyCommands', { commands: COMMANDS })
+  const { persistent } = getStore()
+  // в меню только то, что бот сейчас правда умеет (lib/tg/ready.ts); подключили память и расписание — открыть ссылку ещё раз
+  const idle = idleCommands(canCall(), persistent)
+  await tg('setMyCommands', { commands: COMMANDS.filter((c) => !idle.includes(c.command)) })
   // кнопка слева от поля ввода во всех чатах бота открывает сайт целиком как мини-апп (21.11)
   const menu = await tg('setChatMenuButton', { menu_button: { type: 'web_app', text: MINI_APP_TEXT, web_app: { url: `${site}/` } } })
   lines.push(hook ? `✅ Бот @${me.username} подключён: отвечает на сообщения.` : '❌ Не удалось подключить вебхук — смотри логи Vercel.')
   lines.push(menu ? `✅ Кнопка «${MINI_APP_TEXT}» в боте открывает сайт как мини-апп.` : '❌ Telegram не принял кнопку мини-аппа — смотри логи Vercel.')
-  const { persistent } = getStore()
   lines.push(
     persistent
       ? '✅ Память бота (Upstash Redis) подключена.'

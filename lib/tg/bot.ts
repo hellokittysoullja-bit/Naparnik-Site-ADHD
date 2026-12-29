@@ -6,6 +6,8 @@ import { startOf, stepHref } from '@/lib/break-task'
 import { careOf, careText, CARE, type Care } from '@/lib/care'
 import { checkInput } from '@/lib/ai/guards/input'
 import { scriptedReply } from '@/lib/scripted-companion'
+import type { RemindAsk } from '@/lib/remind-ask'
+import { idleCommands } from './ready'
 import { plainText } from '@/lib/emphasis'
 import { EMPTY_SNAPSHOT } from '@/lib/ai/memory/provider'
 import { linkCode } from './link'
@@ -190,6 +192,10 @@ export type Deps = {
   sign: (value: string) => string
   /** минуты на каждый шаг дела — та же estimate() (lib/ai/agents/estimate.ts), что у /api/estimate на сайте */
   estimate?: (title: string, steps: string[]) => number[]
+  /** бот умеет писать первым (lib/tg/ready.ts). false — не обещает ни «напишу в 10», ни «буду звать» (№165) */
+  calls?: boolean
+  /** память бота переживает перезапуск сервера: без неё «как мне с тобой говорить» забылось бы к вечеру */
+  keeps?: boolean
 }
 
 type Button = { text: string; callback_data?: string; url?: string; style?: 'primary' | 'success' | 'danger' }
@@ -321,6 +327,14 @@ export const T = {
   notLinked: 'Этот чат и так не связан с сайтом.',
   planSaved: (step: string, h: number, tz: number, day = '') => `Записал. Напишу ${day}в ${hh(h)} ${tzLabel(tz)} и позову на шаг «${step}».`,
   planSavedNoHour: (step: string) => `Записал шаг «${step}». Скажи, во сколько позвать?`,
+  /** память и расписание на сервере не подключены: первым бот не напишет, и обещать этого нельзя (№165) */
+  noCalls: 'Писать первым я пока не умею. Напиши мне в любое время, и сядем за дело вместе.',
+  noCallsOff: 'Первым я и так не пишу, только отвечаю. Напиши в любое время, я тут.',
+  remindNoCalls: 'Напомнить сам я пока не умею. Поставь будильник, так надёжнее. А начать помогу в любую минуту, просто напиши.',
+  remindWhat: 'О чём напомнить и когда? Напиши одной фразой, например: напомни завтра в 10 позвонить врачу.',
+  planNoCalls: (step: string) => `Твой шаг: «${step}». Писать первым я пока не умею, так что загляни сюда, когда будет время.`,
+  /** кнопка под шагом старого плана, а план не сохранился */
+  lostPlan: 'Я отвлёкся и потерял, на чём мы остановились. Напиши дело ещё раз, и разломаю его снова.',
   forgotten: 'Готово, стёр всё, что знал: дело, шаг, время напоминаний и нашу переписку. Писать больше не буду. Захочешь начать заново, жми /start.',
   /** пересланное без ИИ: чужие слова — не дело человека */
   forwardedNoAi: 'Вижу пересланное. Напиши своими словами, что из этого нужно сделать, и разломаю на шаги.',
@@ -435,6 +449,21 @@ function callDay(u: TgUser, now: number): string {
 }
 
 /** План (с сайта или из разговора) → дело, шаг, день и, если время понятно, час напоминания */
+/** «напомни завтра в 10 позвонить врачу» без ИИ: ставим напоминание сами, а не умеем — говорим прямо (№165) */
+async function remindMe(d: Deps, u: TgUser, text: string, ask: RemindAsk) {
+  if (calls(d)) {
+    const step = ask.what ?? u.plan?.firstStep
+    if (step) return void (await catSays(d, u, text, { text: '', plan: { task: ask.what ?? u.plan?.task ?? step, firstStep: step, startTime: ask.when } }))
+    const h = hourOf(ask.when)
+    if (h !== null) return void (await setHour(d, u, h))
+  }
+  // «разбуди меня в 7» — ночью и рано утром не пишем: час переспросим, а не поставим другой молча
+  const early = calls(d) && !ask.what && /\d/.test(ask.when)
+  if (early) u.awaiting = 'hour'
+  await d.store.saveUser(u)
+  await say(d, u.id, !calls(d) ? T.remindNoCalls : early ? T.badHour : T.remindWhat)
+}
+
 export function applyPlan(
   u: TgUser,
   plan: { task?: string; firstStep?: string; startTime?: string; forDate?: string },
@@ -592,9 +621,16 @@ export async function reschedule(d: Pick<Deps, 'store' | 'now'>, u: TgUser) {
   return d.store.schedule(u.id, nextCall(u, now))
 }
 
+const calls = (d: Deps) => d.calls !== false
+/** справка — только о том, что бот сейчас правда умеет */
+const helpText = (d: Deps) => {
+  const off = idleCommands(calls(d), d.keeps !== false)
+  return T.help.split('\n').filter((l) => !off.some((c) => l.startsWith(`/${c} `))).join('\n')
+}
+
 async function offerStep(d: Deps, u: TgUser, text: string, html = false) {
   await say(d, u.id, text, stepKeyboard(d, u), html)
-  if (u.hour === undefined) await say(d, u.id, T.askRemind, remindKeyboard())
+  if (u.hour === undefined && calls(d)) await say(d, u.id, T.askRemind, remindKeyboard())
 }
 
 const SOURCE = /^[A-Za-z0-9_-]{1,64}$/
@@ -750,6 +786,10 @@ async function onMessage(msg: TgUpdate['message'], d: Deps): Promise<void> {
     u.awaiting = null
     await d.store.saveUser(u)
     await say(d, chat, 'Что сейчас висит? Нажми или напиши своими словами.', sphereKeyboard())
+  } else if (!calls(d) && (cmd === '/remind' || u.awaiting === 'hour')) {
+    u.awaiting = null
+    await d.store.saveUser(u)
+    await say(d, chat, T.noCalls)
   } else if (cmd === '/remind') {
     u.stopped = false
     u.pausedUntil = undefined
@@ -780,7 +820,7 @@ async function onMessage(msg: TgUpdate['message'], d: Deps): Promise<void> {
     await say(d, chat, had ? T.unlinked : T.notLinked)
   } else if (cmd === '/help') {
     await d.store.saveUser(u)
-    await say(d, chat, T.help)
+    await say(d, chat, helpText(d))
   } else if (u.awaiting === 'time' && /\d/.test(text)) {
     const tz = parseLocalTime(text, now)
     if (tz === null) {
@@ -813,7 +853,7 @@ async function onMessage(msg: TgUpdate['message'], d: Deps): Promise<void> {
     await freeText(d, u, text, isNew)
   } else {
     await d.store.saveUser(u)
-    await say(d, chat, T.help)
+    await say(d, chat, helpText(d))
   }
 }
 
@@ -834,6 +874,7 @@ async function freeText(d: Deps, u: TgUser, text: string, isNew: boolean, forwar
   }
   const plan = u.plan ? { task: u.plan.task, firstStep: u.plan.firstStep, forDate: '', startTime: u.plan.startTime } : null
   const own = scriptedReply(text, { ...EMPTY_SNAPSHOT, plan }, localHour(d.now(), u.tz))
+  if (own.remind) return void (await remindMe(d, u, text, own.remind))
   if (own.deal) return void (await breakAndOffer(d, u, own.deal, false))
   await catSays(d, u, text, { text: plainText(own.text), ...(own.startStep ? { startFocus: { firstStep: own.startStep, minutes: own.minutes } } : {}) })
 }
@@ -947,9 +988,10 @@ async function catSays(d: Deps, u: TgUser, userText: string, reply: CatReply) {
     const forDate = planDay(reply.plan.startTime, wall) ?? saidDay(userText, wall) ?? undefined
     const hour = applyPlan(u, { ...reply.plan, forDate }, { now })
     // «записал, напишу в 10» говорит код по тому, что действительно сохранено, а не модель по своему ощущению
-    const saved = hour !== null ? T.planSaved(u.plan!.firstStep, hour, u.tz, callDay(u, now)) : T.planSavedNoHour(u.plan!.firstStep)
+    const saved = !calls(d) ? T.planNoCalls(u.plan!.firstStep) : hour !== null ? T.planSaved(u.plan!.firstStep, hour, u.tz, callDay(u, now)) : T.planSavedNoHour(u.plan!.firstStep)
     text = text ? `${text}\n\n${saved}` : saved
-    if (hour === null) u.awaiting = 'hour'
+    if (hour === null && calls(d)) u.awaiting = 'hour'
+    if (!calls(d)) keyboard = [[sit(d, u)]]
   }
   if (reply.startFocus) {
     // план, сохранённый этой же репликой, остаётся: кнопка ведёт на его шаг, и напоминание будет о нём же
@@ -983,6 +1025,7 @@ async function setHour(d: Deps, u: TgUser, h: number) {
 }
 
 async function pause(d: Deps, u: TgUser) {
+  if (!calls(d)) return void (await say(d, u.id, T.noCallsOff))
   const now = d.now()
   u.pausedUntil = now + 7 * DAY
   await d.store.saveUser(u)
@@ -996,7 +1039,33 @@ async function stop(d: Deps, u: TgUser) {
   u.stopped = true
   await d.store.saveUser(u)
   await d.store.schedule(u.id, null)
-  await say(d, u.id, T.stop)
+  await say(d, u.id, calls(d) ? T.stop : T.noCallsOff)
+}
+
+/**
+ * Кнопка нажата под сообщением с шагами, а бот помнит другое или ничего (запись стёрлась, сервер без постоянной памяти):
+ * план берём из самого сообщения, как «Оценить время». Раньше «След. шаг» под планом «Помыть посуду» предлагал «Выбрать
+ * одно» из общих шагов. false — взять неоткуда
+ */
+function fromMessage(u: TgUser, text: string | undefined): boolean {
+  const shown = parsePlanMessage(text)
+  if (shown) {
+    if (u.task === shown.title && u.steps?.length === shown.steps.length) return true
+    u.plan = undefined
+    u.callFrom = undefined
+    u.task = shown.title
+    u.steps = shown.steps
+    u.stepIdx = shown.done
+    return true
+  }
+  if (u.plan || u.steps?.length) return true
+  if (/^Шаг \d+ из \d+: «/.test(text ?? '')) return false
+  const sphere = SPHERES.find((s) => STEPS[s.key].some((t) => text?.includes(`«${t}»`)))
+  if (!sphere) return true
+  u.sphere = sphere.key
+  u.steps = STEPS[sphere.key]
+  u.stepIdx = u.steps.findIndex((t) => text?.includes(`«${t}»`))
+  return true
 }
 
 /**
@@ -1055,6 +1124,7 @@ async function onCallback(q: NonNullable<TgUpdate['callback_query']>, d: Deps) {
     await d.store.saveUser(u)
     await estimateHere(d, q, u, now)
   } else if (data === 'nx') {
+    if (!fromMessage(u, q.message?.text)) return void (await say(d, chat, T.lostPlan))
     // «другой шаг» под шагом из плана (старая кнопка): план снят, показываем первый шаг по сфере, а не второй
     if (u.plan) {
       u.plan = undefined
@@ -1079,7 +1149,10 @@ async function onCallback(q: NonNullable<TgUpdate['callback_query']>, d: Deps) {
     await say(d, chat, u.task ? T.planStep(k + 1, steps.length, steps[k]) : T.step(steps[k]), stepKeyboard(d, u))
   } else if (data.startsWith('rm:')) {
     const v = data.slice(3)
-    if (v === 'none') {
+    if (!calls(d)) {
+      await d.store.saveUser(u)
+      await say(d, chat, v === 'none' ? T.noCallsOff : T.noCalls)
+    } else if (v === 'none') {
       u.hour = null
       await d.store.saveUser(u)
       await reschedule(d, u)

@@ -51,7 +51,7 @@ import { CallButtons } from '@/components/call-buttons'
 import { archiveMessages, searchArchive } from '@/lib/chat-archive'
 import { RECALL_NONE, rawRecall } from '@/lib/ai/memory/recall-text'
 import { afterSummary, peekSummary, summaryDue, syncSummary } from '@/lib/chat-summary'
-import { peekTgState, refreshTgState } from '@/lib/tg-link'
+import { botCalls, peekTgState, refreshTgState } from '@/lib/tg-link'
 import { TgRemind } from '@/components/tg-remind'
 import { enforceExplicitMemory, hiddenFromModel, pendingUserTurns, purgeForgottenChips, REVIEW_EVERY_TURNS, syncMemory } from '@/lib/memory-sync'
 import { factKey } from '@/lib/ai/memory/fact-key'
@@ -239,7 +239,7 @@ export function CompanionChat({
           .slice(-2)
           .map((m) => m.parts.map((p) => (p.type === 'text' ? p.text : '')).join(' '))
         const care = careOf(userText) ?? (checkInput(lastTwo).crisis ? CARE.life : null)
-        const reply = care ? { text: care.line } : scriptedReply(userText, memoryRef.current, new Date().getHours())
+        const reply = care ? { text: care.line } : scriptedReply(userText, memoryRef.current, new Date().getHours(), botCalls())
 
         const parts: (typeof prev)[number]['parts'] = [{ type: 'text', text: reply.text }]
         if ('startStep' in reply && reply.startStep) {

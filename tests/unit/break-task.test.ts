@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { breakable, BREAK_MIN } from '@/lib/break-task'
+import { breakable, BREAK_MIN, nameless } from '@/lib/break-task'
+import { SPHERES, STEPS } from '@/lib/onboarding'
+import { ALL_TEMPLATES } from '@/lib/templates'
+import { simplePlan } from '@/lib/simple-plan'
 import { parseBreakdownAnswer, parsePlan, PLAN_MAX } from '@/lib/ai/agents/breakdown'
 
 // 16.11: одно правило разламывания на весь продукт (Дом, Фокус, «Дела», «Не могу начать», сервер)
@@ -10,6 +13,25 @@ describe('breakable', () => {
   })
   it('то, что нечем разламывать, — нет', () => {
     for (const t of ['', '  ', 'Hh', 'ок', '2+2', '...', '1 2 3']) expect(breakable(t)).toBe(false)
+  })
+})
+
+// 29.12, №28 и 64: кот ломал на шаги само слово «Дело» и заводил на него таймер
+describe('слова есть, а дела в них нет', () => {
+  const EMPTY = ['дело', 'Дела', 'дел много', 'куча дел!', 'моё дело', 'одно важное дело', 'задача', 'мои задачи на завтра', 'что-то', 'что-нибудь', 'всё', 'Всё и сразу', 'разное', 'остальное', 'это', 'не знаю', 'не знаю, с чего начать', 'ничего', 'хз', 'ок', 'ага', 'привет', 'надо', 'мне надо что-то сделать', 'сделать дело', 'начать', 'первый шаг', 'to-do', 'todo']
+  it.each(EMPTY)('«%s» — просим сказать, что именно', (t) => {
+    expect(nameless(t)).toBe(true)
+    expect(simplePlan(t)).toBeNull()
+  })
+  it.each(['5 задач', 'задачи по химии', 'дело Петрова', 'сделать ТО', 'начать своё дело', 'работа', 'учёба', 'план на неделю', 'тест', 'список', 'уйти', 'дописать это', 'посуда', 'доделать дела', 'йога', 'сон', 'e-mail'])('«%s» — дело', (t) => {
+    expect(nameless(t)).toBe(false)
+  })
+  it('ни один наш шаг и ни одно готовое дело пустым словом не считаются', () => {
+    for (const s of SPHERES) for (const t of STEPS[s.key]) expect(nameless(t), t).toBe(false)
+    for (const t of ALL_TEMPLATES) expect(nameless(t.title), t.title).toBe(false)
+  })
+  it('пустая строка и знаки — не «пустые слова», а ничего не написано', () => {
+    for (const t of ['', '   ', '...', '—', '🙂']) expect(nameless(t)).toBe(false)
   })
 })
 

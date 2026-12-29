@@ -1,5 +1,5 @@
 import type { ClipboardEvent } from 'react'
-import { startOf } from './break-task'
+import { nameless, startOf } from './break-task'
 import { careOf, feelingOf, isFeeling, type CareKey } from './care'
 
 /**
@@ -163,7 +163,7 @@ export function readDump(text: string, parse: (t: string) => string[] = splitDum
     const left = whole ? t : parts.filter((p) => careOf(p)).join('').trim().replace(/[,;]$/, '')
     return { items, reply: care.line, care: care.key, left }
   }
-  const items = parse(t).filter((i) => !isFeeling(i))
+  const items = nameless(t) ? [] : parse(t).filter((i) => !isFeeling(i))
   // чувство: тёплая строка. Для «выгорания» или «ссоры с мамой» в базе есть план — он рядом, если человек захочет
   const mood = feelingOf(t)
   if (mood) return { items, reply: mood }

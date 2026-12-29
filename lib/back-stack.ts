@@ -111,7 +111,8 @@ function watch() {
     replace(MARK in data(s) || !here ? s : { ...data(s), [MARK]: same ? here.mark : { i: here.mark.i } }, t, u)
     here = read()
   }
-  window.addEventListener('popstate', onPop, true)
+  // слушатель стоит с начала <head>, раньше роутера (lib/back-boot.ts), — здесь только его работа
+  ;(window as unknown as { __back?: typeof onPop }).__back = onPop
 }
 
 /** что-то открыто, а заслонки сверху нет — кладём. В Telegram она не нужна: его кнопка сама спрашивает closeTop() */

@@ -6,6 +6,7 @@
  * Файл попадает в общий код страниц (его зовёт lib/memory.ts при сохранении плана), поэтому почти без зависимостей.
  */
 import { startOf } from '@/lib/break-task'
+import { inTelegram } from '@/lib/tg-webapp'
 
 const KEY = 'naparnik:tg'
 
@@ -46,6 +47,17 @@ export function peekTgState(): TgState {
   if (typeof window === 'undefined') return OFF
   return read().state ?? OFF
 }
+
+/**
+ * Бот позовёт этого человека, даже если сайт закрыт (№165). Обещать «напишу» и «напомню» можно только тогда: без привязки, без
+ * памяти бота или расписания первым кот не напишет
+ */
+export const botCalls = (): boolean => {
+  const s = peekTgState()
+  return s.available && (s.linked || inTelegram())
+}
+/** узнать это заранее, если звать есть кого: к паузе ответ уже есть */
+export const warmTgState = () => void ((inTelegram() || read().token) && refreshTgState())
 
 /** смещение от UTC в минутах, как у бота (Москва = 180) */
 const tz = () => -new Date().getTimezoneOffset()

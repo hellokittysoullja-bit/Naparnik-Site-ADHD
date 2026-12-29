@@ -65,7 +65,7 @@ const memory = (page: Page) =>
     starts: (JSON.parse(localStorage.getItem('naparnik:starts') ?? '[]') as unknown[]).length,
   }))
 
-/** Помощь на экране: слова кота, звонок в одно касание — целиком в кадре, ничем не накрыт, не под меню */
+/** Помощь на экране: слова кота, звонок в одно касание — сам, без прокрутки, целиком в кадре, ничем не накрыт, не под меню */
 async function helped(page: Page, { call, line }: (typeof CASES)[number]) {
   await expect(page.getByText(line).first()).toBeVisible()
   const link = page.locator('[data-care-calls]').first().getByRole('link').first()
@@ -75,7 +75,6 @@ async function helped(page: Page, { call, line }: (typeof CASES)[number]) {
     .poll(
       () =>
         link.evaluate((el) => {
-          el.scrollIntoView({ block: 'nearest' })
           const r = el.getBoundingClientRect()
           const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
           return r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth && r.height >= 43 && (hit === el || el.contains(hit))

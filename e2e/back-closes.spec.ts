@@ -22,6 +22,7 @@ async function prepare(page: Page, more: Record<string, unknown> = {}) {
 const back = (page: Page) => page.evaluate(() => history.back())
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name })
 const nav = (page: Page, name: string) => page.getByRole('navigation').getByRole('link', { name })
+const step2 = (page: Page) => page.getByRole('textbox', { name: 'Шаг 2', exact: true })
 
 type Case = { name: string; more?: Record<string, unknown>; from: string; to: string; path: string; open: (p: Page) => Promise<void>; shown: (p: Page) => ReturnType<Page['locator']>; stays: (p: Page) => ReturnType<Page['locator']> }
 const CASES: Case[] = [
@@ -43,7 +44,7 @@ const CASES: Case[] = [
     open: async (p) => {
       await button(p, 'Инструменты: Отчёт').click()
       await button(p, 'Изменить дело').click()
-      await p.getByLabel('Шаг 2').fill('Написать введение')
+      await step2(p).fill('Написать введение')
     },
     shown: (p) => p.getByRole('form', { name: /Правка/ }),
     stays: (p) => p.locator('#dump'),
@@ -132,13 +133,13 @@ test('правка дела после «назад» ждёт в той же ф
   await page.goto('/app/deals')
   await button(page, 'Инструменты: Отчёт').click()
   await button(page, 'Изменить дело').click()
-  await page.getByLabel('Шаг 2').fill('Написать введение')
+  await step2(page).fill('Написать введение')
   await page.waitForTimeout(100)
   await back(page)
-  await expect(page.getByLabel('Шаг 2')).toHaveCount(0)
+  await expect(step2(page)).toHaveCount(0)
   await button(page, 'Инструменты: Отчёт').click()
   await button(page, 'Изменить дело').click()
-  await expect(page.getByLabel('Шаг 2')).toHaveValue('Написать введение')
+  await expect(step2(page)).toHaveValue('Написать введение')
 })
 
 test('круг времени на разбивке: «назад» закрывает круг, следующее — разбивку, дальше — прошлый экран', async ({ page }) => {
@@ -208,11 +209,11 @@ test('Telegram: «Назад» сперва закрывает лист и фо�
   await expect.poll(visible).toBe(false)
   await button(page, 'Инструменты: Отчёт').click()
   await button(page, 'Изменить дело').click()
-  await page.getByLabel('Шаг 2').fill('Написать введение')
+  await step2(page).fill('Написать введение')
   // открыта форма — «Назад» появляется даже на первом экране
   await expect.poll(visible).toBe(true)
   await press()
-  await expect(page.getByLabel('Шаг 2')).toHaveCount(0)
+  await expect(step2(page)).toHaveCount(0)
   await expect.poll(visible).toBe(false)
   expect(new URL(page.url()).pathname).toBe('/app/deals')
   await nav(page, 'Фокус').click()

@@ -1,16 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { BACK_BOOT } from '@/lib/back-boot'
 
 /**
  * «Назад» закрывает открытое раньше, чем уводит с экрана (lib/back-stack.ts, №56). История — поддельная, но с правилами
  * настоящей: back() и forward() срабатывают не сразу, popstate приходит уже на новой записи, новая запись стирает всё
- * впереди. Роутер Next — слушатель popstate после нашего: он обязан не узнавать о заслонке
+ * впереди, а слушатели окна зовутся в том порядке, в каком их поставили (capture не помогает). Роутер Next встаёт раньше,
+ * чем приезжает наш код, и обязан не узнавать о заслонке
  */
 type Rec = { state: unknown; url: string }
 function browser(start = '/app/deals', before: string[] = ['/app']) {
   const recs: Rec[] = [...before.map((url) => ({ state: { __NA: true }, url })), { state: { __NA: true, tree: 'a' }, url: start }]
   let at = recs.length - 1
   const pops: ((e: PopStateEvent) => void)[] = []
-  const capture: ((e: PopStateEvent) => void)[] = []
   const router: string[] = []
   const abs = (u: string) => new URL(u, 'http://site.ru').href
   const go = (d: number) =>
@@ -23,8 +24,7 @@ function browser(start = '/app/deals', before: string[] = ['/app']) {
       at = next
       let stopped = false
       const e = { state: recs[at].state, stopImmediatePropagation: () => (stopped = true) } as unknown as PopStateEvent
-      for (const f of [...capture, ...pops]) if (!stopped) f(e)
-      if (!stopped) router.push(recs[at].url)
+      for (const f of [...pops]) if (!stopped) f(e)
     }, 5)
   const left: string[] = []
   const own = {
@@ -57,13 +57,16 @@ function browser(start = '/app/deals', before: string[] = ['/app']) {
         return new URL(abs(recs[at].url)).pathname
       },
     },
-    addEventListener: (name: string, f: (e: PopStateEvent) => void, cap?: boolean) => name === 'popstate' && (cap ? capture : pops).push(f),
+    addEventListener: (name: string, f: (e: PopStateEvent) => void) => void (name === 'popstate' && pops.push(f)),
     removeEventListener: () => {},
   }
-  /** страница загрузилась заново: слушатели и подмены прежнего кода исчезли, история осталась */
+  /** страница загрузилась заново: прежний код исчез, история осталась. Строка из <head>, потом роутер, потом наш код */
   const reload = () => {
-    pops.length = capture.length = 0
+    pops.length = 0
+    delete (window as { __back?: unknown }).__back
     Object.defineProperties(history, Object.getOwnPropertyDescriptors(own))
+    new Function('window', 'addEventListener', BACK_BOOT)(window, window.addEventListener)
+    pops.push(() => router.push(recs[at].url))
   }
   return { window, recs, router, left, reload, get url() { return recs[at].url }, get at() { return at } }
 }

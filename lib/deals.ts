@@ -72,6 +72,11 @@ const plain = (t: string) =>
     .replace(/\s+/g, ' ')
     .replace(/^[\s«"„“']+|[\s»"“”'.!?…,;:]+$/g, '') || t.trim()
 export const sameText = (a: string, b: string) => plain(a) === plain(b)
+/** Что стоит в поле: список или одно дело. Название дела, которое уже лежит в «Делах», — одно, сколько бы в нём ни было «;» (№67) */
+export function inField(text: string, split: (t: string) => string[]): string[] {
+  const all = split(text)
+  return all.length > 1 && getDeals().some((d) => same(d.title, text)) ? [text.trim()] : all
+}
 const same = sameText
 
 export function getDeals(): Deal[] {

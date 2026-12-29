@@ -98,6 +98,20 @@ export function planDate(when: string | undefined, now = new Date(), said?: stri
   return planDay(when, wall) ?? saidDay(said, wall) ?? plusDays(wall, isNight(wall) ? 0 : 1)
 }
 
+const ON_WEEKDAY = ['воскресенье', 'понедельник', 'вторник', 'среду', 'четверг', 'пятницу', 'субботу']
+const OF_MONTH = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря']
+/** «план на …»: завтра, пятницу, 15 января. План на пятницу раньше тоже назывался планом на завтра (№2) */
+export function onDay(forDate: string, now = new Date()): string {
+  const wall = wallOf(now)
+  const at = Date.parse(`${forDate}T00:00:00Z`)
+  const days = Math.round((at - Date.parse(`${wallKey(wall)}T00:00:00Z`)) / 86_400_000)
+  if (!Number.isFinite(days) || days === 1) return 'завтра'
+  if (days === 0) return 'сегодня'
+  if (days === 2) return 'послезавтра'
+  const d = new Date(at)
+  return days > 0 && days < 7 ? ON_WEEKDAY[d.getUTCDay()] : `${d.getUTCDate()} ${OF_MONTH[d.getUTCMonth()]}`
+}
+
 const DAY_WORD = /^(?:сегодня|завтра|послезавтра|(?:во?\s+)?(?:понедельник|вторник|среду|четверг|пятницу|субботу|воскресенье))(?!\p{L})[\s,]*/iu
 
 /** в сам день плана: « утром», « в 09:00», « после обеда»; без слов о времени — пусто */

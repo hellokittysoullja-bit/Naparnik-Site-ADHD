@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { PawPrint, Sprout, Zap } from "lucide-react";
-import { focusHref, keepWhole, upsertDeals } from "@/lib/deals";
+import { focusHref, inField, keepWhole, upsertDeals } from "@/lib/deals";
 import { BREAK_TOO_SHORT, breakable, startOf } from "@/lib/break-task";
 import { careOf, isFeeling, type Care } from "@/lib/care";
 import { useBackClose } from "@/lib/back-stack";
@@ -107,7 +107,7 @@ export function HomeCamp() {
   const hint = data ? homeHint(profile) : null;
   // пустое поле — дробится дело из ответов знакомства (сфера + помеха), чтобы кнопка никогда не вела в никуда
   // Этап 2 (research/24 A №5): можно вывалить несколько дел через запятую — кот берёт первое сейчас, остальные кладёт в «Дела»
-  const parts = useMemo(() => splitDump(text), [text]);
+  const parts = useMemo(() => inField(text, splitDump), [text]);
   // «курсовая, устал как собака»: чувство — не дело, в «Дела» не ложится и не считается
   const dump = useMemo(() => parts.filter((d) => !isFeeling(d)), [parts]);
   const many = dump.length > 1;

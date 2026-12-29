@@ -9,6 +9,7 @@ import { EMPTY_SNAPSHOT, type MemoryProvider } from '@/lib/ai/memory/provider'
 import { savePlanInput } from '@/lib/ai/tools/catalog'
 import { coerceToolInput } from '@/lib/ai/tools/registry'
 import { recentHistory, type CatReply, type Converse, type Deps } from './bot'
+import { canCall } from './ready'
 import { getStore, type TgUser } from './store'
 import { isGone, sign, tgCall } from './telegram'
 
@@ -56,7 +57,7 @@ export const converse: Converse = async (u, raw, opts) => {
     // кризис проверяется и в пересланном: ложная тревога стоит одной тёплой реплики, пропуск — несравнимо больше
     userTexts: [...history.filter((m) => m.role === 'user').map((m) => String(m.content)), raw],
     withoutTools: BOT_WITHOUT_TOOLS,
-    reminders: 'on',
+    reminders: canCall() ? 'on' : 'off',
   })
   // план забираем из потока по пути: collectReply знает только текст и кнопку старта
   const tap = new TransformStream<TextStreamPart<ToolSet>, TextStreamPart<ToolSet>>({
@@ -115,6 +116,8 @@ export function liveDeps(site: string): Deps {
     sign,
     // та же функция, что у «Оценить время» на сайте и в мини-аппе (/api/estimate)
     estimate: (task, steps) => estimate({ task, steps }),
+    calls: canCall(),
+    keeps: getStore().persistent,
   }
 }
 

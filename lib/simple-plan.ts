@@ -1,10 +1,11 @@
 import { dangerPlan, safePlan, type Danger } from '@/lib/ai/agents/breakdown-danger'
+import { nameless } from '@/lib/break-task'
 import { anyPlan, finerPlan, readable, simpleKind } from '@/lib/verb-plans'
 
 /**
  * План, когда нейросеть молчит или сети нет (29.12, №164) — один и тот же на сервере (lib/ai/agents/breakdown.ts) и в
  * телефоне (lib/break-client.ts, грузится отдельным куском заранее). Порядок: опасное — через мастера или врача,
- * остальное — по глаголу, незнакомое — общий путь до конца дела. Набор букв («фывапр») — null: кот просит написать словами.
+ * остальное — по глаголу, незнакомое — общий путь до конца дела. Набор букв («фывапр») и слова без дела («что-то») — null: кот просит написать словами.
  */
 export type SimplePlan = { steps: string[]; minutes: number[] }
 
@@ -31,7 +32,7 @@ export function simplePlan(task: string): SimplePlan | null {
   if (danger) return { steps: danger.steps, minutes: danger.minutes }
   const near = nearDanger(task)
   if (near) return safePlan(near)
-  if (!readable(task)) return null
+  if (!readable(task) || nameless(task)) return null
   const p = anyPlan(task)
   return { steps: p.map((s) => s.text), minutes: p.map((s) => s.minutes) }
 }
