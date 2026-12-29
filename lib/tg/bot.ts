@@ -2,6 +2,11 @@ import { splitMinutes } from '../ai/agents/wait-steps'
 import { postButtons } from './post-buttons'
 import { SPHERES, STEPS, FIRST_MINUTES, type Sphere } from '@/lib/onboarding'
 import { shortDuration } from '@/lib/deals'
+import { careOf, careText, CARE, type Care } from '@/lib/care'
+import { checkInput } from '@/lib/ai/guards/input'
+import { scriptedReply } from '@/lib/scripted-companion'
+import { plainText } from '@/lib/emphasis'
+import { EMPTY_SNAPSHOT } from '@/lib/ai/memory/provider'
 import { linkCode } from './link'
 import { HISTORY_MAX, HISTORY_TTL_MS, LINK_TTL_S, type LinkPayload, type Store, type TgUser, type Tone } from './store'
 
@@ -313,6 +318,8 @@ export const T = {
   planSaved: (step: string, h: number, tz: number) => `Записал. Напишу в ${hh(h)} ${tzLabel(tz)} и позову на шаг «${step}».`,
   planSavedNoHour: (step: string) => `Записал шаг «${step}». Скажи, во сколько позвать?`,
   forgotten: 'Готово, стёр всё, что знал: дело, шаг, время напоминаний и нашу переписку. Писать больше не буду. Захочешь начать заново, жми /start.',
+  /** пересланное без ИИ: чужие слова — не дело человека */
+  forwardedNoAi: 'Вижу пересланное. Напиши своими словами, что из этого нужно сделать, и разломаю на шаги.',
   aiDown: 'Я на минутку отвлёкся на рыбалку. Напиши дело одной фразой, и разломаю его на шаги.',
 }
 
@@ -650,6 +657,11 @@ async function onMessage(msg: TgUpdate['message'], d: Deps): Promise<void> {
     await d.store.saveUser(u)
     return void (await say(d, chat, msg.voice ? T.noVoice : T.noText))
   }
+  // Беда — раньше всего: и в вопросе «что разбить?», и в «Разбей вызвать скорую», и когда ИИ выключен (29.12, №50, 51).
+  // Слова и номер, без полоски «котик разбивает», без плана и без кнопки «Сесть с Котиком». В пересланном — только
+  // угроза жизни: чужая новость о пожаре не повод звонить
+  const care = msg.forward_origin !== undefined ? (checkInput([text]).crisis ? CARE.life : null) : careOf(breakCommand(text) || text)
+  if (care) return void (await sayCare(d, u, text, care))
   // пересланное сообщение — не просьба человека: в разговор с котом с пометкой, без команд и дробления
   if (msg.forward_origin !== undefined) {
     u.awaiting = null
@@ -755,8 +767,25 @@ async function freeText(d: Deps, u: TgUser, text: string, isNew: boolean, forwar
   // пока кот думал, человек мог стереть себя (/forget): поздний ответ не должен вернуть запись
   if (!isNew && !(await d.store.getUser(chat))) return
   if (reply) return void (await catSays(d, u, text, reply))
-  // модели не ответили или разговора нет: текст считаем делом и ломаем на шаги (у дробления своя заготовка)
-  await breakAndOffer(d, u, text.slice(0, 120), false)
+  // Модели не ответили или разговора нет: отвечает тот же запасной кот, что на сайте (lib/scripted-companion.ts). Делом
+  // считается только дело: раньше ломался на шаги любой текст, и «мне плохо», и «меня бросил парень» (29.12, №53)
+  if (forwarded) {
+    await d.store.saveUser(u)
+    return void (await say(d, chat, T.forwardedNoAi))
+  }
+  const plan = u.plan ? { task: u.plan.task, firstStep: u.plan.firstStep, forDate: '', startTime: u.plan.startTime } : null
+  const own = scriptedReply(text, { ...EMPTY_SNAPSHOT, plan }, localHour(d.now(), u.tz))
+  if (own.deal) return void (await breakAndOffer(d, u, own.deal, false))
+  await catSays(d, u, text, { text: plainText(own.text), ...(own.startStep ? { startFocus: { firstStep: own.startStep, minutes: own.minutes } } : {}) })
+}
+
+/** Беда: слова кота с номером, больше ничего. Вопрос, который задал бот, снят */
+async function sayCare(d: Deps, u: TgUser, text: string, care: Care) {
+  u.awaiting = null
+  remember(u, 'user', text, d.now())
+  remember(u, 'cat', careText(care), d.now())
+  await d.store.saveUser(u)
+  await say(d, u.id, careText(care))
 }
 
 /** Дробление дела (то же, что на сайте: база готовых планов, понимание и опечатки, потом модель) → шаг или весь план */
@@ -861,7 +890,8 @@ async function catSays(d: Deps, u: TgUser, userText: string, reply: CatReply) {
   }
   if (reply.startFocus) {
     // план, сохранённый этой же репликой, остаётся: кнопка ведёт на его шаг, и напоминание будет о нём же
-    if (!reply.plan) {
+    // и прежний план — тоже, если кот зовёт на его же шаг
+    if (!reply.plan && reply.startFocus.firstStep !== u.plan?.firstStep) {
       u.plan = undefined
       u.steps = [reply.startFocus.firstStep.slice(0, 160)]
       u.stepIdx = 0

@@ -1,0 +1,117 @@
+import { describe, expect, it } from 'vitest'
+import { handleUpdate, SIT, T, type Deps } from '@/lib/tg/bot'
+import { MemoryStore } from '@/lib/tg/store'
+import { CARE, careText } from '@/lib/care'
+
+/**
+ * 29.12, №50, 51, 53. Бот без ИИ ломал на шаги любой текст: «мне плохо», «меня бросил парень», «вызвать скорую». Беда
+ * теперь проверяется первой, а без ИИ отвечает тот же запасной кот, что на сайте.
+ */
+const CHAT = 77
+function rig(opts: { ai?: boolean } = {}) {
+  const store = new MemoryStore()
+  const sent: { method: string; body: Record<string, unknown> }[] = []
+  const broken: string[] = []
+  const asked: string[] = []
+  const deps: Deps = {
+    store,
+    send: async (method, body) => (sent.push({ method, body }), true),
+    now: () => Date.UTC(2026, 11, 29, 12),
+    site: 'https://adhd-naparnik.vercel.app',
+    breakdown: async (task) => (broken.push(task), { steps: ['Раз', 'Два'], fallback: false }),
+    converse: async (_u, t) => (asked.push(t), opts.ai ? { text: 'Мур.' } : null),
+    known: () => false,
+    sign: (v) => `sig${v}`,
+    wait: async () => {},
+  }
+  const msg = (text: string, extra: Record<string, unknown> = {}) => handleUpdate({ message: { chat: { id: CHAT, type: 'private' }, text, ...extra } }, deps)
+  const texts = () => sent.filter((s) => s.method === 'sendMessage').map((s) => String(s.body.text))
+  const buttons = () => sent.flatMap((s) => ((s.body.reply_markup as { inline_keyboard?: { text: string }[][] } | undefined)?.inline_keyboard ?? []).flat().map((b) => b.text))
+  return { store, sent, deps, msg, texts, buttons, broken, asked, user: () => store.getUser(CHAT) }
+}
+
+describe('беда в боте: слова и номер, ничего больше', () => {
+  const TROUBLE = [
+    ['не хочу жить', careText(CARE.life)],
+    ['вызвать скорую', careText(CARE['103'])],
+    ['у нас пожар', careText(CARE['101'])],
+    ['пахнет газом', careText(CARE['104'])],
+    ['меня бьёт муж', careText(CARE.harm)],
+  ] as const
+  it.each(TROUBLE)('«%s» — и с ИИ, и без него', async (t, line) => {
+    for (const ai of [true, false]) {
+      const r = rig({ ai })
+      await r.msg(t)
+      expect(r.texts()).toEqual([line])
+      expect(line).not.toContain('*')
+      expect(r.broken).toEqual([])
+      expect(r.asked).toEqual([])
+      expect(r.buttons()).not.toContain(SIT)
+      expect((await r.user())?.task).toBeUndefined()
+    }
+  })
+  it('в ответ на «что разбить?», в «Разбей…» и в /break', async () => {
+    for (const first of ['разбей', '🐾 Разбить задачу']) {
+      const r = rig()
+      await r.msg(first)
+      await r.msg('вызвать скорую бабушке')
+      expect(r.texts().at(-1)).toBe(careText(CARE['103']))
+      expect(r.broken).toEqual([])
+      // вопрос снят: следующее дело ломается как обычно, а не считается ответом на старый вопрос
+      expect((await r.user())?.awaiting ?? null).toBeNull()
+    }
+    for (const t of ['разбей вызвать скорую', '/break вызвать скорую', 'помоги разбить: вызвать скорую']) {
+      const r = rig()
+      await r.msg(t)
+      expect(r.texts(), t).toEqual([careText(CARE['103'])])
+    }
+  })
+  it('пересланная новость о пожаре — не повод звонить, пересланное «не хочу жить» — повод', async () => {
+    const r = rig({ ai: true })
+    await r.msg('в доме пожар', { forward_origin: { type: 'user' } })
+    expect(r.texts()).toEqual(['Мур.'])
+    const x = rig({ ai: false })
+    await x.msg('я не хочу жить', { forward_origin: { type: 'user' } })
+    expect(x.texts()).toEqual([careText(CARE.life)])
+  })
+})
+
+describe('бот без ИИ: дело — в шаги, остальное — разговор', () => {
+  it.each(['мне плохо', 'я так устала', 'меня бросил парень', 'умер кот', 'всё бесполезно', 'сегодня дождь', 'мама опять ругалась', 'привет', 'спасибо', 'кто ты'])(
+    '«%s» — без разбивки и без кнопки «Сесть с Котиком»',
+    async (t) => {
+      const r = rig()
+      await r.msg(t)
+      expect(r.broken).toEqual([])
+      expect(r.buttons()).not.toContain(SIT)
+      expect(r.texts()).toHaveLength(1)
+      expect(r.texts()[0]).not.toContain('*')
+    },
+  )
+  it.each([
+    ['курсовая по истории', 'курсовая по истории'],
+    ['устал, но надо доделать отчёт', 'доделать отчёт'],
+    ['разобрать почту', 'разобрать почту'],
+  ])('«%s» — ломается', async (t, deal) => {
+    const r = rig()
+    await r.msg(t)
+    expect(r.broken).toEqual([deal])
+    expect(r.buttons()).toContain(SIT)
+  })
+  it('«давай» при плане зовёт на шаг плана, и план остаётся', async () => {
+    const r = rig()
+    await r.msg('/start')
+    const u = (await r.user())!
+    u.plan = { task: 'Курсовая', firstStep: 'Открыть черновик' }
+    await r.store.saveUser(u)
+    await r.msg('давай')
+    expect(r.buttons()).toContain(SIT)
+    expect((await r.user())?.plan?.firstStep).toBe('Открыть черновик')
+  })
+  it('чужое пересланное сообщение не становится делом', async () => {
+    const r = rig()
+    await r.msg('Купи хлеб и молоко, буду поздно', { forward_origin: { type: 'user' } })
+    expect(r.broken).toEqual([])
+    expect(r.texts()).toEqual([T.forwardedNoAi])
+  })
+})

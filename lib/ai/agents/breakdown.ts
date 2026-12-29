@@ -9,6 +9,8 @@ import { GOBLIN_MINUTES } from './breakdown-minutes'
 import { calibratePlan, estimateStep } from './step-time'
 import { TASK_ALIASES } from './breakdown-aliases'
 import { buildMatcher } from './breakdown-match'
+import { dangerIn, dangerPlan, safePlan } from './breakdown-danger'
+import { careOf, feelingOf, type CareKey } from '@/lib/care'
 import { ALL_TEMPLATES } from '@/lib/templates'
 
 type Ready = { steps: string[]; minutes?: number[]; wait?: boolean[] }
@@ -90,6 +92,7 @@ export const BREAKDOWN_SYSTEM = `Ты разбиваешь дела на шаг�
 - Не пиши адреса сайтов и ссылки: «сайт налоговой», «приложение Госуслуг», а не nalog.ru или gosuslugi.ru
 - Шаги про это дело, с его предметами, программами, людьми и местами. Не пиши общих шагов вроде «Подготовиться», «Определить цели», «Собраться с мыслями»
 - Большое и долгое дело (курсовая, диплом, экзамен, переезд, ремонт, найти работу, выучить язык, похудеть, свадьба, свой бизнес) не сужай до сегодняшнего кусочка: дай 5-8 крупных этапов, которые ведут до самого результата (переехал и разобрал коробки, сдал экзамен, вышел на работу, сыграли свадьбу). Первый этап маленький и делается сегодня, остальные доводят дело до конца; каждый этап человек потом разобьёт ещё
+- Опасное человек своими руками НЕ делает: проводка и розетки, газ, крыша и любая высота, разборка техники, тормоза и двигатель, смешивание едкой химии, уколы, удаление родинок и зубов, доза и отмена лекарств. Такое дело доводи до конца через мастера, сервис или врача: записать, что не так, найти, договориться, проверить работу
 - Если в деле есть ожидание (стирка, духовка, суп варится, загрузка, ответ человека), шаг, который можно сделать в это время, начни словами «Пока ждёшь:»
 - В конце каждой строки через вертикальную черту поставь честную оценку в минутах числом
 - Если в данных есть «Это часть дела», разбей ТОЛЬКО этот шаг на 3-5 шагов мельче его самого, внутри всего дела. Шаги из «Соседние шаги» не повторяй: они уже в плане
@@ -204,7 +207,8 @@ export function parseSteps(text: string): string[] | null {
 
 export type BreakdownResult =
   | { kind: 'steps'; steps: string[]; minutes?: (number | undefined)[]; wait?: boolean[]; source: 'model' | 'fallback' | 'library'; /** правильное название дела из базы (человек написал с опечаткой) */ title?: string }
-  | { kind: 'care'; reply: string }
+  /** не дело, а беда или чувство: слова кота; care — вид беды (кнопки звонка), у чувства его нет (lib/care.ts) */
+  | { kind: 'care'; reply: string; care?: CareKey }
   /** модель не поняла дело (набор букв): экран честно просит написать словами вместо общих шагов «для любого дела» */
   | { kind: 'unclear' }
 
@@ -245,6 +249,10 @@ export async function breakdown(input: {
   /** «Ещё мельче»: человек уже видел план из базы и просит другой — его пишет модель */
   again?: boolean
 }): Promise<BreakdownResult> {
+  // беда раньше базы (29.12, №50, 51): «Вызвать скорую» есть в базе, и человек получал план из восьми шагов, где
+  // номер — второй. Проверка без модели и без сети, одна на весь продукт
+  const care = careOf(input.task)
+  if (care) return { kind: 'care', reply: care.line, care: care.key }
   // дело есть в базе готовых планов (владелец 16.11) — план сразу, без модели, одинаково везде: Дом, Фокус, «Дела»,
   // знакомство, бот (22.11, владелец: «база 1:1 везде, где разбивка»). Раньше «мало сил» из знакомства и настройка
   // размера шагов уводили мимо базы к модели — и без модели у таких людей не дробилось вообще ничего. Мимо базы —
@@ -254,7 +262,13 @@ export async function breakdown(input: {
     const hit = readyPlan(input.task)
     // название из базы — только если человек ошибся в написании; написал иначе — дело остаётся его словами (22.11)
     if (hit) return { kind: 'steps', ...hit.value, steps: [...hit.value.steps], source: 'library', title: hit.typo ? hit.title : ownWords(input.task) }
+    // «устал», «всё достало» — не дело: тёплая строка, а не план и не «Не понял дело» (№53)
+    const feeling = feelingOf(input.task)
+    if (feeling) return { kind: 'care', reply: feeling }
   }
+  // опасное — через мастера или врача, без модели (№52)
+  const danger = dangerPlan(input.task)
+  if (danger) return { kind: 'steps', steps: danger.steps, minutes: danger.minutes, source: 'library', title: ownWords(input.task) }
   const ctx = input.ctx ?? newTurn({ task: 'breakdown' })
   const snapshot = await prefetchWithin(input.memory ?? NoMemory, ctx)
   const { value, outcome } = await runTurn<BreakdownResult>({
@@ -286,6 +300,9 @@ export async function breakdown(input: {
   })
   if (value.kind !== 'steps') return value
   if (outcome !== 'model') return { ...value, source: 'fallback' }
+  // модель всё же написала опасный шаг («подключить провода») — её план не показываем, вместо него путь к мастеру
+  const risky = dangerIn(value.steps)
+  if (risky) return { kind: 'steps', ...safePlan(risky), source: 'library', title: ownWords(input.task) }
   // шагам, которым модель не поставила минуты, — время самого похожего шага базы (step-time.ts): время есть везде
   const deal = input.context?.['Это часть дела'] ?? input.task
   return { ...value, minutes: value.steps.map((st, i) => value.minutes?.[i] ?? estimateStep(st, deal)) }

@@ -1,10 +1,8 @@
 'use client'
 
 import '@/lib/zod-jitless' // первым — см. файл
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { useRouter } from 'next/navigation'
-import { CRISIS_REPLY } from '@/lib/ai/crisis'
-import { checkInput } from '@/lib/ai/guards/input'
 import { useChat } from '@ai-sdk/react'
 import { DefaultChatTransport, lastAssistantMessageIsCompleteWithToolCalls } from 'ai'
 import { AnimatePresence, motion, motionValue, useReducedMotion, type MotionValue } from 'motion/react'
@@ -42,6 +40,10 @@ import {
   type MemoryContext,
 } from '@/lib/memory'
 import { scriptedReply } from '@/lib/scripted-companion'
+import { buildSuggestions } from '@/lib/chat-chips'
+import { CARE, callsIn, careOf } from '@/lib/care'
+import { checkInput } from '@/lib/ai/guards/input'
+import { CallButtons } from '@/components/call-buttons'
 import { archiveMessages, searchArchive } from '@/lib/chat-archive'
 import { RECALL_NONE, rawRecall } from '@/lib/ai/memory/recall-text'
 import { afterSummary, peekSummary, summaryDue, syncSummary } from '@/lib/chat-summary'
@@ -93,58 +95,6 @@ const DAY_MONTH = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'lon
 
 function formatClock(iso: string): string {
   return CLOCK.format(new Date(iso))
-}
-
-/**
- * #16 · Контекстные быстрые ответы вместо трёх фиксированных.
- *
- * Три вечных чипа («Не могу начать», «Раздроби задачу», «Тяжело сегодня») не
- * попадают в момент: утром с готовым планом человеку нужно не «раздроби», а
- * «поехали»; после недельной паузы — не «тяжело», а способ вернуться без
- * объяснений. По Hick's Law промах по варианту стоит не лишнего чтения, а
- * остановки: для СДВГ-аудитории это выход из приложения.
- *
- * Всегда ровно три (Хик), и первый — самый вероятный в этот момент.
- */
-function buildSuggestions(memory: MemoryContext | null, hour: number): string[] {
-  const chips: string[] = []
-  const plan = memory?.plan ?? null
-  const daysAway = memory?.patterns?.daysAway ?? null
-  const totalStarts = memory?.patterns?.totalStarts ?? 0
-
-  // Вернулся после паузы — это главный контекст, важнее времени суток.
-  // Возврат без объяснений и без стыда: ровно то, чего проект не делает.
-  if (daysAway !== null && daysAway >= 3) {
-    chips.push('Меня не было — начнём заново')
-  }
-
-  // Есть незакрытый план: первый шаг уже сформулирован, нужен только толчок.
-  if (plan?.firstStep) {
-    chips.push(`Поехали: ${truncateChip(plan.firstStep)}`)
-  } else if (hour >= 20 || hour < 4) {
-    // Вечер — время положить план на утро, а не начинать спринт.
-    chips.push('Положим план на утро')
-  } else {
-    chips.push('Не могу заставить себя начать')
-  }
-
-  if (!plan) chips.push('Раздроби мне задачу')
-  if (hour >= 20 || hour < 4) chips.push('Не могу остановиться и лечь')
-  else chips.push('Просто тяжело сегодня')
-
-  // Новичку нужен самый маленький возможный вход.
-  if (totalStarts === 0) chips.push('С чего вообще начать')
-
-  return Array.from(new Set(chips)).slice(0, 3)
-}
-
-/** Чип должен читаться одним взглядом — длинный первый шаг режем по слову. */
-function truncateChip(s: string): string {
-  const t = s.trim()
-  if (t.length <= 22) return t
-  const cut = t.slice(0, 22)
-  const sp = cut.lastIndexOf(' ')
-  return `${(sp > 10 ? cut.slice(0, sp) : cut).trim()}…`
 }
 
 /** Ярлык дня для разделителя переписки: «Сегодня» / «Вчера» / дата */
@@ -278,15 +228,17 @@ export function CompanionChat({
             .filter((p) => p.type === 'text')
             .map((p) => (p.type === 'text' ? p.text : ''))
             .join(' ') ?? ''
-        // кризис обвязка смотрит по двум последним репликам («не хочу» / «жить»): заготовка — так же
+        // беду обвязка смотрит по двум последним репликам («не хочу» / «жить»): заготовка — так же, одной проверкой на
+        // весь продукт (lib/care.ts)
         const lastTwo = prev
           .filter((m) => m.role === 'user')
           .slice(-2)
           .map((m) => m.parts.map((p) => (p.type === 'text' ? p.text : '')).join(' '))
-        const reply = checkInput(lastTwo).crisis ? { text: CRISIS_REPLY } : scriptedReply(userText, memoryRef.current, new Date().getHours())
+        const care = careOf(userText) ?? (checkInput(lastTwo).crisis ? CARE.life : null)
+        const reply = care ? { text: care.line } : scriptedReply(userText, memoryRef.current, new Date().getHours())
 
         const parts: (typeof prev)[number]['parts'] = [{ type: 'text', text: reply.text }]
-        if (reply.startStep) {
+        if ('startStep' in reply && reply.startStep) {
           parts.push({
             type: 'tool-startFocus',
             toolCallId: `scripted-${Date.now()}`,
@@ -1041,9 +993,11 @@ export function CompanionChat({
               >
               {message.parts.map((part, i) => {
                 if (part.type === 'text') {
+                  // под проверенным ответом о беде — кнопки звонка: и у модели, и без неё, и у старых сообщений
+                  const calls = isUser ? [] : callsIn(part.text)
                   return (
+                    <Fragment key={i}>
                     <motion.div
-                      key={i}
                       className="flex w-full items-start gap-2"
                       // Нюанс «своей стороны» (iMessage/Telegram): реплика
                       // едва подъезжает СО СТОРОНЫ своего отправителя (8px —
@@ -1097,6 +1051,8 @@ export function CompanionChat({
                         reduceMotion={!!reduceMotion}
                       />
                     </motion.div>
+                    <CallButtons calls={calls} small className="mt-1 max-w-[85%]" />
+                    </Fragment>
                   )
                 }
 

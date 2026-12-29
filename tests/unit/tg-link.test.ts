@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { CRISIS_REPLY } from '@/lib/ai/crisis'
 import { applyPlan, handleUpdate, hourOf, recentHistory, reminderText, reschedule, T, tick, type CatReply, type Deps } from '@/lib/tg/bot'
 import { deviceOf, isToken, linkCode, startLink } from '@/lib/tg/link'
 import { beginLink, cleanPlan, linkStatus, pushPlan, unlink } from '@/lib/tg/site'
@@ -213,9 +214,10 @@ describe('разговор с котом в боте', () => {
   })
   it('кризисный текст при недоступном коте: бережный ответ обвязки, а не шаги', async () => {
     const r = rig(T0, cat(null))
-    r.deps.breakdown = async () => ({ steps: [], fallback: true, care: 'Мне очень жаль, что тебе так плохо. Позвони 112.' })
+    // до разбивки дело не доходит вовсе: проверка беды стоит в боте первой (29.12)
+    r.deps.breakdown = async () => ({ steps: ['Шаг'], fallback: false })
     await r.msg('не хочу жить')
-    expect(r.texts()).toEqual(['Мне очень жаль, что тебе так плохо. Позвони 112.'])
+    expect(r.texts()).toEqual([CRISIS_REPLY])
     expect((await r.user()).task).toBeUndefined()
   })
   it('разговор не копится: не больше двенадцати реплик и не старше суток', async () => {

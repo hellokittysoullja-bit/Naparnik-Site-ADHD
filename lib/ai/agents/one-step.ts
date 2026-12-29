@@ -2,6 +2,8 @@ import { dataMessage } from '../context'
 import { newTurn, type TurnContext } from '../core/turn'
 import { runTurn } from '../core/run-turn'
 import { readyPlan } from './breakdown'
+import { dangerIn, dangerPlan } from './breakdown-danger'
+import { careOf, type CareKey } from '@/lib/care'
 
 /**
  * «Не могу начать» (владелец 22.11, функция 1): ровно ОДИН шаг, а не план. Лестница уменьшения: 2 минуты → 30 секунд →
@@ -10,6 +12,8 @@ import { readyPlan } from './breakdown'
 export type Situation = 'study' | 'work' | 'home' | 'other'
 export type StepLevel = 0 | 1 | 2
 export type OneStep = { step: string; seconds: number; source: 'model' | 'library' | 'pool' }
+/** вместо шага: беда — слова кота и номер (lib/care.ts), а не «Возьми в руки одну вещь» (29.12, №50) */
+export type OneStepCare = { step: null; reply: string; care: CareKey }
 
 export const LEVEL_SECONDS: Record<StepLevel, number> = { 0: 120, 1: 30, 2: 10 }
 
@@ -22,6 +26,7 @@ export const ONE_STEP_SYSTEM = `Ты даёшь человеку, который
 - Тон тёплый и спокойный: без восклицательных знаков, без призывов и без «ты должен», «нужно», «надо»
 - Если в данных есть «Уровень: в 4 раза меньше», шаг в 4 раза меньше прошлого: одно движение, до 30 секунд
 - Не повторяй шаги из «Уже были»
+- Опасное своими руками не предлагай: проводка, газ, высота, разборка техники, тормоза, едкая химия, уколы. Там первый шаг: записать, что не так, или найти мастера либо врача
 - В конце через вертикальную черту поставь, сколько секунд займёт шаг, числом
 Ответь одной строкой: шаг | секунды`
 
@@ -101,12 +106,13 @@ export function toImperative(step: string): string | null {
 }
 
 function fromLibrary(task: string, avoid: readonly string[]): OneStep | null {
-  const hit = readyPlan(task)
-  if (!hit) return null
-  for (let i = 0; i < Math.min(2, hit.value.steps.length); i++) {
-    const step = toImperative(hit.value.steps[i])
+  // дела нет в базе, но оно опасное («подключить щиток») — первый шаг пути к мастеру, а не к проводам
+  const plan = readyPlan(task)?.value ?? dangerPlan(task)
+  if (!plan) return null
+  for (let i = 0; i < Math.min(3, plan.steps.length); i++) {
+    const step = toImperative(plan.steps[i])
     if (!step || avoid.includes(step)) continue
-    const min = hit.value.minutes?.[i]
+    const min = plan.minutes?.[i]
     if (min && min > 5) continue
     return { step, seconds: Math.min(LEVEL_SECONDS[0], min ? min * 60 : LEVEL_SECONDS[0]), source: 'library' }
   }
@@ -121,14 +127,18 @@ export async function oneStep(input: {
   energy?: 'low' | 'mid' | 'high'
   ctx?: TurnContext
   signal?: AbortSignal
-}): Promise<OneStep> {
+}): Promise<OneStep | OneStepCare> {
   const { situation, level, avoid } = input
   const task = input.task?.trim()
+  const care = task ? careOf(task) : null
+  if (care) return { step: null, reply: care.line, care: care.key }
   // последняя ступень — всегда своя и мгновенная: «Просто открой … Всё.»
   if (level === 2 || !task) return fromPool(situation, level, avoid)
   // дело есть в базе — первый лёгкий шаг её плана сразу, без модели (база одна везде, владелец 22.11)
   const library = level === 0 ? fromLibrary(task, avoid) : null
   if (library) return library
+  // ступень меньше для опасного дела — общий маленький шаг: модели такое дело не отдаём вовсе
+  if (dangerPlan(task)) return fromPool(situation, level, avoid)
   const fallback = () => library ?? fromPool(situation, level, avoid)
   const { value, outcome } = await runTurn<OneStep>({
     ctx: input.ctx ?? newTurn({ task: 'one-step' }),
@@ -149,7 +159,7 @@ export async function oneStep(input: {
     maxChars: 200,
     parse: (t) => {
       const p = parseOneStep(t, level)
-      return p && !avoid.includes(p.step) ? { ...p, source: 'model' } : null
+      return p && !avoid.includes(p.step) && !dangerIn([p.step]) ? { ...p, source: 'model' } : null
     },
     fallback,
     // кризисный текст вместо дела — не шаг: экран покажет общий маленький шаг, а бережный ответ даёт чат
