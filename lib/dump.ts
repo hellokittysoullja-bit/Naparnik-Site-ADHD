@@ -1,8 +1,9 @@
 import type { ClipboardEvent } from 'react'
 import { nameless, startOf } from './break-task'
 import { careOf, feelingOf, isFeeling, type CareKey } from './care'
+import { goesOn, hangs, leads } from './hangs'
 import { startsWithVerb } from './infinitive'
-import { DOT, LIST_MARK, dress, goesWith, hideGroups, partsOf } from './lines'
+import { DOT, LIST_MARK, MORE, dress, goesWith, hideGroups, partsOf } from './lines'
 
 /**
  * Слова человека → записи в «Дела» (29.12, №65–68). Правило одно на весь продукт: написанное не пропадает. Каждая строка
@@ -60,7 +61,7 @@ export const takeLine = (n: number) => `Возьму *первое*. Остал�
 /** Деталь дела, а не новое дело: срок, день, количество, номер, адрес — «презентация, 10 слайдов, до завтра» */
 const DAY = '(?:сегодня|завтра|послезавтра|утром|днём|днем|вечером|ночью|(?:в|во|до|к|ко)\\s+(?:завтра|послезавтра|сегодня|конц[аеу]|понедельник|вторник|сред|четверг|пятниц|суббот|воскресень)[а-яё]*)'
 const DETAIL = new RegExp(
-  `^(?:${DAY}(?:\\s.*\\d.*|\\s+${DAY})?|(?:до|к|ко|в|с|от|на)\\s+\\d.*|(?:не\\s+)?(?:менее|более|меньше|больше|раньше|позже)\\s.*|(?:т[\\s\\uF8FE]+е[\\s\\uF8FE]|то есть\\s|а именно\\s|например\\s).*|(?:номер|тел|телефон|кв|квартира|дом|д|корпус|корп|подъезд|этаж|домофон|код|пароль|кабинет|каб)[\\s.\\uF8FE]+.*\\d.*|\\+?\\d[\\d\\s.,:()–-]*(?:\\s?[а-яё%₽]+\\.?)?)$`,
+  `^(?:${DAY}(?:\\s.*\\d.*|\\s+${DAY})?|(?:до|к|ко|в|с|от|на)\\s+\\d.*|(?:не\\s+)?(?:менее|более|меньше|больше|раньше|позже)\\s.*|(?:т[\\s\\uF8FE]+е[\\s\\uF8FE]|то есть\\s|а именно\\s|например\\s).*|(?:номер|тел|телефон|кв|квартира|дом|д|корпус|корп|подъезд|этаж|домофон|код|пароль|кабинет|каб)[\\s.\\uF8FE]+.*\\d.*|\\+?\\d[\\d\\s.,:()–-]*(?:\\s?[а-яё%₽]+\\.?)?|\\d+\\s?(?:на|х|x|×|\\*)\\s?\\d+(?:\\s?[а-яё]+)?)$`,
   'i',
 )
 /** ссылка и почта — одно слово, что бы ни стояло внутри */
@@ -82,6 +83,9 @@ export const hideDots = (t: string) =>
     .replace(AFTER_NUMBER, `$1${DOT}`)
     .replace(/(?<=[a-zа-яё0-9_-])\.(?=[a-z])/gi, DOT)
 
+/** уточнение после точки: «Купить куртку. Тёплую» → «Купить куртку, тёплую» */
+const lowerFirst = (t: string) => (/^[А-ЯЁ](?![А-ЯЁ])/.test(t) ? t.charAt(0).toLowerCase() + t.slice(1) : t)
+
 /** Всё, что резать нельзя: ссылки, точки сокращений, адреса, названия в кавычках и скобки. Одно правило на телефон и сервер */
 export const hideAll = (text: string, hide: (m: string) => string) =>
   hideGroups(
@@ -98,6 +102,7 @@ export const hideAll = (text: string, hide: (m: string) => string) =>
  * Разбор без сети: по запятой, точке с запятой, точке между фразами, новой строке и связкам «ещё», «потом». Между цифрами
  * не режем («14:30», «1,5», «31.12»), деталь остаётся у своего дела. Ничего не выбрасывает
  */
+const CUT = new RegExp(`(,(?!\\d)|;+|\\.\\s+|[!?…]+\\s+|(?<!\\sили)\\s+(?:и\\s+)?(?:${MORE}|потом|а также|плюс)\\s+)`, 'i')
 export function splitDump(text: string): string[] {
   const out: string[] = []
   // ссылки, названия в кавычках и скобки на время разбора — по одному служебному знаку
@@ -111,14 +116,30 @@ export function splitDump(text: string): string[] {
       put(p.text)
       continue
     }
-    // деталь приклеивается к делу своей строки; стоит раньше дела («14:00, стоматолог») — ждёт его
+    // деталь приклеивается к делу своей строки; стоит раньше дела («14:00, стоматолог», «когда придёт зарплата, …») — ждёт его
     let own = false
     let loose = false
+    let hung = false
     let last = ''
-    for (const part of p.text.split(/,(?!\d)|;+|\.\s+|[!?…]+\s+|\s+(?:и\s+)?(?:ещё|еще|потом|а также|плюс)\s+/i)) {
-      const t = part.replace(/^\s*(?:(?:и|но|а|мне надо|мне нужно|надо|нужно|потом|затем|также|(?:ещё|еще)(?!\s+раз(?!\p{L})))\s+)+(?=[\p{L}\p{N}\uE000-\uF8FD])/iu, '').replace(/[\s.!…]+$/, '').trim()
+    const cuts = p.text.split(CUT)
+    for (let i = 0; i < cuts.length; i += 2) {
+      const said = cuts[i].replace(/[\s.!…]+$/, '').trim()
+      const t = said.replace(/^(?:(?:и|но|а|мне надо|мне нужно|надо|нужно|потом|затем|также|(?:ещё|еще)(?!\s+раз(?!\p{L})))\s+)+(?=[\p{L}\p{N}\uE000-\uF8FD])/iu, '')
       if (!/[\p{L}\p{N}\uE000-\uF8FD]/u.test(t) || HELLO.test(t)) continue
-      const detail = DETAIL.test(t)
+      const sep = cuts[i - 1] ?? ''
+      // «купить куртку, тёплую», «узнать, какие анализы нужны» — то же дело; после «;» и с новой строки — всегда новое
+      if (own && !loose && !/;/.test(sep) && !isFeeling(said)) {
+        // «узнать, какие ещё анализы нужны»: «ещё» внутри вопроса
+        const inside: boolean = hung && /^\s+(?:ещё|еще)/i.test(sep) && !startsWithVerb(t)
+        const was = out[out.length - 1]
+        hung = inside || hangs(said, was, undefined, /\./.test(sep)) || (/^,/.test(sep) && goesOn(said, was))
+        if (hung) {
+          out[out.length - 1] += inside ? `${sep}${show(said)}` : `, ${show(lowerFirst(said))}`
+          continue
+        }
+      }
+      hung = false
+      const detail = DETAIL.test(t) || (!own && leads(t))
       // «Квартира: оплатить свет, газ, воду»: под одной меткой вещи остаются у своего глагола
       if (own && (detail || loose || (p.label && !startsWithVerb(t)) || goesWith(last, t))) out[out.length - 1] += `, ${show(t)}`
       else put((last = t))
