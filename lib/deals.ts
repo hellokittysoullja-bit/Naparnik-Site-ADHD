@@ -40,7 +40,7 @@ const CARDS_KEY = 'naparnik:cards'
 const EVENT = 'naparnik:memory'
 
 /** Записи, которые телефон не дал сохранить (место кончилось, хранилище закрыто): живут, пока открыта страница */
-const unsaved = new Map<string, string>()
+export const unsaved = new Map<string, string>()
 function read<T>(key: string, fallback: T): T {
   try {
     const raw = unsaved.get(key) ?? window.localStorage.getItem(key)
@@ -79,9 +79,13 @@ export function inField(text: string, split: (t: string) => string[]): string[] 
 }
 const same = sameText
 
+/** Битый шаг (оборванная запись, файл копии из чужих рук) выбрасывается один: дело и экран «Дел» остаются */
 export function getDeals(): Deal[] {
   const d = read<Deal[]>(DEALS_KEY, [])
-  return Array.isArray(d) ? d.filter((x) => x && typeof x.title === 'string' && Array.isArray(x.steps)) : []
+  if (!Array.isArray(d)) return []
+  const deals = d.filter((x) => x && typeof x.title === 'string' && Array.isArray(x.steps))
+  for (const x of deals) x.steps = x.steps.filter((s) => s && typeof s.text === 'string')
+  return deals
 }
 
 export const dealDone = (d: Deal) => d.steps.length > 0 && d.steps.every((s) => s.done)

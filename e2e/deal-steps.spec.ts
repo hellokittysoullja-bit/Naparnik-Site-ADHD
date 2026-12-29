@@ -57,6 +57,10 @@ for (const from of ['Дом', 'Фокус: «Раздробить»', 'Фоку�
 
 test('шаг, поправленный «Своими словами», — тот же шаг дела: в «Делах» он отмечен, а не лежит рядом старый (№22)', async ({ page }) => {
   await prepare(page, [])
+  // не самый первый старт: у первого в жизни свой финал, без «Следующий шаг»
+  await page.addInitScript(() => {
+    if (!localStorage.getItem('naparnik:starts')) localStorage.setItem('naparnik:starts', JSON.stringify([{ id: 's0', date: '2026-12-20', startedAt: '2026-12-20T10:00:00.000Z', label: 'x', fromPlan: false, minutes: 5 }]))
+  })
   await page.goto('/app/session')
   await field(page).fill('помыть посуду')
   await button(page, 'Раздробить').click()

@@ -2,8 +2,9 @@
 
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { Clock, Coffee, Frown, Mail, Meh, Moon, Send, Smile, Utensils, Zap, type LucideIcon } from 'lucide-react'
+import { Clock, Coffee, FileDown, Frown, Mail, Meh, Moon, Send, Smile, Utensils, Zap, type LucideIcon } from 'lucide-react'
 import { CatAsks, OPTION_HUES, Option } from '@/components/onboarding/first-run'
+import { saveCopy } from '@/lib/backup'
 import { downloadIcs, icsStart } from '@/lib/calendar'
 import { dealIdOf, planById } from '@/lib/deals'
 import { inTelegram } from '@/lib/tg-webapp'
@@ -18,13 +19,12 @@ import type { MascotAction, MascotExpression } from '@/components/mascot-doll'
  * После первой 2-минутной сессии из знакомства (документ владельца 10.11, экраны 12–14): «Как было?» → «Сохранить
  * остров» → «Когда завтра?» + вопрос-прогноз. Дальше — Дом.
  *
- * Честно по возможностям: бота и хранилища пока нет, поэтому «сохранить» не изображает сохранение, а напоминание —
- * настоящий файл календаря на завтра (единственное, что мы можем дать на устройстве). Экраны 15–18 документа
+ * Честно по возможностям: бота и хранилища пока нет, поэтому сохранить можно файлом (lib/backup.ts, №166), а
+ * напоминание — настоящий файл календаря на завтра (единственное, что мы можем дать на устройстве). Экраны 15–18 документа
  * (аудит обвинений, пейвол, «второй шанс», после покупки) не здесь: у продукта нет приёма оплаты.
  */
 
 const PLAN_KEY = 'naparnik:ifThen'
-const BOT = process.env.NEXT_PUBLIC_TG_BOT?.trim() || ''
 
 type Feel = 'easy' | 'ok' | 'hard' | 'fail'
 const FEELS: { key: Feel; label: string; echo: string; icon: LucideIcon; face: MascotExpression; action: MascotAction }[] = [
@@ -48,7 +48,7 @@ export function AfterFirst() {
   const router = useRouter()
   const [stage, setStage] = useState<Stage>('how')
   const [feel, setFeel] = useState<Feel | null>(null)
-  const [saveChoice, setSaveChoice] = useState<'tg' | 'mail' | null>(null)
+  const [saveChoice, setSaveChoice] = useState<'file' | 'tg' | 'mail' | null>(null)
   const [when, setWhen] = useState<When | null>(null)
   const [exact, setExact] = useState('')
   const [promise, setPromise] = useState<'yes' | 'try' | null>(null)
@@ -96,12 +96,12 @@ export function AfterFirst() {
         ? // в мини-аппе Telegram остров уже копируется в облако Telegram (lib/tg-cloud.ts) — это правда, а не «скоро»
           inTelegram()
           ? 'Остров уже хранится в твоём Telegram. На новом телефоне он вернётся сам.'
-          : BOT
-          ? 'Откроется Telegram — сохраним остров там.'
           : 'Сохранение в Telegram скоро появится. Пока остров хранится на этом устройстве.'
         : saveChoice === 'mail'
           ? 'Сохранение на почту скоро появится. Пока остров хранится на этом устройстве.'
-          : 'Остров уже твой. Давай сохраню его, чтобы он не потерялся.'
+          : saveChoice === 'file'
+            ? 'Сохраню остров файлом. На новом телефоне открой *Мир*, и я верну всё из него.'
+            : 'Остров уже твой. Давай сохраню его, чтобы он не потерялся.'
     face = 'happy'
   } else if (stage === 'when') {
     line = nudge
@@ -131,7 +131,7 @@ export function AfterFirst() {
       return setStage('save')
     }
     if (stage === 'save') {
-      if (saveChoice === 'tg' && BOT && !inTelegram()) window.open(`https://t.me/${BOT}?start=island`, '_blank', 'noopener')
+      if (saveChoice === 'file') void saveCopy()
       return setStage('when')
     }
     if (stage === 'when') {
@@ -187,6 +187,18 @@ export function AfterFirst() {
           )}
           {stage === 'save' && (
             <>
+              {!inTelegram() && (
+                <Option
+                  icon={FileDown}
+                  hue={OPTION_HUES[0]}
+                  label="Файлом на телефон"
+                  selected={saveChoice === 'file'}
+                  onSelect={() => {
+                    hapticThreshold()
+                    setSaveChoice('file')
+                  }}
+                />
+              )}
               <Option
                 icon={Send}
                 hue={OPTION_HUES[1]}

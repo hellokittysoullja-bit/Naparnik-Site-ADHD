@@ -287,3 +287,21 @@ test('поздно вечером «Сегодня вечером» уже не 
   await expect(page.getByText('Когда следующий раз?')).toBeVisible()
   await expect(button(page, 'Сегодня вечером')).toHaveCount(0)
 })
+
+test('сеть пропала раньше, чем итог успел скачаться: итог открывается без ошибки, карточки встают, когда сеть вернулась (№11, 63)', async ({ page, context }) => {
+  // браузер так и не стал свободен: заранее не скачано ничего
+  await page.addInitScript(() => {
+    window.requestIdleCallback = () => 0
+  })
+  await open(page, { deals: [deal('a', 'Отчёт', [step('Собрать данные', 25), step('Сдать', 10)])], task: 'Собрать данные', deal: 'a' })
+  await expect(page.getByRole('timer')).toBeVisible()
+  await context.setOffline(true)
+  await button(page, 'Сделал').click()
+  await expect(button(page, /Следующий шаг · 10 мин.*Сдать/)).toBeVisible()
+  await expect(button(page, 'Перерыв 5 минут')).toBeVisible()
+  await expect(page.getByText('споткнулся')).toHaveCount(0)
+  await expect(button(page, 'Тяжело')).toHaveCount(0)
+  await context.setOffline(false)
+  await expect(button(page, 'Тяжело')).toBeVisible()
+  expect(await stepsOf(page)).toEqual(['+Собрать данные', 'Сдать'])
+})

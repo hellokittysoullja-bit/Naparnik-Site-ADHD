@@ -10,6 +10,12 @@ const STEPS = [{ text: 'Открыть ноутбук' }, { text: 'Написа�
 describe('дела у постоянных пользователей', () => {
   beforeEach(() => installStorage())
 
+  it('битый шаг или битая запись не роняют «Дела» и не уносят остальное', () => {
+    const { data } = installStorage()
+    data.set('naparnik:deals', JSON.stringify([null, 5, { title: 'Без шагов' }, { id: 'a', title: 'Отчёт', createdAt: 1, steps: [null, 'x', { text: 'Открыть' }, { text: 7 }, { text: 'Сдать', done: true }] }]))
+    expect(done()).toEqual([['Отчёт', [false, true]]])
+  })
+
   it('сделанное дело, положенное снова, начинается с чистого листа и встаёт сверху', () => {
     upsertDeal('Помыть посуду', [{ text: 'Собрать' }, { text: 'Помыть', minutes: 5 }])
     markStepDone('Собрать')

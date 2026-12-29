@@ -132,7 +132,8 @@ const ISLAND_PREPAINT_CSS = [
   }),
 ].join("")
 
-export function Island() {
+/** `reread` меняется — остров перечитывает память (вернули копию); `children` — последним в колонке */
+export function Island({ reread = 0, children }: { reread?: number; children?: React.ReactNode }) {
   // Мерцание звёзд/воды/ореола редкой находки — CSS (.sv-pulse), не SMIL: SMIL считается в главном потоке и
   // перерисовывает весь остров на каждом шаге (15.11). При «уменьшении движения» класс просто не ставится — как
   // раньше не рендерился <animate>.
@@ -175,7 +176,7 @@ export function Island() {
       await markWorldSeen()
     }
     load()
-  }, [])
+  }, [reread])
 
   const count = starts?.length ?? 0
   const today = todayKey()
@@ -535,6 +536,7 @@ export function Island() {
           {rareCount > 0 ? ` · редких находок: ${rareCount}` : ''}. Это число только растёт.
         </p>
       )}
+      {children}
     </div>
   )
 }
