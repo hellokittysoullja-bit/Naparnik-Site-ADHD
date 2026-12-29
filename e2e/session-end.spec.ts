@@ -34,7 +34,7 @@ test('время вышло само: экран ждёт ответа и нич
   await page.waitForTimeout(5000)
   await expect(page.getByText('Две минуты есть. Как шаг?')).toBeVisible()
   await expect(page.getByText('Сделано.')).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Пауза' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Сделать паузу' })).toHaveCount(0)
   expect((await memory(page)).steps[0].done).toBeUndefined()
   // обновил страницу — вопрос на месте
   await page.reload()

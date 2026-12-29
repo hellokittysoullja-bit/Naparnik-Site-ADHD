@@ -416,6 +416,16 @@ export type ActiveSession = {
   startId: string
   /** короткий шаг ждёт «Поехали»: время ещё не пошло, старт не записан (startId пустой) */
   waiting?: boolean
+  /** на паузе с этого момента (Unix ms): время стоит, даже если приложение закрыли (29.12) */
+  pausedAt?: number
+  /** напоминание о паузе, которое пришлёт бот: по этому номеру его отменяют */
+  pauseNote?: string
+}
+
+/** Сколько секунд сессии прошло: ожидание «Поехали» и пауза не считаются */
+export function sessionElapsed(s: ActiveSession, now = Date.now()): number {
+  if (s.waiting) return 0
+  return ((typeof s.pausedAt === 'number' ? s.pausedAt : now) - s.startedAt) / 1000
 }
 
 const isActiveSession: Guard<ActiveSession> = (v): v is ActiveSession =>

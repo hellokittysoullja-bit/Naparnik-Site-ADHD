@@ -50,7 +50,7 @@ export async function beginLink(store: Store, botName: string, plan: SitePlan, t
   return { url: `https://t.me/${botName}?start=${LINK_PREFIX}${code}`, token: own }
 }
 
-async function userOf(store: Store, token: unknown): Promise<TgUser | null> {
+export async function userOf(store: Store, token: unknown): Promise<TgUser | null> {
   if (!isToken(token)) return null
   const device = deviceOf(token)
   const chat = await store.chatOfDevice(device)

@@ -39,7 +39,8 @@ export type FocusDayProps = {
   onSound: (v: SoundChoice) => void
   onScene: (k: FocusSceneKey) => void
   paused: boolean
-  pauseUsed: boolean
+  /** пауза дольше 10 минут: кот проснулся и зовёт обратно */
+  calling: boolean
   onPause: () => void
   onPlusFive: () => void
   happy: boolean
@@ -101,7 +102,7 @@ export function FocusDay(p: FocusDayProps) {
           <Air kind={scene.air} />
           <div className="day-seat" style={{ '--x': scene.seat.x, '--y': scene.seat.y, '--wx': scene.wideSeat.x, '--wy': scene.wideSeat.y } as CSSProperties}>
             <FocusCat
-              expression={paused ? 'sleepy' : starting || p.happy ? 'happy' : 'focused'}
+              expression={paused && !p.calling ? 'sleepy' : starting || p.happy ? 'happy' : 'focused'}
               action={starting ? 'wave' : 'idle'}
               activity={starting || paused || p.happy ? 'none' : 'laptop'}
               label={starting ? 'Напарник садится рядом' : 'Напарник работает рядом'}
@@ -165,10 +166,9 @@ export function FocusDay(p: FocusDayProps) {
               <span className="text-[15px] font-extrabold">+5</span>
             </DayControl>
             <DayControl
-              label={paused ? 'дальше' : p.pauseUsed ? 'была' : 'пауза'}
-              ariaLabel={paused ? 'Продолжить' : 'Пауза'}
+              label={paused ? 'Продолжить' : 'Сделать паузу'}
+              ariaLabel={paused ? 'Продолжить' : 'Сделать паузу'}
               onClick={p.onPause}
-              disabled={p.pauseUsed && !paused}
               active={paused}
             >
               {paused ? <Play className="size-6 fill-current" aria-hidden="true" /> : <Pause className="size-6 fill-current" aria-hidden="true" />}
@@ -253,9 +253,9 @@ export function ThoughtForm({ value, onChange, onSave }: { value: string; onChan
   )
 }
 
-export function DayControl({ label, ariaLabel, onClick, children, active, disabled }: { label: string; ariaLabel: string; onClick: () => void; children: ReactNode; active?: boolean; disabled?: boolean }) {
+export function DayControl({ label, ariaLabel, onClick, children, active }: { label: string; ariaLabel: string; onClick: () => void; children: ReactNode; active?: boolean }) {
   return (
-    <button type="button" onClick={onClick} onTouchStart={() => {}} disabled={disabled} aria-label={ariaLabel} className="day-control">
+    <button type="button" onClick={onClick} onTouchStart={() => {}} aria-label={ariaLabel} className="day-control">
       <span data-active={active ? '' : undefined}>{children}</span>
       <em>{label}</em>
     </button>

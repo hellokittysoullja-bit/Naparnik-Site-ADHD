@@ -40,11 +40,13 @@ export function verifyQStash(signature: string | null, body: string, opts: { url
   }
 }
 
+const qstashBase = () => (process.env.QSTASH_URL ?? 'https://qstash.upstash.io').replace(/\/$/, '')
+
 /** Расписание «каждые 15 минут» на /api/tg/tick. Один и тот же id — повторная настройка не плодит дубликатов. */
 export async function ensureSchedule(destination: string): Promise<'ok' | 'no-token' | 'error'> {
   const token = process.env.QSTASH_TOKEN
   if (!token) return 'no-token'
-  const base = (process.env.QSTASH_URL ?? 'https://qstash.upstash.io').replace(/\/$/, '')
+  const base = qstashBase()
   try {
     const res = await fetch(`${base}/v2/schedules/${destination}`, {
       method: 'POST',
@@ -62,4 +64,34 @@ export async function ensureSchedule(destination: string): Promise<'ok' | 'no-to
     console.error('[qstash] schedule', e)
     return 'error'
   }
+}
+
+/** Один отложенный вызов нашего адреса. Возвращает номер, по которому его можно снять; null — QStash нет или отказ */
+export async function publishDelayed(destination: string, body: unknown, seconds: number): Promise<string | null> {
+  const token = process.env.QSTASH_TOKEN
+  if (!token) return null
+  try {
+    const res = await fetch(`${qstashBase()}/v2/publish/${destination}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Upstash-Delay': `${seconds}s`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+    if (!res.ok) {
+      console.error('[qstash] publish', res.status, await res.text())
+      return null
+    }
+    return ((await res.json()) as { messageId?: string }).messageId ?? null
+  } catch (e) {
+    console.error('[qstash] publish', e)
+    return null
+  }
+}
+
+/** Снять отложенный вызов; уже ушедший или незнакомый — не ошибка */
+export async function cancelDelayed(id: string): Promise<void> {
+  const token = process.env.QSTASH_TOKEN
+  if (!token) return
+  await fetch(`${qstashBase()}/v2/messages/${encodeURIComponent(id)}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } }).catch((e) =>
+    console.error('[qstash] cancel', e),
+  )
 }

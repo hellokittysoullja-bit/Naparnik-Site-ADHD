@@ -3,8 +3,10 @@
  * лежит в localStorage: по нему сайт передаёт боту план и узнаёт, придёт ли напоминание. Без бота или без жетона
  * всё здесь молча ничего не делает: сайт от бота не зависит.
  *
- * Файл попадает в общий код страниц (его зовёт lib/memory.ts при сохранении плана), поэтому без зависимостей.
+ * Файл попадает в общий код страниц (его зовёт lib/memory.ts при сохранении плана), поэтому без лишних зависимостей.
  */
+import { tgInitData } from './tg-webapp'
+
 const KEY = 'naparnik:tg'
 
 export type TgState = {
@@ -120,4 +122,24 @@ export async function unlinkTg(): Promise<void> {
   const s = read()
   if (s.token) await post('/api/tg/unlink', { token: s.token })
   write({ state: { ...(s.state ?? OFF), linked: false, active: false }, at: Date.now() })
+}
+
+/** Кто просит о паузе: в мини-аппе — подпись Telegram, на сайте — жетон связанного чата; иначе звать некому */
+function pauseWho() {
+  const initData = tgInitData()
+  if (initData) return { initData }
+  const s = read()
+  return s.token && s.state?.linked ? { token: s.token } : null
+}
+
+/** Пауза в Фокусе: бот позовёт через 10 минут. Номер напоминания или null — позвать сможет только открытый экран */
+export async function askPauseNote(): Promise<string | null> {
+  const who = pauseWho()
+  return who ? ((await post<{ note?: string | null }>('/api/tg/pause', who))?.note ?? null) : null
+}
+
+/** Вернулся раньше — напоминание снимаем */
+export async function dropPauseNote(note: string): Promise<void> {
+  const who = pauseWho()
+  if (who) await post('/api/tg/pause', { ...who, drop: note })
 }

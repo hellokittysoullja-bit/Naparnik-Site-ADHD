@@ -2597,9 +2597,8 @@ html[data-tg-fs] .home-moon {
 .day-control { display: flex; width: 4rem; flex-direction: column; align-items: center; gap: 7px; outline: none; -webkit-tap-highlight-color: transparent; }
 .day-control > span { display: grid; width: 54px; height: 54px; place-items: center; border-radius: 50%; background: var(--paper); color: var(--ink); border: 2.5px solid var(--ink); box-shadow: 0 4px 0 var(--ink); transition: transform 80ms, box-shadow 80ms; }
 .day-control > span[data-active] { background: #ffb26b; }
-.day-control:active:not(:disabled) > span { transform: translateY(3px); box-shadow: 0 1px 0 var(--ink); }
-.day-control:disabled > span { opacity: 0.55; }
-.day-control > em { font-style: normal; font-size: 13px; font-weight: 700; line-height: 1.1; color: var(--on); }
+.day-control:active > span { transform: translateY(3px); box-shadow: 0 1px 0 var(--ink); }
+.day-control > em { font-style: normal; font-size: 13px; font-weight: 700; line-height: 1.1; white-space: nowrap; color: var(--on); }
 .day-done { display: block; width: 100%; height: 58px; margin-bottom: 5px; border-radius: 18px; background: #a6e22e; color: var(--ink); border: 2.5px solid var(--ink); box-shadow: 0 5px 0 var(--ink); font-size: 19px; font-weight: 800; outline: none; transition: transform 80ms, box-shadow 80ms; -webkit-tap-highlight-color: transparent; }
 .day-done:active { transform: translateY(4px); box-shadow: 0 1px 0 var(--ink); }
 /* ответы под «Сделал» (29.12): «Начал, но не закончил» и тихая «Сделаю позже» — палец 44 px */
