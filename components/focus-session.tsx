@@ -44,6 +44,7 @@ import {
   consumeQueueStep,
   getActiveSession,
   peekActiveSession,
+  sessionElapsed,
   getFinds,
   getPlan,
   getStarts,
@@ -73,7 +74,7 @@ import {
   RARITY_LABEL,
   type Rarity,
 } from '@/lib/island-elements'
-import { playStartSigh } from '@/lib/reward-sound'
+import { playPauseCall, playStartSigh } from '@/lib/reward-sound'
 import { startAmbient, stopAmbient, wakeAmbient } from '@/lib/ambient'
 import { hapticDone, hapticReaction, hapticReward, hapticStart, hapticThreshold } from '@/lib/haptics'
 import { celebrateCat, nextBreakCount, playLogReveal, preloadReveal, wordCount } from '@/components/break-reveal/log-reveal'
@@ -226,7 +227,10 @@ const CAT_STAGE = 'size-[clamp(170px,calc(var(--cat-vh)_-_470px),245px)]'
 /** экран выбора шага гаснет за это время, потом кот трогается с места */
 const LEAVE_MS = 130
 
-const PAUSE_LINE = 'Пауза. Я *подожду*.'
+// пауза (владелец 29.12): сколько угодно раз, время стоит, через 10 минут кот зовёт обратно
+const PAUSE_LINE = 'Можешь отдохнуть, я *напомню*.'
+const PAUSE_BACK = 'Я тут. *Продолжим* с того же места?'
+const PAUSE_REMIND_MS = 10 * 60_000
 
 export function FocusSession() {
   return (
@@ -756,7 +760,7 @@ function FocusScreens() {
   // Как только выбор стал осознанным — метка больше не нужна.
   const [durationTouched, setDurationTouched] = useState(Boolean(prefilledDuration))
   const [secondsLeft, setSecondsLeft] = useState(() =>
-    restored ? (restored.waiting ? restored.minutes * 60 : Math.max(0, Math.ceil(restored.minutes * 60 - (Date.now() - restored.startedAt) / 1000))) : 0,
+    restored ? Math.max(0, Math.ceil(restored.minutes * 60 - sessionElapsed(restored))) : 0,
   )
   const [voice, setVoice] = useState(fallbackVoice.start)
   const [doneVoice, setDoneVoice] = useState<string | null>(null)
@@ -928,10 +932,14 @@ function FocusScreens() {
   // это норма, а не провал. Вернулся — встречаем без упрёка.
   const hiddenAtRef = useRef<number | null>(null)
   const [backFromDrift, setBackFromDrift] = useState(false)
-  // Пауза — одна за сессию, без вопросов (research/24 C); время на паузе не идёт и не считается
-  const pausedAtRef = useRef<number | null>(null)
-  const [paused, setPaused] = useState(false)
-  const [pauseUsed, setPauseUsed] = useState(false)
+  // Пауза без вопросов и сколько угодно раз (владелец 29.12; раньше — одна за сессию); время на ней не идёт и не считается.
+  // Момент паузы лежит в памяти: закрыл приложение — время всё равно стоит
+  const pausedAtRef = useRef<number | null>(restored?.pausedAt ?? null)
+  const [paused, setPaused] = useState(!!restored?.pausedAt)
+  const pauseNoteRef = useRef<Promise<string | null>>(Promise.resolve(restored?.pauseNote ?? null))
+  // пауза дольше 10 минут — кот зовёт обратно; вернулся к такой паузе — зовёт сразу
+  const [calling, setCalling] = useState(() => !!restored?.pausedAt && Date.now() - restored.pausedAt >= PAUSE_REMIND_MS)
+  const callingRef = useRef(calling)
   // «Отвлёкся»: мысль уходит в записку («Дела → Мысли на потом»), таймер идёт дальше
   const [thoughtOpen, setThoughtOpen] = useState(false)
   const [thought, setThought] = useState('')
@@ -954,7 +962,15 @@ function FocusScreens() {
   useEffect(() => {
     if (phase !== 'running') return
     const update = () => {
-      if (pausedAtRef.current || waitingRef.current) return
+      if (waitingRef.current) return
+      if (pausedAtRef.current) {
+        if (callingRef.current || Date.now() - pausedAtRef.current < PAUSE_REMIND_MS) return
+        callingRef.current = true
+        setCalling(true)
+        hapticReward()
+        playPauseCall()
+        return
+      }
       const elapsed = (Date.now() - startedAtRef.current) / 1000
       setSecondsLeft(Math.max(0, Math.ceil(totalRef.current - elapsed)))
     }
@@ -1025,8 +1041,7 @@ function FocusScreens() {
       setMinutes(s.minutes)
       waitingRef.current = !!s.waiting
       setWaiting(!!s.waiting)
-      const elapsed = s.waiting ? 0 : (Date.now() - s.startedAt) / 1000
-      setSecondsLeft(Math.max(0, Math.ceil(s.minutes * 60 - elapsed)))
+      setSecondsLeft(Math.max(0, Math.ceil(s.minutes * 60 - sessionElapsed(s))))
       setVoice(fallbackVoice.start)
       setPhase('running')
     })
@@ -1121,7 +1136,7 @@ function FocusScreens() {
   useEffect(() => {
     if (phase !== 'running') return
     if (event) setBubble({ text: event, on: true })
-    // сняли с паузы раньше 4 секунд — «Пауза. Я подожду» уже неправда
+    // сняли с паузы раньше 4 секунд — «Можешь отдохнуть» уже неправда
     else setBubble((b) => (b?.on && b.text === PAUSE_LINE ? { ...b, on: false } : b))
   }, [phase, event])
   useEffect(() => {
@@ -1133,9 +1148,9 @@ function FocusScreens() {
     const t = window.setTimeout(() => setBubble((b) => b && { ...b, on: false }), 4000)
     return () => window.clearTimeout(t)
   }, [phase, bubble])
-  // вопрос и «я жду» не тают: они ждут ответа
-  const line = waiting ? WAIT_LINE : timeUp ? timeUpLine(minutes) : (bubble?.text ?? voice)
-  const lineShown = waiting || timeUp || (bubble?.on ?? true)
+  // вопрос, «я жду» и зов с паузы не тают: они ждут ответа
+  const line = waiting ? WAIT_LINE : timeUp ? timeUpLine(minutes) : calling ? PAUSE_BACK : (bubble?.text ?? voice)
+  const lineShown = waiting || timeUp || calling || (bubble?.on ?? true)
 
   // «закончишь к 19:40»: считается от часов в эффекте (чтение времени при рендере — нечистая функция)
   const [endLabel, setEndLabel] = useState('')
@@ -1150,6 +1165,16 @@ function FocusScreens() {
     if (progress >= 0.85) speak('late', task)
     else if (progress >= 0.5) speak('middle', task)
   }, [secondsLeft, phase, speak, task, minutes])
+
+  /** Пауза кончилась (продолжил, закончил или отложил): кот больше не зовёт, и бот тоже */
+  function endPause() {
+    if (pausedAtRef.current) void pauseNoteRef.current.then((note) => (note ? import('@/lib/pause-note').then((m) => m.dropPauseNote(note)).catch(() => {}) : undefined))
+    pauseNoteRef.current = Promise.resolve(null)
+    pausedAtRef.current = null
+    callingRef.current = false
+    setPaused(false)
+    setCalling(false)
+  }
 
   // двойной тап по «Закончить раньше»: второй вызов писал бы минуты и награду повторно
   const finishingRef = useRef(false)
@@ -1168,9 +1193,7 @@ function FocusScreens() {
     firedMomentsRef.current = new Set()
     lastQuarterRef.current = 0
     finishingRef.current = false
-    pausedAtRef.current = null
-    setPaused(false)
-    setPauseUsed(false)
+    endPause()
     setThoughtOpen(false)
     setThoughtSaved(false)
     setHowWas(null)
@@ -1243,8 +1266,7 @@ function FocusScreens() {
     if (finishingRef.current) return
     finishingRef.current = true
     muteTaps()
-    pausedAtRef.current = null
-    setPaused(false)
+    endPause()
     setThoughtOpen(false)
     const deal = keepStep(task)
     void returnQueueStep(deal, task)
@@ -1262,8 +1284,9 @@ function FocusScreens() {
     // шанс редкой находки честно зависит от отработанного времени
     const early = progress < 0.6
     const part = answer === 'part'
-    pausedAtRef.current = null
-    setPaused(false)
+    // закончил прямо с паузы — отдых в отработанные минуты не идёт
+    const endedAt = pausedAtRef.current ?? Date.now()
+    endPause()
     // несделанное не отмечаем: шаг остаётся в «Делах» и предлагается первым
     const kept = part ? keepStep(task) : null
     if (kept) void returnQueueStep(kept, task)
@@ -1271,7 +1294,7 @@ function FocusScreens() {
     await clearActiveSession()
     // Не больше длительности сессии: вкладка могла быть закрыта надолго
     const workedMin = Math.min(
-      (Date.now() - startedAtRef.current) / 60000,
+      (endedAt - startedAtRef.current) / 60000,
       totalRef.current / 60,
     )
     if (startIdRef.current) {
@@ -1364,24 +1387,41 @@ function FocusScreens() {
     fetchVoice(part ? 'early-exit' : full ? 'done' : 'step-done', task).then(setDoneVoice)
   }
 
+  const keepSession = (pauseNote?: string) =>
+    saveActiveSession({
+      startedAt: startedAtRef.current,
+      minutes: totalRef.current / 60,
+      task,
+      startId: startIdRef.current ?? '',
+      ...(pausedAtRef.current ? { pausedAt: pausedAtRef.current } : {}),
+      ...(pauseNote ? { pauseNote } : {}),
+    })
   function togglePause() {
-    if (paused) {
-      const away = Date.now() - (pausedAtRef.current ?? Date.now())
-      startedAtRef.current += away
-      pausedAtRef.current = null
-      setPaused(false)
-      void saveActiveSession({ startedAt: startedAtRef.current, minutes: totalRef.current / 60, task, startId: startIdRef.current ?? '' })
-    } else if (!pauseUsed) {
-      pausedAtRef.current = Date.now()
-      setPaused(true)
-      setPauseUsed(true)
+    if (pausedAtRef.current) {
+      // время идёт дальше с того места, где остановилось
+      startedAtRef.current += Date.now() - pausedAtRef.current
+      endPause()
+      void keepSession()
+      return
     }
+    const at = Date.now()
+    pausedAtRef.current = at
+    setPaused(true)
+    // цифры — ровно на миг паузы: после закрытия приложения будут те же самые
+    setSecondsLeft(Math.max(0, Math.ceil(totalRef.current - (at - startedAtRef.current) / 1000)))
+    void keepSession()
+    pauseNoteRef.current = import('@/lib/pause-note').then((m) => m.askPauseNote()).catch(() => null)
+    // номер напоминания — в память: закрыл приложение, вернулся и продолжил — отменить его всё ещё можно
+    void pauseNoteRef.current.then((note) => {
+      if (note && pausedAtRef.current === at) void keepSession(note)
+    })
   }
   function plusFive() {
     totalRef.current += 5 * 60
     setMinutes((m) => m + 5)
     setSecondsLeft((v) => v + 5 * 60)
-    void saveActiveSession({ startedAt: startedAtRef.current, minutes: totalRef.current / 60, task, startId: startIdRef.current ?? '' })
+    if (pausedAtRef.current) void pauseNoteRef.current.then((note) => keepSession(note ?? undefined))
+    else void keepSession()
   }
   function saveThought() {
     addThought(thought)
@@ -1834,10 +1874,10 @@ function FocusScreens() {
       onSound: chooseSound,
       onScene: chooseScene,
       paused,
-      pauseUsed,
       onPause: togglePause,
       onPlusFive: plusFive,
-      happy: cheering || backFromDrift,
+      happy: cheering || backFromDrift || calling,
+      calling,
       line,
       lineShown,
       thoughtOpen,
@@ -1943,7 +1983,7 @@ function FocusScreens() {
             <div className="-translate-y-[12%]">
               {/* кот сидит на месте и только дышит (дыхание — в самой кукле): обёртка не качается (владелец 22.11) */}
               <FocusCat
-                expression={paused ? 'sleepy' : starting || cheering || backFromDrift ? 'happy' : 'focused'}
+                expression={paused && !calling ? 'sleepy' : calling || starting || cheering || backFromDrift ? 'happy' : 'focused'}
                 action={starting ? 'wave' : 'idle'}
                 // «работаем вместе» (владелец 22.11): кот всегда за ноутбуком и печатает; на паузе дремлет
                 activity={starting || paused || cheering || backFromDrift ? 'none' : 'laptop'}
@@ -1979,12 +2019,11 @@ function FocusScreens() {
               <span className="font-mono text-[15px] font-bold">+5</span>
             </RoundControl>
             <RoundControl
-              label={paused ? 'дальше' : pauseUsed ? 'была' : 'пауза'}
+              label={paused ? 'Продолжить' : 'Сделать паузу'}
               onClick={togglePause}
-              disabled={pauseUsed && !paused}
               active={paused}
               big
-              ariaLabel={paused ? 'Продолжить' : 'Пауза'}
+              ariaLabel={paused ? 'Продолжить' : 'Сделать паузу'}
             >
               {paused ? <Play className="size-6 fill-current" aria-hidden="true" /> : <Pause className="size-6 fill-current" aria-hidden="true" />}
             </RoundControl>
@@ -1992,7 +2031,7 @@ function FocusScreens() {
               <NotebookPen className="size-[19px]" aria-hidden="true" />
             </RoundControl>
           </div>}
-          <div className={`sui mt-2 flex w-full shrink basis-[52px] items-center justify-center ${thoughtOpen || timeUp || waiting ? '' : '[@media(max-height:600px)]:hidden'}`}>
+          <div className={`sui mt-2 flex w-full shrink basis-[52px] items-center justify-center ${thoughtOpen || timeUp || waiting || paused ? '' : '[@media(max-height:600px)]:hidden'}`}>
             {thoughtOpen ? (
               // «Отвлёкся»: мысль не держим в голове и не бросаем дело — кладём в записку, таймер идёт
               <form
@@ -2337,7 +2376,6 @@ function RoundControl({
   children,
   big = false,
   active = false,
-  disabled = false,
 }: {
   label: string
   ariaLabel: string
@@ -2345,15 +2383,13 @@ function RoundControl({
   children: React.ReactNode
   big?: boolean
   active?: boolean
-  disabled?: boolean
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      disabled={disabled}
       aria-label={ariaLabel}
-      className="press group flex w-16 flex-col items-center gap-1 focus-visible:outline-none disabled:opacity-40"
+      className="press group flex w-16 flex-col items-center gap-1 focus-visible:outline-none"
     >
       <span
         className={`grid place-items-center rounded-full transition-colors duration-150 group-focus-visible:ring-2 group-focus-visible:ring-ring ${
@@ -2368,7 +2404,7 @@ function RoundControl({
       >
         {children}
       </span>
-      <span className="ring-label font-mono text-[10px] uppercase tracking-widest text-muted-foreground">{label}</span>
+      <span className="ring-label font-mono text-[10px] whitespace-nowrap uppercase tracking-widest text-muted-foreground">{label}</span>
     </button>
   )
 }

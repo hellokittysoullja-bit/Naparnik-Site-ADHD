@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ListChecks, Sprout, Timer } from "lucide-react";
 import { CatSilhouette } from "@/components/icons/cat-silhouette";
-import { getActiveSession, getUnseenWorldCount } from "@/lib/memory";
+import { getActiveSession, getUnseenWorldCount, sessionElapsed } from "@/lib/memory";
 import { NAV_PILL_CLASS, NAV_PILL_STYLE } from "@/components/nav-pill-style";
 
 /**
@@ -41,7 +41,7 @@ export function AppNav() {
         return;
       }
       const left = Math.ceil(
-        (s.minutes * 60 - (Date.now() - s.startedAt) / 1000) / 60,
+        (s.minutes * 60 - sessionElapsed(s)) / 60,
       );
       setMinutesLeft(left > 0 ? left : null);
     };

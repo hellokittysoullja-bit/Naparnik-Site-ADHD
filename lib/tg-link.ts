@@ -21,7 +21,7 @@ type Stored = { token?: string; state?: TgState; at?: number }
 const OFF: TgState = { available: false, linked: false, active: false }
 const FRESH_MS = 5 * 60_000
 
-function read(): Stored {
+export function read(): Stored {
   try {
     const raw = JSON.parse(window.localStorage.getItem(KEY) ?? '{}') as Stored
     return raw && typeof raw === 'object' ? raw : {}
@@ -48,7 +48,7 @@ export function peekTgState(): TgState {
 /** смещение от UTC в минутах, как у бота (Москва = 180) */
 const tz = () => -new Date().getTimezoneOffset()
 
-async function post<T>(path: string, body: unknown): Promise<T | null> {
+export async function post<T>(path: string, body: unknown): Promise<T | null> {
   try {
     const res = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify(body) })
     return res.ok ? ((await res.json()) as T) : null

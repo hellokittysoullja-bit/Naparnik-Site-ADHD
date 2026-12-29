@@ -72,7 +72,7 @@ export function FocusCalm(p: Omit<FocusDayProps, 'scene'> & { secondsLeft: numbe
             <span style={{ transform: `scaleX(${1 - p.progress})` }} />
           </div>
           <div className="flex h-[60px] w-full items-center justify-center">
-            {p.thoughtOpen ? <ThoughtForm value={p.thought} onChange={p.onThought} onSave={p.onThoughtSave} /> : <p className="calm-note">{p.timeUp || p.waiting ? <EmphasisText text={p.line} /> : paused ? 'На паузе' : ''}</p>}
+            {p.thoughtOpen ? <ThoughtForm value={p.thought} onChange={p.onThought} onSave={p.onThoughtSave} /> : <p className="calm-note">{p.timeUp || p.waiting || (paused && p.lineShown) ? <EmphasisText text={p.line} /> : paused ? 'На паузе' : ''}</p>}
           </div>
           <div role="img" aria-label="Напарник тихо сидит рядом" className="calm-cat">
             {/* приезжает живой кот и садится в свою неподвижную картинку: закрыл глаза — и тишина */}
@@ -87,7 +87,7 @@ export function FocusCalm(p: Omit<FocusDayProps, 'scene'> & { secondsLeft: numbe
             <DayControl label="+5 мин" ariaLabel="Добавить пять минут" onClick={p.onPlusFive}>
               <span className="text-[15px] font-extrabold">+5</span>
             </DayControl>
-            <DayControl label={paused ? 'дальше' : p.pauseUsed ? 'была' : 'пауза'} ariaLabel={paused ? 'Продолжить' : 'Пауза'} onClick={p.onPause} disabled={p.pauseUsed && !paused} active={paused}>
+            <DayControl label={paused ? 'Продолжить' : 'Сделать паузу'} ariaLabel={paused ? 'Продолжить' : 'Сделать паузу'} onClick={p.onPause} active={paused}>
               {paused ? <Play className="size-6 fill-current" aria-hidden="true" /> : <Pause className="size-6 fill-current" aria-hidden="true" />}
             </DayControl>
             <DayControl label="мысль" ariaLabel="Отвлёкся: записать мысль на потом" onClick={p.onThoughtToggle} active={p.thoughtOpen}>

@@ -32,7 +32,8 @@ test('Дом: нижнее меню без размытия поверх вид�
   const blur = () => page.evaluate(() => getComputedStyle(document.querySelector('nav[aria-label="Основная навигация"]')!).backdropFilter)
   await page.goto('/app')
   await expect(page.getByText('Какое дело сейчас висит?')).toBeVisible()
-  expect(await blur()).toBe('none')
+  // метку Дома ставит код страницы: сразу после HTML, до оживления, размытие ещё есть — смотрим установившийся вид
+  await expect.poll(blur).toBe('none')
   await page.goto('/app/world')
   await page.waitForTimeout(300)
   expect(await blur()).toContain('blur')
