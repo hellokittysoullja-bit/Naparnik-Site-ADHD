@@ -1,7 +1,10 @@
 import { dangerPlan, safePlan, type Danger } from '@/lib/ai/agents/breakdown-danger'
 import { nameless } from '@/lib/break-task'
 import { coresOf } from '@/lib/lines'
+import { urgentPlan } from '@/lib/urgent'
 import { anyPlan, finerPlan, readable, simpleKind } from '@/lib/verb-plans'
+
+export { urgentPlan }
 
 /**
  * План, когда нейросеть молчит или сети нет (29.12, №164) — один и тот же на сервере (lib/ai/agents/breakdown.ts) и в
@@ -19,7 +22,7 @@ const NEAR: readonly (readonly [Danger, RegExp])[] = [
   ['height', / (?:крыш\p{L}*|кровл\p{L}*|карниз\p{L}* дома|фасад\p{L}*|дымоход\p{L}*|на высоте) /u],
   // болезнь и травма — не «сделать первый маленький кусок», а врач; если станет хуже — 103 в том же плане
   ['doctor', / (?:болит|болят|(?:за|раз)болел\p{L}*|тошнит|рвет|вырвало|голова кружится|кружится голова|температура|температурит|знобит|кашляю|кашляет|кашель|насморк|перелом|вывих\p{L}*|подвернул\p{L}*|растяжение|ушиб\p{L}*|об[жо]ж?ег\p{L}*|обожг\p{L}*|ожог|порезал(?:ся|ась)?|укусил[аи]?|укус|немеет|немеют|онемел\p{L}*|отравил(?:ся|ась|ись)|отравление|давление (?:скачет|высокое|низкое|упало|поднялось|\p{N}+)|сыпь|понос|диарея|запор|воспалил\p{L}*|гноится|опухл[аио]|опух) /u],
-  ['doctor', / сломал[аи]? (?:\p{L}+ )?(?:рук|ног|пал[еь]ц|ребр|ключиц|нос|зуб|запясть|лодыжк)\p{L}* | (?:перепутал|выпил|принял)[аи]? (?:\p{L}+ )?(?:лекарств|таблет|доз)\p{L}* /u],
+  ['doctor', / сломал[аи]? (?:\p{L}+ )?(?:рук|ног(?!о?т)|пал[еь]ц|ребр|ключиц|нос|зуб|запясть|лодыжк)\p{L}* | (?:перепутал|выпил|принял)[аи]? (?:\p{L}+ )?(?:лекарств|таблет|доз)\p{L}* /u],
 ]
 const BY_HAND = new Set(['general', 'setup', 'fix', 'make', 'sort', 'check', 'finish', 'cancel', 'gather', 'tiny', 'sortout'])
 const nearDanger = (task: string): Danger | null => {
@@ -29,6 +32,9 @@ const nearDanger = (task: string): Danger | null => {
 }
 
 export function simplePlan(task: string): SimplePlan | null {
+  // что-то случилось прямо сейчас — свой короткий план: первый шаг сразу, номер службы последней строкой
+  const now = urgentPlan(task)
+  if (now) return { steps: now.steps, minutes: now.minutes }
   const danger = dangerPlan(task)
   if (danger) return { steps: danger.steps, minutes: danger.minutes }
   const near = nearDanger(task)

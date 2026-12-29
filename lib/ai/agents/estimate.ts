@@ -1,4 +1,4 @@
-import { readyPlan } from './breakdown'
+import { knownPlan } from './breakdown'
 import { calibratePlan, estimateDeal, estimateTitle, splitMinutes } from './step-time'
 
 /**
@@ -11,7 +11,7 @@ import { calibratePlan, estimateDeal, estimateTitle, splitMinutes } from './step
  * время целиком (`total`): план из базы — его сумма, иначе время самых похожих дел базы.
  */
 export function estimate(input: { task: string; steps: string[] }): number[] {
-  const known = readyPlan(input.task)?.value
+  const known = knownPlan(input.task) ?? undefined
   const raw = estimateDeal(input.task, input.steps, known)
   // шаги своего плана уже с поправкой; остальные — по сырым минутам похожих шагов, им поправка суммы нужна
   const own = new Set(known?.steps ?? [])
@@ -25,8 +25,8 @@ export function estimate(input: { task: string; steps: string[] }): number[] {
  */
 export function estimateTotal(input: { task: string; steps: string[] }): { work: number; wait: number } {
   if (input.steps.length) return splitMinutes(input.steps, estimate(input))
-  const hit = readyPlan(input.task)
-  const m = hit?.value.minutes
-  if (hit && m?.length === hit.value.steps.length && m.every((x) => typeof x === 'number' && x > 0)) return splitMinutes(hit.value.steps, m as number[])
+  const known = knownPlan(input.task)
+  const m = known?.minutes
+  if (known && m?.length === known.steps.length && m.every((x) => typeof x === 'number' && x > 0)) return splitMinutes(known.steps, m)
   return { work: estimateTitle(input.task), wait: 0 }
 }

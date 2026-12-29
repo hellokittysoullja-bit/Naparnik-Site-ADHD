@@ -15,6 +15,7 @@ import { careOf, feelingOf, type CareKey } from '@/lib/care'
 import { coresOf } from '@/lib/lines'
 import { knowsVerb, simpleFiner, simplePlan } from '@/lib/simple-plan'
 import { ALL_TEMPLATES } from '@/lib/templates'
+import { urgentIn, urgentPlan } from '@/lib/urgent'
 
 type Ready = { steps: string[]; minutes?: number[]; wait?: boolean[] }
 /**
@@ -53,6 +54,23 @@ export function readyPlan(task: string) {
     if (own) return { ...own, typo: own.typo && careOf(own.title) !== null }
   }
   return null
+}
+
+/**
+ * План, который известен без модели, — одна дверь для разбивки, «Не могу начать», «Оценить время», переписки и бота (29.12).
+ * Случилось что-то («укусила собака») — план на эту минуту (lib/urgent.ts), если сама база не знает именно этот случай
+ * («потерял паспорт»): поиск по базе переводит прошедшее время в дело, и «удалила переписку» становилась планом
+ * «Удалить переписку». Опасное своими руками — путь к мастеру или врачу
+ */
+export type KnownPlan = Ready & { title: string; typo: boolean; from: 'base' | 'urgent' | 'danger' }
+export function knownPlan(task: string): KnownPlan | null {
+  const hit = readyPlan(task)
+  const now = urgentPlan(task)
+  if (hit && (!now || urgentIn(hit.title))) return { ...hit.value, title: hit.title, typo: hit.typo, from: 'base' }
+  const own = { title: ownWords(task), typo: false }
+  if (now) return { steps: now.steps, minutes: now.minutes, ...own, from: 'urgent' }
+  const danger = dangerPlan(task)
+  return danger && { steps: danger.steps, minutes: danger.minutes, ...own, from: 'danger' }
 }
 
 /** синоним → дело, к которому он ведёт («Посуда» → «Помыть посуду»): компилятору нужно действие, а не слово */
@@ -324,12 +342,15 @@ export async function breakdown(input: {
   // только «Ещё мельче»: для всего дела (again) и для одного шага внутри дела
   const c = input.context
   if (!(input.again || c?.['Это часть дела'])) {
-    const hit = readyPlan(input.task)
+    const plan = knownPlan(input.task)
     // поиск по базе узнаёт и опечатки, и другие слова («вызаать скрую» → «Вызвать скорую»): беда — и по его названию тоже
-    const found = hit ? careOf(hit.title) : null
+    const found = plan?.from === 'base' ? careOf(plan.title) : null
     if (found) return { kind: 'care', reply: found.line, care: found.key }
     // название из базы — только если человек ошибся в написании; написал иначе — дело остаётся его словами (22.11)
-    if (hit) return { kind: 'steps', ...hit.value, steps: [...hit.value.steps], source: 'library', title: hit.typo ? hit.title : ownWords(input.task) }
+    if (plan) {
+      const { steps, minutes, wait } = plan
+      return { kind: 'steps', steps: [...steps], minutes, wait, source: 'library', title: plan.typo ? plan.title : ownWords(input.task) }
+    }
     // «устал», «всё достало» — не дело: тёплая строка, а не план и не «Не понял дело» (№53)
     const feeling = feelingOf(input.task)
     if (feeling) return { kind: 'care', reply: feeling }

@@ -1,6 +1,6 @@
 import { BREAK_UNCLEAR } from '@/lib/break-task'
 import type { ModelMessage, TextStreamPart, ToolSet } from 'ai'
-import { breakdown, readyPlan } from '@/lib/ai/agents/breakdown'
+import { breakdown, knownPlan } from '@/lib/ai/agents/breakdown'
 import { estimate } from '@/lib/ai/agents/estimate'
 import { chatTurn, warmPlans } from '@/lib/ai/agents/chat'
 import { collectReply, pseudonym } from '@/lib/ai/channels/telegram'
@@ -111,7 +111,7 @@ export function liveDeps(site: string): Deps {
     now: () => Date.now(),
     site,
     breakdown: botBreakdown,
-    known: (task) => readyPlan(task) !== null,
+    known: (task) => knownPlan(task) !== null,
     converse,
     sign,
     // та же функция, что у «Оценить время» на сайте и в мини-аппе (/api/estimate)

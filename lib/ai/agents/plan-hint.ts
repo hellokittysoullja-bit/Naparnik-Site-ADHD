@@ -1,4 +1,5 @@
 import { dataBlock } from '../context'
+import { urgentIn, urgentPlan } from '@/lib/urgent'
 import { readyPlan } from './breakdown'
 
 /**
@@ -49,10 +50,13 @@ export function findPlan(text: string): PlanHint | null {
   if (text.length > 400) return null
   for (const c of planCandidates(text)) {
     const hit = readyPlan(c)
-    if (!hit || hit.typo) continue
+    // «удалила переписку, что делать» — случилось, а не дело «Удалить переписку»
+    if (!hit || hit.typo || (urgentIn(c) && !urgentIn(hit.title))) continue
     return { title: hit.title, steps: [...hit.value.steps], minutes: [...(hit.value.minutes ?? [])] }
   }
-  return null
+  // случилось что-то прямо сейчас («меня укусила собака»): коту — выверенный план, а не память модели (lib/urgent.ts)
+  const now = urgentPlan(text)
+  return now && { title: text.trim(), steps: now.steps, minutes: now.minutes }
 }
 
 export function renderPlan(p: PlanHint | null): string | undefined {

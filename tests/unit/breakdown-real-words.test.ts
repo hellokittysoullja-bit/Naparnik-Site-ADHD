@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { TASK_ALIASES } from '@/lib/ai/agents/breakdown-aliases'
 import { GOBLIN_PLANS } from '@/lib/ai/agents/breakdown-goblin'
 import { breakdown, readyHit, readyPlan } from '@/lib/ai/agents/breakdown'
-import { SAME_AS } from '@/lib/ai/agents/breakdown-match'
+import { SAME_AS, SLIPS } from '@/lib/ai/agents/breakdown-match'
 import { lemmas } from '@/lib/ai/agents/russian-words'
 import { simpleKind } from '@/lib/verb-plans'
 
@@ -62,6 +62,8 @@ describe('слово написано правильно — на чужое н�
         for (const w of neighbours(noun)) {
           checked++
           const hit = readyHit(`${verb} ${w}`)
+          // описки по правилу: слово из списка описок («омыть») и потерянный мягкий знак («сделать поест»)
+          if (SLIPS.has(w) || lemmas(`${w}ь`).size > 0) continue
           // дело могло найтись честно: само есть в базе или это другая форма того же слова («купить йоду» → «Купить йод»)
           if (hit?.typo && !norm(hit.found).split(' ').some((x) => [...lemmas(x)].some((l) => lemmas(w).has(l)))) wrong.push(`${verb} ${w} → ${hit.title}`)
         }

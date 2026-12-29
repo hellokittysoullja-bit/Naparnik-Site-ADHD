@@ -2,6 +2,7 @@ import { mentionsMedical } from '@/lib/ai/guards/output'
 import { careOf, moodIn, mournsIn } from '@/lib/care'
 import { dealIn } from '@/lib/has-deal'
 import { remindIn, type RemindAsk } from '@/lib/remind-ask'
+import type { UrgentPlan } from '@/lib/urgent'
 /**
  * Скриптовый мозг напарника — фолбэк, когда LLM недоступен
  * (нет ключа, исчерпан лимит, сбой сети).
@@ -269,6 +270,9 @@ export function scriptedReply(
   hour: number,
   // чат в Telegram связан с сайтом: там бот поставит напоминание и без ИИ
   bot = false,
+  // «меня укусила собака» — план на эту минуту (lib/urgent.ts). Таблица большая, поэтому не импортом: сайт отдаёт её из
+  // куска простых планов, который качается заранее, бот — сразу
+  urgent?: (text: string) => UrgentPlan | null,
 ): ScriptedReply {
   const text = userText.trim()
   const isEvening = hour >= 18 || hour < 4
@@ -285,6 +289,12 @@ export function scriptedReply(
   if (care) return { text: care.line }
   // дело внутри фразы словами человека; рассказ и чувство делом не считаются (lib/has-deal.ts)
   const deal = dealIn(text)
+  // Случилось что-то прямо сейчас: шаги по порядку, без карточки «Начинаю» — таймер тут ни к чему. Названное рядом дело
+  // важнее, если горит не то («сел телефон, а надо позвонить маме»)
+  const now = remindIn(text) ? null : (urgent?.(text) ?? null)
+  if (now && (now.first || !deal)) {
+    return { text: `Я рядом. Идём *по порядку*:\n${now.steps.map((s, i) => `${i + 1}. ${s}`).join('\n')}` }
+  }
   // Случилась беда: слова о ней раньше любых других веток — «меня бросил парень» попадало в «не вышло это просто данные»
   if (mournsIn(text)) {
     const label = deal ? toTaskLabel(deal) : ''

@@ -1,7 +1,7 @@
 import { dataMessage } from '../context'
 import { newTurn, type TurnContext } from '../core/turn'
 import { runTurn } from '../core/run-turn'
-import { readyPlan } from './breakdown'
+import { knownPlan } from './breakdown'
 import { dangerIn, dangerPlan } from './breakdown-danger'
 import { careOf, type CareKey } from '@/lib/care'
 
@@ -90,6 +90,8 @@ const IMPERATIVE: Record<string, string> = {
   набрать: 'Набери', поставить: 'Поставь', сложить: 'Сложи', убрать: 'Убери', налить: 'Налей', выбрать: 'Выбери',
   отнести: 'Отнеси', снять: 'Сними', протереть: 'Протри', посмотреть: 'Посмотри', проверить: 'Проверь', зайти: 'Зайди',
   сесть: 'Сядь', начать: 'Начни', помыть: 'Помой', вынести: 'Вынеси', позвонить: 'Позвони', отправить: 'Отправь',
+  промыть: 'Промой', выпить: 'Выпей', прижать: 'Прижми', приложить: 'Приложи', лечь: 'Ляг', выключить: 'Выключи', закрыть: 'Закрой',
+  вывести: 'Выведи', перекрыть: 'Перекрой', измерить: 'Измерь', вспомнить: 'Вспомни', обойти: 'Обойди', остановиться: 'Остановись',
 }
 export function toImperative(step: string): string | null {
   const words = step.trim().replace(/[.!]+$/, '').split(/\s+/)
@@ -106,8 +108,8 @@ export function toImperative(step: string): string | null {
 }
 
 function fromLibrary(task: string, avoid: readonly string[]): OneStep | null {
-  // дела нет в базе, но оно опасное («подключить щиток») — первый шаг пути к мастеру, а не к проводам
-  const plan = readyPlan(task)?.value ?? dangerPlan(task)
+  // база, срочное («укусила оса») или опасное («подключить щиток»: первый шаг пути к мастеру, а не к проводам)
+  const plan = knownPlan(task)
   if (!plan) return null
   for (let i = 0; i < Math.min(3, plan.steps.length); i++) {
     const step = toImperative(plan.steps[i])

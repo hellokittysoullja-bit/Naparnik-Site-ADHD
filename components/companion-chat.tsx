@@ -43,6 +43,7 @@ import {
 import { planDate } from '@/lib/plan-when'
 import { focusHref } from '@/lib/deals'
 import { scriptedReply } from '@/lib/scripted-companion'
+import { loadSimplePlan } from '@/lib/simple-plan-load'
 import { buildSuggestions } from '@/lib/chat-chips'
 import { fitMessages } from '@/lib/chat-fit'
 import { plainText } from '@/lib/emphasis'
@@ -225,7 +226,9 @@ export function CompanionChat({
     sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithToolCalls,
     // Graceful degradation: LLM недоступен (нет ключа, лимит, сеть) —
     // напарник отвечает скриптовым мозгом из своей памяти. Никогда не молчит.
-    onError() {
+    async onError() {
+      // «меня укусила собака»: шаги на эту минуту лежат в куске простых планов, он уже скачан в простое (lib/simple-plan-load.ts)
+      const urgent = await loadSimplePlan().then((m) => m.urgentPlan, () => undefined)
       setMessages((prev) => {
         const lastUser = [...prev].reverse().find((m) => m.role === 'user')
         const userText =
@@ -240,7 +243,7 @@ export function CompanionChat({
           .slice(-2)
           .map((m) => m.parts.map((p) => (p.type === 'text' ? p.text : '')).join(' '))
         const care = careOf(userText) ?? (checkInput(lastTwo).crisis ? CARE.life : null)
-        const reply = care ? { text: care.line } : scriptedReply(userText, memoryRef.current, new Date().getHours(), botCalls())
+        const reply = care ? { text: care.line } : scriptedReply(userText, memoryRef.current, new Date().getHours(), botCalls(), urgent)
 
         const parts: (typeof prev)[number]['parts'] = [{ type: 'text', text: reply.text }]
         if ('startStep' in reply && reply.startStep) {

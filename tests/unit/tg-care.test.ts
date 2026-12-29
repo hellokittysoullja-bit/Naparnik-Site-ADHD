@@ -98,6 +98,21 @@ describe('бот без ИИ: дело — в шаги, остальное — �
     expect(r.broken).toEqual([deal])
     expect(r.buttons()).toContain(SIT)
   })
+  it.each([
+    ['меня укусила собака', 'Промыть рану водой с мылом 10 минут'],
+    ['обожгла руку кипятком', 'Подержать ожог под прохладной водой'],
+    ['украли телефон', '1. '],
+    ['застряла в лифте', '1. '],
+  ])('«%s» — шаги по порядку, а не разбивка и не таймер', async (t, first) => {
+    const r = rig()
+    await r.msg(t)
+    expect(r.broken).toEqual([])
+    expect(r.texts()).toHaveLength(1)
+    expect(r.texts()[0]).toContain('по порядку')
+    expect(r.texts()[0]).toContain(first)
+    expect(r.texts()[0]).not.toContain('*')
+    expect(r.buttons()).not.toContain(SIT)
+  })
   it('«давай» при плане зовёт на шаг плана, и план остаётся', async () => {
     const r = rig()
     await r.msg('/start')
@@ -140,6 +155,12 @@ describe('бот без ИИ разбивает любое дело и чест�
     const base = known.sent.map((s) => String(s.body.text ?? '')).join('\n')
     expect(base).not.toContain(T.simplePlan)
     expect((await known.user())?.steps?.length).toBeGreaterThanOrEqual(3)
+  })
+  it('«Разбей меня укусила собака» — план на эту минуту, без приписки «по-простому»', async () => {
+    const r = await real()
+    await r.msg('Разбей меня укусила собака')
+    expect((await r.user())?.steps?.[0]).toBe('Промыть рану водой с мылом 10 минут')
+    expect(r.sent.map((s) => String(s.body.text ?? '')).join('\n')).not.toContain(T.simplePlan)
   })
   it('длинное дело не роняет бота: план есть, слова человека на месте', async () => {
     const long = `Разбей ${'собрать документы на визу и ничего не забыть, '.repeat(60)}`

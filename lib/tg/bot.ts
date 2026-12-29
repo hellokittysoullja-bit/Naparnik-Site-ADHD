@@ -6,6 +6,7 @@ import { startOf, stepHref } from '@/lib/break-task'
 import { careOf, careText, CARE, type Care } from '@/lib/care'
 import { checkInput } from '@/lib/ai/guards/input'
 import { scriptedReply } from '@/lib/scripted-companion'
+import { urgentPlan } from '@/lib/urgent'
 import type { RemindAsk } from '@/lib/remind-ask'
 import { idleCommands } from './ready'
 import { plainText } from '@/lib/emphasis'
@@ -873,7 +874,7 @@ async function freeText(d: Deps, u: TgUser, text: string, isNew: boolean, forwar
     return void (await say(d, chat, T.forwardedNoAi))
   }
   const plan = u.plan ? { task: u.plan.task, firstStep: u.plan.firstStep, forDate: '', startTime: u.plan.startTime } : null
-  const own = scriptedReply(text, { ...EMPTY_SNAPSHOT, plan }, localHour(d.now(), u.tz))
+  const own = scriptedReply(text, { ...EMPTY_SNAPSHOT, plan }, localHour(d.now(), u.tz), false, urgentPlan)
   if (own.remind) return void (await remindMe(d, u, text, own.remind))
   if (own.deal) return void (await breakAndOffer(d, u, own.deal, false))
   await catSays(d, u, text, { text: plainText(own.text), ...(own.startStep ? { startFocus: { firstStep: own.startStep, minutes: own.minutes } } : {}) })
