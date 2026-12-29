@@ -212,3 +212,44 @@ test('мысль посреди сессии не пропадает: друго
   const kept = await page.evaluate(() => localStorage.getItem('naparnik:thoughts') ?? '')
   expect(kept).toContain('спросить у Игоря про')
 })
+
+test('имя кота, имя и свой шаг в тесте СДВГ, свой план «Когда …» — на месте после обновления (№34)', async ({ page }) => {
+  await silent(page)
+  await page.clock.install({ time: new Date('2026-12-29T14:00:00') })
+  await page.addInitScript(() => {
+    const starts = [{ id: 's', date: '2026-12-28', startedAt: '2026-12-28T12:00:00.000Z', label: 'Диплом', fromPlan: false, minutes: 15 }]
+    localStorage.setItem('naparnik:starts', JSON.stringify(starts))
+  })
+  await page.goto('/app/chat')
+  await page.getByLabel('Имя для напарника').fill('Уго')
+  await page.reload()
+  await expect(page.getByLabel('Имя для напарника')).toHaveValue('Уго')
+  await page.getByLabel('Имя для напарника').fill('Уголёк')
+  await page.getByRole('button', { name: 'Так и зовут' }).click()
+  await expect(page.getByLabel('Имя для напарника')).toHaveCount(0)
+  // подошло — черновика больше нет
+  expect(await page.evaluate(() => localStorage.getItem('naparnik-draft:name'))).toBeNull()
+
+  const at = (step: string) => `/sdvg-test?step=${step}&adult=1&l=MMMM&s=study#a=444444`
+  await page.goto(at('name'))
+  await page.getByPlaceholder('Имя').fill('Лен')
+  await page.reload()
+  await expect(page.getByPlaceholder('Имя')).toHaveValue('Лен')
+
+  await page.goto(at('result'))
+  const own = page.getByRole('button', { name: 'Написать свой шаг' })
+  await own.click()
+  const step = page.getByRole('textbox', { name: 'Написать свой шаг' })
+  await step.fill('Открыть папку с дипломом')
+  await page.reload()
+  await expect(step).toHaveValue('Открыть папку с дипломом')
+
+  await page.goto('/sdvg-test/dalshe?t=M&s=study')
+  await page.getByRole('radio', { name: 'вечером' }).click()
+  const cue = page.getByRole('textbox', { name: 'Когда именно — своими словами' })
+  await cue.fill('вечером после ужина')
+  await page.getByRole('radio', { name: '19:00' }).click()
+  await page.reload()
+  await expect(cue).toHaveValue('вечером после ужина')
+  await expect(page.getByRole('radio', { name: '19:00' })).toBeChecked()
+})

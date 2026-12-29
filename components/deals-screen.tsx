@@ -18,6 +18,7 @@ import { useBackClose } from "@/lib/back-stack";
 import { breakHref } from "@/lib/home-step";
 import { startOf, stepHref } from "@/lib/break-task";
 import { readDraft } from "@/lib/draft";
+import { CARE } from "@/lib/care";
 import { asWritten, NO_DEALS, readDump, type Dump } from "@/lib/dump";
 import {
   DAY_PARTS,
@@ -401,7 +402,7 @@ function ThoughtRow({ thought }: { thought: Thought }) {
           <X className="size-4" />
         </button>
       </div>
-      {answer?.reply && <CatAnswer reply={answer.reply === NO_DEALS ? "Это пока не дело, и это нормально. Пусть *полежит* тут." : answer.reply} care={answer.care} className="pb-1.5 pt-1" />}
+      {answer?.reply && <CatAnswer reply={answer.reply === NO_DEALS ? "Это пока не дело, и это нормально. Пусть *полежит* тут." : answer.reply} care={answer.care && CARE[answer.care]} className="pb-1.5 pt-1" />}
     </div>
   );
 }

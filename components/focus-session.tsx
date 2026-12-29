@@ -2071,7 +2071,8 @@ function FocusScreens() {
               <div data-rv-list className="relative z-[1] -mx-1 min-h-0 flex-1 overflow-hidden px-1">
               {(fitRows ? others.slice(0, fitRows) : others).map((st, i) => (
                 <motion.button
-                  key={st.text}
+                  // одинаковые шаги в одном плане («Пауза» дважды) — разные строки: с одним ключом React терял одну и оставлял лишнюю
+                  key={`${st.text}·${others.slice(0, i).filter((o) => o.text === st.text).length}`}
                   type="button"
                   data-step={st.text}
                   onClick={() => selectStep(st)}

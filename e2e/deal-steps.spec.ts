@@ -105,6 +105,32 @@ test('«Ещё мельче»: шаг заменён кусками на сво�
   await expect.poll(() => steps(page)).toEqual(['+Включить музыку', ...READY.steps, 'Остальное'])
 })
 
+test('одинаковые шаги в одном плане: строки не двоятся и не пропадают, сделанным становится один', async ({ page }) => {
+  const TWICE = ['Вдох', 'Пауза', 'Выдох', 'Пауза', 'Повторить']
+  await prepare(page, [{ id: 'q', title: 'Подышать', createdAt: 1, steps: TWICE.map((text) => ({ text, minutes: 1 })) }])
+  await page.goto('/app/session')
+  await field(page).fill('подышать')
+  await button(page, 'Раздробить').click()
+  await expect(plan(page)).toBeVisible()
+  const rows = page.locator('[data-rv-list] > button')
+  const listed = async (card: string) => {
+    await expect(page.locator('[data-rv-card] [data-rv-step]').last()).toHaveText(card)
+    const rest = [...TWICE]
+    rest.splice(TWICE.indexOf(card), 1)
+    await expect.poll(async () => (await rows.allInnerTexts()).map((t) => t.replace(/^\s*\d+\s*/, '').trim())).toEqual(rest)
+  }
+  await listed('Вдох')
+  for (const next of ['Выдох', 'Повторить', 'Пауза', 'Вдох', 'Пауза']) {
+    await rows.filter({ hasText: next }).last().click()
+    await listed(next)
+  }
+  await button(page, /^Начали/).click()
+  await button(page, 'Поехали').click()
+  await page.waitForTimeout(700)
+  await button(page, 'Сделал').click()
+  await expect.poll(() => steps(page)).toEqual(['Вдох', '+Пауза', 'Выдох', 'Пауза', 'Повторить'])
+})
+
 test('законченное дело берут снова: по своим шагам, с самого начала', async ({ page }) => {
   const asked = await prepare(page, [{ ...OWN, steps: OWN.steps.map((s) => ({ ...s, done: true })) }])
   await page.goto('/app/session')

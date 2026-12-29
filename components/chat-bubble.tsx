@@ -5,6 +5,7 @@ import { AnimatePresence, animate, motion, useMotionValue, useTransform, type Mo
 import { Check, Copy, Heart, PawPrint, Reply, Sparkle } from 'lucide-react'
 import { SPRING_GESTURE, SPRING_SNAPPY } from '@/lib/motion'
 import { hapticDone, hapticReaction, hapticThreshold } from '@/lib/haptics'
+import { useBackClose } from '@/lib/back-stack'
 import { EmphasisText } from '@/components/emphasis-text'
 import { plainText } from '@/lib/emphasis'
 
@@ -97,6 +98,8 @@ export function ChatBubble({
   reduceMotion,
 }: ChatBubbleProps) {
   const [menuOpen, setMenuOpen] = useState(false)
+  // «Назад» закрывает меню реплики, а не уводит из переписки (№56)
+  useBackClose(menuOpen, () => setMenuOpen(false))
   const [copied, setCopied] = useState(false)
   const longPressTimer = useRef<number | null>(null)
   const draggingRef = useRef(false)

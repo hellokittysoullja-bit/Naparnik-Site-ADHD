@@ -3,7 +3,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useReducedMotion } from "motion/react";
 import { Check, Plus, X } from "lucide-react";
+import { CatAnswer } from "@/components/cat-answer";
 import { useBackClose } from "@/lib/back-stack";
+import { careOf, type Care } from "@/lib/care";
 import { editDeal, type Deal } from "@/lib/deals";
 import { clearDraft, readDraft, saveDraft } from "@/lib/draft";
 
@@ -78,6 +80,15 @@ export function DealEditor({ deal, onClose }: { deal: Deal; onClose: () => void 
   };
   useBackClose(true, () => close(true));
   const [taken, setTaken] = useState(false);
+  // беда в названии или шаге — помощь прямо в форме, в дело эти слова не ложатся (№50). Смотрим только то, что человек сейчас
+  // написал: старые слова дела правке остального не мешают
+  const [care, setCare] = useState<Care | null>(null);
+  const trouble = () => {
+    const wrote = [title !== deal.title ? title : "", ...steps.map((s) => (s.text === was(s)?.text ? "" : s.text))].filter(Boolean);
+    const found = wrote.map((t) => careOf(t)).find(Boolean) ?? null;
+    setCare(found);
+    return found !== null;
+  };
   // форма выше карточки: «Готово» оказывалась под нижней панелью — подводим её в кадр целиком (не влезает — от названия)
   const formRef = useRef<HTMLFormElement>(null);
   const reduce = useReducedMotion();
@@ -93,6 +104,7 @@ export function DealEditor({ deal, onClose }: { deal: Deal; onClose: () => void 
       onKeyDown={(e) => e.key === "Escape" && close(true)}
       onSubmit={(e) => {
         e.preventDefault();
+        if (trouble()) return;
         const r = editDeal(deal.id, title, steps.map((s) => ({ text: s.text, was: was(s) })));
         if (r === "ok") close();
         else setTaken(r === "taken");
@@ -103,6 +115,7 @@ export function DealEditor({ deal, onClose }: { deal: Deal; onClose: () => void 
         onChange={(v) => {
           setTitle(v);
           setTaken(false);
+          setCare(null);
         }}
         label="Название дела"
         className="deal-edit-title"
@@ -122,13 +135,19 @@ export function DealEditor({ deal, onClose }: { deal: Deal; onClose: () => void 
               <GrowField
                 value={s.text}
                 autoFocus={s.fresh}
-                onChange={(text) => setSteps((all) => all.map((x) => (x.key === s.key ? { ...x, text } : x)))}
+                onChange={(text) => {
+                  setCare(null);
+                  setSteps((all) => all.map((x) => (x.key === s.key ? { ...x, text } : x)));
+                }}
                 label={`Шаг ${i + 1}`}
               />
               <button
                 type="button"
                 aria-label={`Убрать шаг ${i + 1}`}
-                onClick={() => setSteps((all) => all.filter((x) => x.key !== s.key))}
+                onClick={() => {
+                  setCare(null);
+                  setSteps((all) => all.filter((x) => x.key !== s.key));
+                }}
                 className="press -mr-1.5 grid size-11 shrink-0 place-items-center rounded-full text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <X className="size-4" aria-hidden="true" />
@@ -145,6 +164,7 @@ export function DealEditor({ deal, onClose }: { deal: Deal; onClose: () => void 
         <Plus className="size-4" strokeWidth={3} aria-hidden="true" />
         Добавить шаг
       </button>
+      {care && <CatAnswer reply={care.line} care={care} />}
       <div className="flex gap-2 pb-1 pt-0.5">
         <button type="submit" disabled={!title.trim()} className="note-btn note-btn-go flex-1 justify-center !text-[15px]">
           Готово

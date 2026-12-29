@@ -149,7 +149,7 @@ export function OnbBreak({ task, steps, done = false, onDone }: { task: string; 
           {rows.length > 0 && (
             <div data-rv-list className="flex flex-col gap-1 px-1">
               {rows.map((st, i) => (
-                <div key={st} data-step={st} className="flex min-h-8 items-center gap-2 px-3 py-[5px] text-[13.5px] text-muted-foreground">
+                <div key={`${i}·${st}`} data-step={st} className="flex min-h-8 items-center gap-2 px-3 py-[5px] text-[13.5px] text-muted-foreground">
                   {/* номер шага вместо точки — как в Фокусе (владелец 21.11): записка — шаг 1, кремовым цветом записки */}
                   <span data-rv-bullet aria-hidden="true" className="step-num w-[1.15rem] shrink-0 text-right text-[13px] font-bold tabular-nums leading-none">
                     {i + 2}

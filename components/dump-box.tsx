@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { LayoutList, Plus } from "lucide-react";
 import { CatAnswer } from "@/components/cat-answer";
 import { useCompiled } from "@/hooks/use-compiled";
+import { CARE } from "@/lib/care";
 import { readDraft, saveDraft } from "@/lib/draft";
 import { cutDump } from "@/lib/dump";
 import { dealsCount, upsertDeals } from "@/lib/deals";
@@ -106,7 +107,7 @@ export function DumpBox({ clientMount, onTemplates }: { clientMount: boolean; on
         {/* текст есть, а класть нечего — кот говорит почему, а не молчит бледной кнопкой (№66). Беда — сразу, чувство —
             когда человек дописал. Под кнопками, чтобы они не уезжали из-под пальца */}
         {found.reply && (found.care || found.settled) ? (
-          <CatAnswer reply={found.reply} care={found.care} paper className="px-0.5 pb-1.5" />
+          <CatAnswer reply={found.reply} care={found.care && CARE[found.care]} typing paper className="px-0.5 pb-1.5" />
         ) : (
           unkept && !dump && <CatAnswer reply="Телефон не даёт мне *запомнить*. Дела побудут тут, пока страница открыта." paper className="px-0.5 pb-1.5" />
         )}

@@ -73,6 +73,16 @@ const CASES: Case[] = [
     stays: (p) => button(p, 'Сделал'),
   },
   {
+    name: 'список звуков посреди сессии',
+    more: { activeSession: { startedAt: Date.now() - 60_000, minutes: 25, task: 'Открыть файл', startId: 's8' } },
+    from: '/app',
+    to: 'Фокус',
+    path: '/app/session',
+    open: (p) => button(p, /^Звук: /).click(),
+    shown: (p) => p.getByRole('menu'),
+    stays: (p) => button(p, 'Сделал'),
+  },
+  {
     name: 'помощь на Доме',
     from: '/app/world',
     to: 'Дом',
@@ -109,6 +119,27 @@ for (const c of CASES)
     if (new URL(page.url()).pathname === c.path) await back(page)
     await page.waitForURL((u) => u.pathname === c.from)
   })
+
+test('переписка: «назад» закрывает меню реплики, следующее уводит из переписки', async ({ page }) => {
+  await prepare(page, { chat: [{ id: 'u1', role: 'user', parts: [{ type: 'text', text: 'Привет' }] }, { id: 'a1', role: 'assistant', parts: [{ type: 'text', text: 'Я тут, у костра.' }] }] })
+  await page.goto('/app')
+  await page.getByRole('link', { name: 'Поговорить с котом' }).click()
+  await page.waitForURL((u) => u.pathname === '/app/chat')
+  // hover ждёт, пока лента встанет на место
+  await page.getByText('Я тут, у костра.').first().hover()
+  await page.mouse.down()
+  const menu = button(page, 'Скопировать')
+  await expect(menu).toBeVisible()
+  await page.mouse.up()
+  await page.waitForTimeout(150)
+  await expect(menu).toBeVisible()
+  await back(page)
+  await expect(menu).toHaveCount(0)
+  await expect(page.getByLabel('Сообщение напарнику')).toBeVisible()
+  expect(new URL(page.url()).pathname).toBe('/app/chat')
+  await back(page)
+  await page.waitForURL((u) => u.pathname === '/app')
+})
 
 test('закрыл лист крестиком — одно «назад» уводит с экрана, лишнего нажатия нет', async ({ page }) => {
   await prepare(page)

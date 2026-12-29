@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { playPurr } from '@/lib/reward-sound'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
@@ -9,8 +9,11 @@ import copy from '@/content/sdvg-copy.ru.json'
 import asrs from '@/content/asrs-ru.json'
 import catLines from '@/content/cat-lines.ru.json'
 import { CatNotebook } from '@/components/sdvg/cat-notebook'
+import { CatAnswer } from '@/components/cat-answer'
+import { useCareCheck } from '@/hooks/use-care-check'
 import { notebookPage, notesOf } from '@/lib/sdvg-notebook'
 import { withAttribution } from '@/lib/visitor'
+import { clearDraft, readDraft, saveDraft } from '@/lib/draft'
 import { trackEvent } from '@/lib/events'
 import {
   EMPTY,
@@ -40,6 +43,9 @@ import {
  */
 
 const PROGRESS_KEY = 'naparnik:sdvg'
+/** недописанное имя и свой шаг ждут на месте: обновил страницу или вернулся из сессии (№34) */
+const NAME_DRAFT = 'sdvg-name'
+const STEP_DRAFT = 'sdvg-step'
 const NAME_KEY = 'naparnik:sdvgName'
 const AUTO_START_KEY = 'naparnik:autoStart'
 const CALC_MS = 3000
@@ -66,6 +72,8 @@ export function SdvgTest({ article }: { article?: ReactNode } = {}) {
   const [state, setState] = useState<SdvgState>(EMPTY)
   const [resume, setResume] = useState<{ url: string; n: number } | null>(null)
   const [name, setName] = useState('')
+  const careOf = useCareCheck()
+  const nameCare = useMemo(() => careOf(name), [careOf, name])
   const [calcLine, setCalcLine] = useState(0)
   const [copied, setCopied] = useState(false)
   /** Свой шаг вместо подобранного (эффект IKEA): живёт только в этом экране */
@@ -80,7 +88,8 @@ export function SdvgTest({ article }: { article?: ReactNode } = {}) {
   useEffect(() => {
     const initial = readState(window.location.search, window.location.hash)
     try {
-      setName(window.localStorage.getItem(NAME_KEY) ?? '')
+      setName(readDraft(NAME_DRAFT) || (window.localStorage.getItem(NAME_KEY) ?? ''))
+      setOwnStep(readDraft(STEP_DRAFT))
       if (initial.step === 'intro') {
         const saved = window.localStorage.getItem(PROGRESS_KEY)
         if (saved) {
@@ -276,6 +285,9 @@ export function SdvgTest({ article }: { article?: ReactNode } = {}) {
               onClick={() => {
                 trackEvent('test_started')
                 setResume(null)
+                // тест заново — и шаг подбирается заново: прошлый свой шаг не прячет новый
+                setOwnStep('')
+                clearDraft(STEP_DRAFT)
                 go({ ...EMPTY })
               }}
             >
@@ -391,21 +403,30 @@ export function SdvgTest({ article }: { article?: ReactNode } = {}) {
             maxLength={40}
             value={name}
             autoComplete="given-name"
-            onChange={(e) => setName(e.target.value)}
-          />
-          <Primary
-            onClick={() => {
-              try {
-                window.localStorage.setItem(NAME_KEY, name.trim())
-              } catch {
-                /* имя просто не запомнится */
-              }
-              go({})
+            onChange={(e) => {
+              setName(e.target.value)
+              saveDraft(NAME_DRAFT, e.target.value)
             }}
-          >
-            {copy.name.button}
-          </Primary>
-          <button type="button" className="h-11 text-muted-foreground" onClick={() => (setName(''), go({}))}>
+          />
+          {/* беда вместо имени — помощь под полем (№50): в имя и на экран итога эти слова не идут */}
+          {nameCare ? (
+            <CatAnswer reply={nameCare.line} care={nameCare} typing />
+          ) : (
+            <Primary
+              onClick={() => {
+                try {
+                  window.localStorage.setItem(NAME_KEY, name.trim())
+                } catch {
+                  /* имя просто не запомнится */
+                }
+                clearDraft(NAME_DRAFT)
+                go({})
+              }}
+            >
+              {copy.name.button}
+            </Primary>
+          )}
+          <button type="button" className="h-11 text-muted-foreground" onClick={() => (setName(''), clearDraft(NAME_DRAFT), go({}))}>
             {copy.name.skip}
           </button>
         </Screen>
@@ -435,7 +456,10 @@ export function SdvgTest({ article }: { article?: ReactNode } = {}) {
           name={name.trim()}
           copied={copied}
           ownStep={ownStep}
-          onOwnStep={setOwnStep}
+          onOwnStep={(v) => {
+            setOwnStep(v)
+            saveDraft(STEP_DRAFT, v)
+          }}
           onStart={startSession}
           onShare={share}
           onChoose={(t) => setState((s) => ({ ...s, chosen: t }))}
@@ -494,7 +518,7 @@ function Result({
   onChange: () => void
 }) {
   const [verdict, setVerdict] = useState<'open' | 'yes' | 'no'>('open')
-  const [ownOpen, setOwnOpen] = useState(false)
+  const [ownOpen, setOwnOpen] = useState(ownStep !== '')
   const [askPick, setAskPick] = useState<number | null>(null)
   const screened = state.adult === true && state.asrs.length === 6
   const score = screened ? asrsScore(state.asrs) : null

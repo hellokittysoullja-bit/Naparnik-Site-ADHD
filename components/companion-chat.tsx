@@ -641,8 +641,11 @@ export function CompanionChat({
     if (!lastAssistant) return
     if (!seenHistoryRef.current) {
       seenHistoryRef.current = true
-      lastAssistantIdRef.current = lastAssistant.id
-      return
+      // в пустой переписке первая реплика кота — уже ответ, а не история: раньше диктор её не читал и кот на неё не отзывался (29.12)
+      if (!sentUserIdsRef.current.size) {
+        lastAssistantIdRef.current = lastAssistant.id
+        return
+      }
     }
     if (lastAssistant.id === lastAssistantIdRef.current) return
     lastAssistantIdRef.current = lastAssistant.id

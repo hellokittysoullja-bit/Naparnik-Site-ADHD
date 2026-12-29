@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Music2 } from 'lucide-react'
 import { AMBIENT_KINDS, type AmbientKind } from '@/lib/ambient'
+import { useBackClose } from '@/lib/back-stack'
 
 /**
  * Плашка звука в углу экрана фокуса — как «♪ Lo-fi beats ▮▮▮» у Tiimo (research/25-deep-teardowns/img/tiimo-appstore-6.jpg):
@@ -14,6 +15,8 @@ export type SoundChoice = AmbientKind | 'off'
 export function SoundChip({ value, onChange }: { value: SoundChoice; onChange: (v: SoundChoice) => void }) {
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
+  // «Назад» закрывает список звуков, а не уводит с идущей сессии (№56)
+  useBackClose(open, () => setOpen(false))
   useEffect(() => {
     if (!open) return
     const away = (e: PointerEvent) => !root.current?.contains(e.target as Node) && setOpen(false)

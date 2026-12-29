@@ -5,7 +5,8 @@ import { collectErrors, seedStarts } from './helpers'
  * Беда — не дело (29.12, №50, 51, 53). «Не хочу жить» и «вызвать скорую» приходили туда же, куда «помыть посуду»: кот
  * отвечал «Шаг уже выбран. Просто жми», рисовал полено, конфетти и таймер. Здесь — каждый вход, где человек пишет, и каждая
  * кнопка рядом с ним. Нейросеть в этих сценариях всегда молчит, а в части из них нет и сети: помощь от них не зависит.
- * Сами слова (опечатки, раскладка, все службы) — tests/unit/care.test.ts и care-typos.test.ts.
+ * Сами слова (опечатки, раскладка, все службы) — tests/unit/care.test.ts и care-typos.test.ts. Новое поле без проверки не
+ * пропустит сторож tests/unit/everywhere.test.ts.
  */
 const LIFE = { text: 'не хочу жить', call: '112', line: /Мне важно, что ты об этом говоришь/ }
 const AMBULANCE = { text: 'Вызвать скорую бабушке', call: '103', line: /Звони\s*103\s*или\s*112/ }
@@ -208,6 +209,75 @@ for (const c of CASES) {
       await back(page).click()
       await expect(page.getByLabel('Ответ')).toHaveValue(c.text)
       expect(s.asked).toEqual([])
+    })
+
+    test('правка дела: в название и в шаг беда не ложится, исправил — «Готово» работает', async ({ page, context }) => {
+      await prepare(page, { deals: [{ id: 'd', title: 'Курсовая', createdAt: 1, steps: [{ text: 'Открыть файл' }, { text: 'Сдать' }] }] })
+      await page.goto('/app/deals')
+      await page.getByRole('button', { name: 'Инструменты: Курсовая' }).click()
+      await page.getByRole('button', { name: 'Изменить дело' }).click()
+      const form = page.getByRole('form', { name: 'Правка: Курсовая' })
+      const was = (await memory(page)).deals
+      await context.setOffline(true)
+      for (const [label, good] of [
+        ['Название дела', 'Курсовая по истории'],
+        ['Шаг 1', 'Открыть черновик'],
+      ]) {
+        const field = form.getByRole('textbox', { name: label, exact: true })
+        await field.fill(c.text)
+        await form.getByRole('button', { name: 'Готово' }).click()
+        await helped(page, c)
+        await expect(field).toHaveValue(c.text)
+        expect((await memory(page)).deals).toBe(was)
+        await field.fill(good)
+        await expect(page.locator('[data-care-calls]')).toHaveCount(0)
+      }
+      await form.getByRole('button', { name: 'Готово' }).click()
+      await expect(form).toHaveCount(0)
+      expect(JSON.parse((await memory(page)).deals)[0]).toMatchObject({ title: 'Курсовая по истории', steps: [{ text: 'Открыть черновик' }, { text: 'Сдать' }] })
+    })
+
+    test('имя кота: беда именем не становится', async ({ page }) => {
+      // `starts: 0` не сажает и имя кота: в переписке он спрашивает, как его звать
+      await prepare(page, { starts: 0, extra: { 'naparnik:starts': JSON.stringify([{ id: 's', date: '2026-12-28', startedAt: '2026-12-28T12:00:00.000Z', label: 'Диплом', fromPlan: false, minutes: 15 }]) } })
+      await page.clock.install({ time: new Date('2026-12-29T14:00:00') })
+      await page.goto('/app/chat')
+      const field = page.getByLabel('Имя для напарника')
+      await field.fill(c.text)
+      await field.press('Enter')
+      await helped(page, c)
+      const name = () => page.evaluate(() => localStorage.getItem('naparnik:companionName'))
+      expect(await name()).toBeNull()
+      await field.fill('Уголёк')
+      await expect(page.locator('[data-care-calls]')).toHaveCount(0)
+      await field.press('Enter')
+      await expect.poll(name).toBe(JSON.stringify('Уголёк'))
+    })
+
+    test('тест СДВГ: ни в имени, ни в «Когда …»', async ({ page, context }) => {
+      await prepare(page, { starts: 0 })
+      await page.goto('/sdvg-test?step=name&adult=1&l=MMMM&s=study#a=444444')
+      await page.waitForTimeout(1500) // правила помощи едут отдельно, в простое
+      await context.setOffline(true)
+      await page.getByPlaceholder('Имя').fill(c.text)
+      await helped(page, c)
+      await expect(page.getByRole('button', { name: 'Дальше' })).toHaveCount(0)
+      expect(await page.evaluate(() => localStorage.getItem('naparnik:sdvgName'))).toBeNull()
+      await page.getByPlaceholder('Имя').fill('Лена')
+      await expect(page.getByRole('button', { name: 'Дальше' })).toBeVisible()
+      await context.setOffline(false)
+
+      await page.goto('/sdvg-test/dalshe?t=M&s=study')
+      await page.waitForTimeout(1500)
+      await context.setOffline(true)
+      await page.getByRole('radio', { name: 'своё' }).first().click()
+      const cue = page.getByRole('textbox', { name: 'Когда именно — своими словами' })
+      await cue.fill(c.text)
+      await helped(page, c)
+      await expect(page.getByRole('button', { name: 'Договорились' })).toHaveCount(0)
+      expect(await page.evaluate(() => localStorage.getItem('naparnik:ifThen') ?? '')).not.toContain(c.text)
+      await cue.fill('после пар')
+      await expect.poll(() => page.evaluate(() => localStorage.getItem('naparnik:ifThen') ?? '')).toContain('после пар')
     })
 
     test('переписка, когда нейросеть молчит: ответ со звонком прямо под словами кота', async ({ page }) => {
