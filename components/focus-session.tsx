@@ -1834,7 +1834,7 @@ function FocusScreens() {
         <div
           data-vt-arrived="session"
           data-arriving={starting ? '' : undefined}
-          className="focus-ring-ui relative z-10 mx-auto flex w-full max-w-md flex-1 flex-col items-center px-4 pt-[max(0.75rem,var(--sat))] pb-[max(0.375rem,var(--sab))]"
+          className="focus-ring-ui relative z-10 mx-auto flex min-h-0 w-full max-w-md flex-1 flex-col items-center px-4 pt-[max(0.75rem,var(--sat))] pb-[max(0.375rem,var(--sab))]"
         >
           <h1 className="sr-only">{starting ? 'Напарник садится рядом' : 'Идёт фокус-сессия'}</h1>
           {/* Верхний ряд — как у таймера Tiimo: слева плашка звука, справа круглая кнопка вида (у нас — спрятать цифры) */}
@@ -1864,14 +1864,16 @@ function FocusScreens() {
           </div>
           {/* Название дела — над кругом (Tiimo: «Laundry» над таймером; Focus Friend: строка над персонажем). Не больше
               двух строк, перенос по любому месту: вставленная ссылка иначе растягивала страницу */}
-          <p className="sui mt-[clamp(0.25rem,2.5dvh,1.5rem)] line-clamp-2 max-w-full text-center font-mono text-[13px] font-semibold uppercase tracking-widest text-foreground/85 [overflow-wrap:anywhere]">
+          <p className="sui mt-[clamp(0.25rem,2.5dvh,1.5rem)] line-clamp-2 max-w-full shrink-0 [@media(max-height:600px)]:line-clamp-1 text-center font-mono text-[13px] font-semibold uppercase tracking-widest text-foreground/85 [overflow-wrap:anywhere]">
             «{task}»
           </p>
           {/* Круг с котом. Дуга показывает ОСТАВШЕЕСЯ время и тает по часовой стрелке от 12 часов (Tiimo: сиреневая дуга
               убывает, на её конце искра). Видимое, убывающее количество времени — приём Time Timer при слепоте ко времени.
               Трек и дуга — два отдельных <svg>: свечение — фильтр на целом <svg> дуги, его применяет видеокарта (14.11);
               искра — HTML-обёртка, которая поворачивается вместе со временем (transform, без перерисовки). */}
-          <div className="focus-ring-wrap relative mt-[clamp(1.25rem,5dvh,4.5rem)] mb-[clamp(0.5rem,3dvh,2rem)] flex items-center justify-center [@media(max-height:600px)]:mt-5 [@media(max-height:600px)]:mb-4">
+          {/* зазоры вокруг кольца сжимаются первыми: название в две строки иначе выталкивало «Сделаю позже» за экран (29.12) */}
+          <div aria-hidden="true" className="min-h-4 shrink basis-[clamp(1.25rem,5dvh,4.5rem)] [@media(max-height:600px)]:basis-5" />
+          <div className="focus-ring-wrap relative flex shrink-0 items-center justify-center">
             <svg className="sui pointer-events-none absolute -left-4 -top-4 size-[calc(100%+2rem)]" viewBox="0 0 156 156" aria-hidden="true">
               <circle cx="78" cy="78" r="72" fill="none" stroke="color-mix(in oklab, var(--foreground) 14%, transparent)" strokeWidth="6.5" />
             </svg>
@@ -1916,6 +1918,7 @@ function FocusScreens() {
               />
             </div>
           </div>
+          <div aria-hidden="true" className="min-h-4 shrink basis-[clamp(1rem,3dvh,2rem)]" />
           {hideDigits ? (
             <p className="ring-time sui flex items-center font-sans text-lg text-muted-foreground">
               <EmphasisText text={timeUp ? 'Время вышло' : paused ? 'пауза' : 'время идёт, я *слежу*'} />
@@ -1954,7 +1957,7 @@ function FocusScreens() {
               <NotebookPen className="size-[19px]" aria-hidden="true" />
             </RoundControl>
           </div>}
-          <div className={`sui mt-2 flex min-h-[52px] w-full items-center justify-center ${thoughtOpen || timeUp ? '' : '[@media(max-height:600px)]:hidden'}`}>
+          <div className={`sui mt-2 flex w-full shrink basis-[52px] items-center justify-center ${thoughtOpen || timeUp ? '' : '[@media(max-height:600px)]:hidden'}`}>
             {thoughtOpen ? (
               // «Отвлёкся»: мысль не держим в голове и не бросаем дело — кладём в записку, таймер идёт
               <form

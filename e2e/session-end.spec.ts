@@ -115,3 +115,21 @@ for (const [w, h, sat] of [[360, 560, 0], [362, 730, 52], [390, 664, 0], [390, 8
     const title = (await page.getByRole('heading', { name: 'Ты начал.' }).boundingBox())!
     if (h >= 600) expect(title.y).toBeGreaterThanOrEqual(sat)
   })
+
+// Название в две строки выталкивало «Сделаю позже» за нижний край (поймано перед выкладкой 29.12)
+for (const [w, h, sat] of [[375, 553, 0], [360, 640, 0], [362, 730, 52], [390, 664, 0]] as const)
+  test(`${w}×${h}: длинное название — «Сделаю позже» целиком на экране`, async ({ page }) => {
+    await page.setViewportSize({ width: w, height: h })
+    for (const ago of [20, 600]) {
+      await page.addInitScript(([a]) => {
+        const task = 'Записаться к врачу через Госуслуги и выбрать удобное время'
+        localStorage.setItem('naparnik:activeSession', JSON.stringify({ startedAt: Date.now() - a * 1000, minutes: 2, task, startId: 'a' }))
+      }, [ago])
+      await page.goto('/app/session')
+      await page.addStyleTag({ content: `html{--sat:${sat}px!important}` })
+      const later = page.getByRole('button', { name: 'Сделаю позже' })
+      await expect(later).toBeVisible()
+      const box = (await later.boundingBox())!
+      expect(box.y + box.height).toBeLessThanOrEqual(h)
+    }
+  })
