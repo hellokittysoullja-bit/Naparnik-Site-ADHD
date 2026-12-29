@@ -1,4 +1,4 @@
-import { TASK_MAX } from './break-task'
+import { startOf, stepHref, TASK_MAX } from './break-task'
 import { plural } from './plural'
 /**
  * «Дела» (прототип этапа 2, research/24-product-teardown/PLAN.md): куда уходят шаги после дробления и мысли, которые
@@ -131,11 +131,29 @@ export function stillOpen(title: string, steps: readonly string[]): string[] {
   const open = openSteps(d)
   return steps.filter((t) => open.some((s) => same(s.text, t)))
 }
-/** В адресе едет только начало длинного дела или шага — целиком его слова лежат в «Делах» под этим номером */
+const inAddress = (t: string) => startOf(t.trim()).trim()
+/**
+ * В адресе едет только начало длинного дела или шага — целиком его слова лежат в «Делах». Сначала ищем под этим номером, а
+ * номера нет (старая ссылка, повтор прошлого шага) — в остальных. Короткий текст в адресе и так целый
+ */
 export function inFull(start: string, id?: string | null): string {
-  const d = start.length < TASK_MAX - 1 ? undefined : getDeals().find((x) => x.id === id)
-  return (d && [d.title, ...d.steps.map((s) => s.text)].find((t) => t.startsWith(start))) || start
+  if (start.length < TASK_MAX / 2) return start
+  const deals = getDeals()
+  const own = deals.find((x) => x.id === id)
+  const texts = (own ? [own, ...deals] : deals).flatMap((d) => [d.title, ...d.steps.map((s) => s.text)])
+  return texts.find((t) => t.length > TASK_MAX && inAddress(t) === start) ?? start
 }
+/** Слова, которые в адрес не помещаются, сперва ложатся в «Дела» целиком; в ответ — номер дела. Короткие — ничего не пишем */
+export function keepWhole(text: string): string | undefined {
+  const t = text.trim()
+  return t.length > TASK_MAX ? (dealIdOf(t) ?? dealIdOf(inFull(inAddress(t))) ?? upsertDeal(t).id) : undefined
+}
+/**
+ * Открыть Фокус с этим шагом — для всех кнопок «Начинаю», «Повторить», «Разломать»: длинный шаг не теряет ни слова. Пишет в
+ * память, поэтому звать при нажатии, а не при отрисовке
+ */
+export const focusHref = (step: string, more: Record<string, string | number | null | undefined> = {}): string =>
+  stepHref(step, { ...more, deal: keepWhole(step) ?? more.deal })
 const COUNT = ['', 'Один', 'Два', 'Три', 'Четыре', 'Пять', 'Шесть', 'Семь', 'Восемь', 'Девять']
 /** Слова кота, когда дело уже разломано: не «Разломал на N шагов», а сколько сделано и с чего дальше (№21, 23) */
 export const keptLine = (done: number): string =>

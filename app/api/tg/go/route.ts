@@ -1,6 +1,6 @@
 import { onGo } from '@/lib/tg/bot'
 import { liveDeps, siteOf } from '@/lib/tg/deps'
-import { TASK_MAX } from '@/lib/break-task'
+import { stepHref } from '@/lib/break-task'
 import { sameSecret, sign } from '@/lib/tg/telegram'
 
 export const dynamic = 'force-dynamic'
@@ -17,6 +17,6 @@ export async function GET(req: Request) {
   const signed = Number.isSafeInteger(chat) && sameSecret(url.searchParams.get('t'), sign(String(chat)))
   const target = signed
     ? await onGo(deps, chat, step).catch(() => `${deps.site}/app/session`)
-    : `${deps.site}/app/session?${new URLSearchParams({ step: step.slice(0, TASK_MAX) }).toString()}`
+    : deps.site + stepHref(step)
   return Response.redirect(target, 302)
 }

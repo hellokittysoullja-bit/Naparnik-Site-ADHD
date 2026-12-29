@@ -4,10 +4,12 @@ import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Clock, Coffee, Frown, Mail, Meh, Moon, Send, Smile, Utensils, Zap, type LucideIcon } from 'lucide-react'
 import { CatAsks, OPTION_HUES, Option } from '@/components/onboarding/first-run'
-import { downloadIcs } from '@/lib/calendar'
+import { downloadIcs, icsStart } from '@/lib/calendar'
+import { dealIdOf, planById } from '@/lib/deals'
 import { inTelegram } from '@/lib/tg-webapp'
-import { savePlan as savePlanToMemory, tomorrowKey } from '@/lib/memory'
+import { savePlan as savePlanToMemory } from '@/lib/memory'
 import { readOnboarding, SPHERES } from '@/lib/onboarding'
+import { dayKey } from '@/lib/plan-when'
 import { withAttribution } from '@/lib/visitor'
 import { hapticThreshold } from '@/lib/haptics'
 import type { MascotAction, MascotExpression } from '@/components/mascot-doll'
@@ -69,8 +71,11 @@ export function AfterFirst() {
     const onb = readOnboarding()
     const step = onb.firstStep?.trim()
     if (step) {
-      const sphere = SPHERES.find((x) => x.key === onb.sphere)
-      void savePlanToMemory({ task: sphere?.noun ?? 'Это дело', firstStep: step, startTime: clock, forDate: tomorrowKey() }).catch(() => {})
+      // дело — своё, если его разломали в знакомстве; иначе вид дела из ответа; «пока не знаю» — сам шаг, а не «Это дело» (№64)
+      const own = planById(dealIdOf(step))?.title
+      const sphere = SPHERES.find((x) => x.key === onb.sphere && x.key !== 'unsure')
+      // день — тот же, что в файле календаря: ночью «завтра» — это наступающее утро (№2)
+      void savePlanToMemory({ task: own ?? sphere?.noun ?? step, firstStep: step, startTime: clock, forDate: dayKey(icsStart(timeLabel, clock)) }).catch(() => {})
     }
   }
 

@@ -4,6 +4,8 @@
  * поэтому ни в облако Telegram, ни в сейф, ни в промпт кота не попадает). Одно решение на все поля: Дом, Фокус,
  * «Вывали всё», переписка, правка дела, «Мысль». Отправил или отменил — clearDraft; «Забудь всё» стирает все.
  */
+import { startOf } from './break-task'
+
 const PREFIX = 'naparnik-draft:'
 const MAX = 40_000
 const LIVES_MS = 24 * 60 * 60 * 1000
@@ -19,7 +21,7 @@ export function readDraft(key: string): string {
 
 export function saveDraft(key: string, text: string): void {
   try {
-    if (text.trim()) window.localStorage.setItem(PREFIX + key, JSON.stringify({ text: text.slice(0, MAX), at: Date.now() }))
+    if (text.trim()) window.localStorage.setItem(PREFIX + key, JSON.stringify({ text: startOf(text, MAX), at: Date.now() }))
     else window.localStorage.removeItem(PREFIX + key)
   } catch {
     /* хранилище закрыто — черновика просто не будет */

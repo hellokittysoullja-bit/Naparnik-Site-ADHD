@@ -79,10 +79,9 @@ export const converse: Converse = async (u, raw, opts) => {
  */
 export const botBreakdown: Deps['breakdown'] = async (task) => {
   const r = await breakdown({ task, ctx: newTurn({ task: 'breakdown', channel: 'telegram' }) })
-  if (r.kind === 'steps') return { steps: r.steps, fallback: r.source === 'fallback', minutes: r.minutes, title: r.title }
-  // не понял дело — та же честная просьба, что на сайте (lib/break-task.ts), без звёздочек выделения
-  if (r.kind === 'unclear') return { steps: [], fallback: true, care: BREAK_UNCLEAR.replace(/\*/g, '') }
-  return { steps: [], fallback: true, care: r.reply }
+  if (r.kind === 'steps') return { steps: r.steps, fallback: r.source === 'fallback', minutes: r.minutes, title: r.title, simple: r.source === 'simple' }
+  // не понял дело — та же честная просьба, что на сайте (lib/break-task.ts); звёздочки выделения в Telegram не нужны
+  return { steps: [], fallback: true, care: (r.kind === 'unclear' ? BREAK_UNCLEAR : r.reply).replace(/\*/g, '') }
 }
 
 /**

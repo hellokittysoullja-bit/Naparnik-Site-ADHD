@@ -10,7 +10,9 @@ import { calibratePlan, estimateStep } from './step-time'
 import { TASK_ALIASES } from './breakdown-aliases'
 import { buildMatcher, normalize } from './breakdown-match'
 import { dangerIn, dangerPlan, safePlan } from './breakdown-danger'
+import { lemmas } from './russian-words'
 import { careOf, feelingOf, type CareKey } from '@/lib/care'
+import { knowsVerb, simpleFiner, simplePlan } from '@/lib/simple-plan'
 import { ALL_TEMPLATES } from '@/lib/templates'
 
 type Ready = { steps: string[]; minutes?: number[]; wait?: boolean[] }
@@ -227,7 +229,7 @@ export function parseSteps(text: string): string[] | null {
 }
 
 export type BreakdownResult =
-  | { kind: 'steps'; steps: string[]; minutes?: (number | undefined)[]; wait?: boolean[]; source: 'model' | 'fallback' | 'library'; /** правильное название дела из базы (человек написал с опечаткой) */ title?: string }
+  | { kind: 'steps'; steps: string[]; minutes?: (number | undefined)[]; wait?: boolean[]; source: 'model' | 'fallback' | 'library' | /** нейросеть молчит: простой план по глаголу (lib/simple-plan.ts) */ 'simple'; /** правильное название дела из базы (человек написал с опечаткой) */ title?: string }
   /** не дело, а беда или чувство: слова кота; care — вид беды (кнопки звонка), у чувства его нет (lib/care.ts) */
   | { kind: 'care'; reply: string; care?: CareKey }
   /** модель не поняла дело (набор букв): экран честно просит написать словами вместо общих шагов «для любого дела» */
@@ -258,6 +260,35 @@ const ownWords = (task: string) => {
   return t.charAt(0).toUpperCase() + t.slice(1)
 }
 
+/** Без модели дело читаем сами: знакомый глагол, слово из словаря или латиница; набор букв — «Не понял дело» */
+const makesSense = (task: string) =>
+  knowsVerb(task) || task.toLowerCase().split(/[^\p{L}]+/u).some((w) => w.length > 2 && (lemmas(w).size > 0 || /^[a-z]{3,}$/.test(w)))
+
+/**
+ * Модель не ответила: баланс кончился, сбой, годного плана нет (29.12, №164). Раньше человек видел «не вышло, ещё раз» — и
+ * с пустым балансом так отвечало каждое дело не из базы. «Ещё мельче»: у шага бывает свой готовый план («Помыть посуду»
+ * внутри «Прибраться»), у большого шага — план по глаголу; маленькому честно говорим «не вышло»
+ */
+function withoutModel(input: { task: string; again?: boolean; context?: Record<string, string | undefined> }): BreakdownResult {
+  const task = asTask(input.task)
+  const whole = input.context?.['Это часть дела']
+  if (whole || input.again) {
+    const hit = whole ? readyHit(task) : null
+    if (whole && hit && !hit.typo) {
+      const found = readyPlan(hit.title)?.value
+      const near = new Set([task, ...(input.context?.['Соседние шаги'] ?? '').split('; ')].map((s) => s.trim().toLowerCase()))
+      const keep = (found?.steps ?? []).map((_, i) => i).filter((i) => !near.has(found!.steps[i].toLowerCase()))
+      if (found && keep.length >= PLAN_MIN) {
+        return { kind: 'steps', steps: keep.map((i) => found.steps[i]), minutes: keep.map((i) => found.minutes?.[i]), source: 'library' }
+      }
+    }
+    const p = simpleFiner(task, estimateStep(task, whole))
+    return p ? { kind: 'steps', ...p, source: 'simple' } : { kind: 'steps', steps: BREAKDOWN_FALLBACK, source: 'fallback' }
+  }
+  const p = makesSense(task) ? simplePlan(task) : null
+  return p ? { kind: 'steps', ...p, source: 'simple', title: ownWords(input.task) } : { kind: 'unclear' }
+}
+
 export async function breakdown(input: {
   ctx?: TurnContext
   task: string
@@ -269,6 +300,8 @@ export async function breakdown(input: {
   signal?: AbortSignal
   /** «Ещё мельче»: человек уже видел план из базы и просит другой — его пишет модель */
   again?: boolean
+  /** прямо перед моделью: здесь маршрут считает лимит — ответы без модели (база, беда, мастер) лимит не тратят */
+  beforeModel?: () => void
 }): Promise<BreakdownResult> {
   // беда раньше базы (29.12, №50, 51): «Вызвать скорую» есть в базе, и человек получал план из восьми шагов, где
   // номер — второй. Проверка без модели и без сети, одна на весь продукт
@@ -281,6 +314,9 @@ export async function breakdown(input: {
   const c = input.context
   if (!(input.again || c?.['Это часть дела'])) {
     const hit = readyPlan(input.task)
+    // опечатку исправил поиск по базе («вызаать скрую» → «Вызвать скорую») — тогда беда видна по названию из базы
+    const found = hit?.typo ? careOf(hit.title) : null
+    if (found) return { kind: 'care', reply: found.line, care: found.key }
     // название из базы — только если человек ошибся в написании; написал иначе — дело остаётся его словами (22.11)
     if (hit) return { kind: 'steps', ...hit.value, steps: [...hit.value.steps], source: 'library', title: hit.typo ? hit.title : ownWords(input.task) }
     // «устал», «всё достало» — не дело: тёплая строка, а не план и не «Не понял дело» (№53)
@@ -290,6 +326,7 @@ export async function breakdown(input: {
   // опасное — через мастера или врача, без модели (№52)
   const danger = dangerPlan(input.task)
   if (danger) return { kind: 'steps', steps: danger.steps, minutes: danger.minutes, source: 'library', title: ownWords(input.task) }
+  input.beforeModel?.()
   const ctx = input.ctx ?? newTurn({ task: 'breakdown' })
   const snapshot = await prefetchWithin(input.memory ?? NoMemory, ctx)
   const { value, outcome } = await runTurn<BreakdownResult>({
@@ -302,7 +339,7 @@ export async function breakdown(input: {
     examples: !examplesOn() || input.context?.['Это часть дела'] ? undefined : examplesBlock(input.task),
     data: dataMessage({ Дело: asTask(input.task), ...input.context }),
     userTexts: [input.task],
-    // ≤ 3 с на всё (владелец 16.11): годный план приходит за 1–1,5 с; не пришёл — честное «не вышло, ещё раз»
+    // ≤ 3 с на всё (владелец 16.11): годный план приходит за 1–1,5 с; не пришёл — простой план (withoutModel)
     timeoutMs: input.timeoutMs ?? 3000,
     // страховой запрос по второму маршруту, если первый не дал годного плана за 1,3 с (медиана ответа 1,3 с)
     hedgeAfterMs: 1300,
@@ -320,7 +357,7 @@ export async function breakdown(input: {
     signal: input.signal,
   })
   if (value.kind !== 'steps') return value
-  if (outcome !== 'model') return { ...value, source: 'fallback' }
+  if (outcome !== 'model') return withoutModel(input)
   // модель всё же написала опасный шаг («подключить провода») — её план не показываем, вместо него путь к мастеру
   const risky = dangerIn(value.steps)
   if (risky) return { kind: 'steps', ...safePlan(risky), source: 'library', title: ownWords(input.task) }

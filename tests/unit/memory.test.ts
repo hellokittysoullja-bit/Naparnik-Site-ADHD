@@ -53,9 +53,16 @@ describe('memory: битые и чужие записи не роняют экр
     await expect(memory.recordStart({ label: 'x' })).resolves.toMatchObject({ label: 'x' })
   })
 
-  it('подпись старта обрезается до 200 символов', async () => {
-    const e = await memory.recordStart({ label: 'а'.repeat(5000) })
-    expect(e.label).toHaveLength(200)
+  // 29.12 (№65, 66): подпись обрывалась на 200 знаках — дело не узнавало свой же шаг, а фраза в итоге кончалась
+  // на полуслове. Теперь старт хранит слова целиком, а в запросы (у них потолок размера) уходит начало
+  it('подпись старта хранится целиком, в запрос уходит только её начало', async () => {
+    const long = 'Собрать документы на визу, сделать фото и заполнить анкету. '.repeat(10).trim()
+    expect((await memory.recordStart({ label: long })).label).toBe(long)
+    expect((await memory.recordStart({ label: 'а'.repeat(5000) })).label).toHaveLength(4000)
+    const sent = memory.memoryForRequest()
+    expect(sent.recentStarts.length).toBeGreaterThan(0)
+    for (const { label } of sent.recentStarts) expect(label.length).toBeLessThanOrEqual(300)
+    expect(JSON.stringify(sent).length).toBeLessThan(8000)
   })
 
   it('peek* и get* отдают одно и то же', async () => {

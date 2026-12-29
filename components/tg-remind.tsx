@@ -5,6 +5,15 @@ import Link from 'next/link'
 import { Send } from 'lucide-react'
 import { beginTgLink, linkTgInApp, peekTgState, refreshTgState, type PlanForBot, type TgState } from '@/lib/tg-link'
 import { tgInitData, tgOpenLink } from '@/lib/tg-webapp'
+import { peekPlan } from '@/lib/memory'
+import { planDate } from '@/lib/plan-when'
+
+/** День плана — каким он лёг в память: его посчитали по словам человека (lib/plan-when.ts), а карточка переписки дня не знает (№2) */
+function dated(plan: PlanForBot): PlanForBot {
+  if (plan.forDate) return plan
+  const saved = peekPlan()
+  return { ...plan, forDate: saved?.firstStep === plan.firstStep ? saved?.forDate : planDate(plan.startTime) }
+}
 
 /**
  * Под карточкой плана: «Напоминать в Telegram». Кот сам написать первым не может, пока человек не связал сайт с
@@ -14,7 +23,7 @@ import { tgInitData, tgOpenLink } from '@/lib/tg-webapp'
  *  - только под последним планом (current): бот зовёт на один шаг, и кнопка под старой карточкой подменила бы его;
  *  - без toast: состояние читается на месте (CLAUDE.md §3).
  */
-export function TgRemind({ plan, current }: { plan: PlanForBot; current: boolean }) {
+export function TgRemind({ plan: said, current }: { plan: PlanForBot; current: boolean }) {
   const [state, setState] = useState<TgState | null>(null)
   const [busy, setBusy] = useState(false)
 
@@ -54,6 +63,7 @@ export function TgRemind({ plan, current }: { plan: PlanForBot; current: boolean
         className="flex min-h-11 items-center gap-1.5 self-start rounded-xl px-1 text-sm font-semibold text-primary disabled:opacity-60"
         onClick={async () => {
           setBusy(true)
+          const plan = dated(said)
           // внутри мини-аппа Telegram — сразу, без перехода в чат (сервер узнаёт человека по подписи Telegram)
           const init = tgInitData()
           const inApp = init ? await linkTgInApp(init, plan) : null

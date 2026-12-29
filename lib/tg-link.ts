@@ -3,8 +3,10 @@
  * лежит в localStorage: по нему сайт передаёт боту план и узнаёт, придёт ли напоминание. Без бота или без жетона
  * всё здесь молча ничего не делает: сайт от бота не зависит.
  *
- * Файл попадает в общий код страниц (его зовёт lib/memory.ts при сохранении плана), поэтому без зависимостей.
+ * Файл попадает в общий код страниц (его зовёт lib/memory.ts при сохранении плана), поэтому почти без зависимостей.
  */
+import { startOf } from '@/lib/break-task'
+
 const KEY = 'naparnik:tg'
 
 export type TgState = {
@@ -82,9 +84,12 @@ export function refreshTgState(force = false): Promise<TgState> {
 /** forDate — на какой день лёг план (ГГГГ-ММ-ДД, по часам человека): без него «завтра в 14» днём звало сегодня же (№2) */
 export type PlanForBot = { task?: string; firstStep?: string; startTime?: string; forDate?: string }
 
+/** Боту — начало длинных слов: целиком план не поместился бы в запрос, и напоминание не поставилось бы вовсе */
+const forBot = (p: PlanForBot) => ({ ...p, ...(p.task ? { task: startOf(p.task) } : {}), ...(p.firstStep ? { firstStep: startOf(p.firstStep) } : {}), tz: tz() })
+
 /** Начать привязку: адрес бота с одноразовым кодом. null — бота нет */
 export async function beginTgLink(plan: PlanForBot = {}): Promise<string | null> {
-  const r = await post<{ url?: string | null; token?: string }>('/api/tg/link', { plan: { ...plan, tz: tz() }, token: read().token })
+  const r = await post<{ url?: string | null; token?: string }>('/api/tg/link', { plan: forBot(plan), token: read().token })
   if (!r?.url || !r.token) return null
   // состояние станет «связан», когда человек откроет бота: проверим при возвращении на вкладку
   write({ ...read(), token: r.token, at: 0 })
@@ -101,7 +106,7 @@ export async function beginTgLink(plan: PlanForBot = {}): Promise<string | null>
  * Возвращает новое состояние; null — не вышло (бота нет, подпись устарела), тогда кнопка ведёт по ссылке, как на сайте.
  */
 export async function linkTgInApp(initData: string, plan: PlanForBot = {}): Promise<TgState | null> {
-  const r = await post<{ token?: string; linked?: boolean; active?: boolean }>('/api/tg/webapp-link', { initData, plan: { ...plan, tz: tz() }, token: read().token })
+  const r = await post<{ token?: string; linked?: boolean; active?: boolean }>('/api/tg/webapp-link', { initData, plan: forBot(plan), token: read().token })
   if (!r?.token || r.linked !== true) return null
   const state: TgState = { available: true, linked: true, active: r.active === true }
   write({ token: r.token, state, at: Date.now() })
@@ -111,7 +116,7 @@ export async function linkTgInApp(initData: string, plan: PlanForBot = {}): Prom
 export async function pushPlanToTg(plan: PlanForBot): Promise<void> {
   const s = read()
   if (!s.token || !s.state?.linked) return
-  const r = await post<{ ok?: boolean; linked?: boolean; active?: boolean }>('/api/tg/plan', { token: s.token, plan: { ...plan, tz: tz() } })
+  const r = await post<{ ok?: boolean; linked?: boolean; active?: boolean }>('/api/tg/plan', { token: s.token, plan: forBot(plan) })
   if (!r || typeof r.linked !== 'boolean') return
   // план не принят ботом (ok: false) — бот остался при старом шаге: «напомню» про этот план было бы неправдой
   write({ ...read(), state: { available: true, linked: r.linked, active: r.linked && r.ok === true && r.active === true }, at: r.ok ? Date.now() : 0 })

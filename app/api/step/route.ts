@@ -2,13 +2,13 @@ import { z } from 'zod'
 import { oneStep } from '@/lib/ai/agents/one-step'
 import { newTurn } from '@/lib/ai/core/turn'
 import { handle, rateLimit, readJsonBody, sameOrigin } from '@/lib/api-guard'
-import { TASK_MAX } from '@/lib/break-task'
+import { startOf } from '@/lib/break-task'
 
 /** «Не могу начать»: один шаг по ситуации и делу (lib/ai/agents/one-step.ts). Без дела и без модели — свои ступени */
 export const maxDuration = 10
 
 // длинные слова обрезаем, а не выбрасываем: раньше дело длиннее 200 знаков молча пропадало, и шаг приходил «ни о чём»
-const words = z.string().trim().transform((s) => s.slice(0, TASK_MAX))
+const words = z.string().trim().transform((s) => startOf(s))
 const Body = z.object({
   situation: z.enum(['study', 'work', 'home', 'other']),
   task: words.optional().catch(undefined),

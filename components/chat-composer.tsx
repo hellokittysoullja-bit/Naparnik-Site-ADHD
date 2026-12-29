@@ -1,9 +1,10 @@
 'use client'
 
-import { memo, useEffect, useRef, useState, type RefObject } from 'react'
+import { memo, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { ArrowUp, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { clearDraft, readDraft, saveDraft } from '@/lib/draft'
 import { hapticStart } from '@/lib/haptics'
 import { SPRING_SNAPPY } from '@/lib/motion'
 
@@ -14,6 +15,8 @@ import { SPRING_SNAPPY } from '@/lib/motion'
  * трогает только поле, а лента перерисовывается, когда меняется она сама.
  */
 export type ReplyTarget = { text: string; isUser: boolean }
+
+const DRAFT = 'chat'
 
 export const ChatComposer = memo(function ChatComposer({
   textareaRef,
@@ -35,6 +38,11 @@ export const ChatComposer = memo(function ChatComposer({
 }) {
   const reduceMotion = useReducedMotion()
   const [input, setInput] = useState('')
+  // недописанная реплика ждёт на месте: заглянул на другой экран, закрыл приложение (№34)
+  useLayoutEffect(() => {
+    const left = readDraft(DRAFT)
+    if (left) setInput(left)
+  }, [])
   // Счётчик отправок — ключ для "запуска" стрелки: старая улетает вверх,
   // новая приходит снизу. Реальный отклик на КЛЮЧЕВОЕ редкое действие
   // (не команда с клавиатуры сотни раз в день — Эмиль здесь не запрещает).
@@ -78,6 +86,7 @@ export const ChatComposer = memo(function ChatComposer({
     hapticStart()
     onSend(input)
     setInput('')
+    clearDraft(DRAFT)
     setSendCount((c) => c + 1)
   }
 
@@ -150,7 +159,10 @@ export const ChatComposer = memo(function ChatComposer({
         <textarea
           ref={textareaRef}
           value={input}
-          onChange={(e) => setInput(e.target.value)}
+          onChange={(e) => {
+            setInput(e.target.value)
+            saveDraft(DRAFT, e.target.value)
+          }}
           onKeyDown={(e) => {
             if (
               e.key === 'Enter' &&

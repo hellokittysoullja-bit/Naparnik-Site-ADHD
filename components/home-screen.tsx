@@ -25,7 +25,7 @@ import {
   type Patterns,
   type Plan,
 } from "@/lib/memory";
-import { stillOpen } from "@/lib/deals";
+import { focusHref, stillOpen } from "@/lib/deals";
 import { whenToday } from "@/lib/plan-when";
 import {
   ISLAND_ELEMENT_NAMES,
@@ -511,7 +511,7 @@ export function HomeScreen() {
   }, []);
 
   function startNow(step: string) {
-    router.push(`/app/session?step=${encodeURIComponent(step)}&plan=1`);
+    router.push(focusHref(step, { plan: 1 }));
   }
 
   // Однотаповый вечерний договор (implementation intentions, Gollwitzer):
@@ -759,11 +759,7 @@ export function HomeScreen() {
                   className="h-11 gap-2 self-center text-muted-foreground"
                   onClick={() => {
                     const quick = queuedStep ?? lastStepLabel;
-                    return quick
-                      ? router.push(
-                          `/app/session?step=${encodeURIComponent(quick)}&d=15`,
-                        )
-                      : router.push("/app/session");
+                    router.push(quick ? focusHref(quick, { d: 15 }) : "/app/session");
                   }}
                 >
                   {/* Ночью — честная формулировка выбора, а не приглашение,
@@ -1154,11 +1150,7 @@ export function HomeScreen() {
                       className="cta-sheen w-full gap-2 font-semibold"
                       onClick={() => {
                         const quick = queuedStep ?? lastStepLabel;
-                        return quick
-                          ? router.push(
-                              `/app/session?step=${encodeURIComponent(quick)}&d=15`,
-                            )
-                          : router.push("/app/session");
+                        router.push(quick ? focusHref(quick, { d: 15 }) : "/app/session");
                       }}
                     >
                       {/* Продолжение раздробленной задачи (Zeigarnik) и

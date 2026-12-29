@@ -1,4 +1,4 @@
-import { TASK_MAX } from '@/lib/break-task'
+import { startOf, TASK_MAX } from '@/lib/break-task'
 import { z } from 'zod'
 import { stripInvisible } from '@/lib/ai/guards/normalize'
 import { checkOutput } from '@/lib/ai/guards/output'
@@ -16,7 +16,7 @@ import type { Store, TgUser } from './store'
  * длина режется, а дело с кризисом, ссылкой, телефоном, невидимыми символами или «указаниями коту» в бот не уходит
  * вовсе. Врач, документы, деньги — обычные дела человека, они проходят.
  */
-const text = (max: number) => z.string().trim().min(1).transform((s) => s.slice(0, max))
+const text = (max: number) => z.string().trim().min(1).transform((s) => startOf(s, max))
 
 export const PlanSchema = z.object({
   task: text(TASK_MAX).optional(),

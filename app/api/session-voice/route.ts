@@ -3,6 +3,7 @@ import { MOMENTS, sessionVoice } from '@/lib/ai/agents/session-voice'
 import { newTurn } from '@/lib/ai/core/turn'
 import { ClientSnapshotMemory } from '@/lib/ai/memory/provider'
 import { handle, rateLimit, readJsonBody, sameOrigin } from '@/lib/api-guard'
+import { startOf } from '@/lib/break-task'
 
 /** Голос кота в сессии — веб-адаптер задачи lib/ai/agents/session-voice.ts */
 export const maxDuration = 15
@@ -12,7 +13,7 @@ const MAX_BODY = 32 * 1024 // дело + снимок памяти (20 факт�
 // enum, а не поиск по объекту: прежний momentPrompts['__proto__'] был «найден» и уходил в модель
 const Body = z.object({
   moment: z.enum(MOMENTS),
-  task: z.string().trim().min(1).transform((s) => s.slice(0, 300)),
+  task: z.string().trim().min(1).transform((s) => startOf(s)),
   // длина сессии модели больше не передаётся (она провоцировала похвалу за минуты); поле принимается от страниц,
   // открытых до обновления
   minutes: z.number().int().min(1).max(240).optional(),

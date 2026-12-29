@@ -1,5 +1,6 @@
 import { clsx, type ClassValue } from 'clsx'
 import { twMerge } from 'tailwind-merge'
+import { startOf } from './break-task'
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
@@ -12,7 +13,7 @@ export function cn(...inputs: ClassValue[]) {
 export function trimLabel(label: string, max: number): string {
   const clean = label.trim()
   if (clean.length <= max) return clean
-  const cut = clean.slice(0, max)
+  const cut = startOf(clean, max)
   const lastSpace = cut.lastIndexOf(' ')
   return (lastSpace > max * 0.5 ? cut.slice(0, lastSpace) : cut).trimEnd() + '…'
 }

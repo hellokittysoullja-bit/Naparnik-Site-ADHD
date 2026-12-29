@@ -16,7 +16,7 @@ import { CatAnswer } from "@/components/cat-answer";
 import { useCompiled } from "@/hooks/use-compiled";
 import { useBackClose } from "@/lib/back-stack";
 import { breakHref } from "@/lib/home-step";
-import { TASK_MAX } from "@/lib/break-task";
+import { startOf, stepHref } from "@/lib/break-task";
 import { readDraft, saveDraft } from "@/lib/draft";
 import { asWritten, cutDump, NO_DEALS, readDump, type Dump } from "@/lib/dump";
 import {
@@ -59,8 +59,6 @@ import { peekStarts, todayKey } from "@/lib/memory";
  * Сверху — поле «вывали всё» (их «Brain dump… with AI»: одно сообщение превращается в стопку карточек): несколько дел
  * одной строкой раскладываются карточками по очереди.
  */
-const stepHref = (step: string, deal: string) => `/app/session?step=${encodeURIComponent(step.slice(0, TASK_MAX))}&deal=${deal}`;
-
 const PART_ICON: Record<DayPart, typeof Sun> = { any: Clock3, morning: Sunrise, day: Sun, evening: Moon };
 const nowPart = (h: number): DayPart => (h < 5 ? "evening" : h < 12 ? "morning" : h < 18 ? "day" : "evening");
 const DAYS = ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"];
@@ -171,7 +169,7 @@ function DealCard({ deal, i, current, onRemove }: { deal: Deal; i: number; curre
       const r = await fetch("/api/estimate", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ task: deal.title.slice(0, 200), steps: deal.steps.slice(0, 24).map((st) => st.text.slice(0, 200)) }),
+        body: JSON.stringify({ task: startOf(deal.title), steps: deal.steps.map((st) => startOf(st.text)) }),
       });
       const data = (await r.json().catch(() => null)) as { minutes?: number[] | null; total?: { work: number; wait: number } } | null;
       if (!r.ok || !data?.minutes) throw new Error("no estimate");
@@ -229,7 +227,7 @@ function DealCard({ deal, i, current, onRemove }: { deal: Deal; i: number; curre
         <div ref={toolsRef} className="relative flex shrink-0 flex-col items-center gap-2">
           {next ? (
             <Link
-              href={stepHref(next.text, deal.id)}
+              href={stepHref(next.text, { deal: deal.id })}
               aria-label={`Начать шаг: ${next.text}`}
               className="btn-press grid size-11 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
             >

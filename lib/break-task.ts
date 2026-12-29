@@ -10,6 +10,14 @@ export const BREAK_MIN = 3
  * едет начало и номер дела (inFull в lib/deals.ts). Было 120 и обрывалось молча: полминуты диктовки не помещались
  */
 export const TASK_MAX = 300
+/** Начало текста: не длиннее max и без половинки эмодзи на краю (от неё падал адрес и не узнавалось своё дело) */
+export const startOf = (text: string, max = TASK_MAX) => text.slice(0, max).replace(/[\uD800-\uDBFF]$/, '')
+/** Адрес Фокуса с шагом; в адрес помещается только его начало — целиком длинный шаг ждёт в «Делах» (focusHref, inFull) */
+export function stepHref(step: string, more: Record<string, string | number | null | undefined> = {}): string {
+  const q = new URLSearchParams({ step: startOf(step.trim()) })
+  for (const [k, v] of Object.entries(more)) if (v !== null && v !== undefined && v !== '') q.set(k, String(v))
+  return `/app/session?${q.toString()}`
+}
 
 /** Дело, которое можно отдать на разламывание: не короче 3 знаков и хотя бы две буквы («ок», «2+2» — нет; «пол» — да) */
 export function breakable(text: string): boolean {

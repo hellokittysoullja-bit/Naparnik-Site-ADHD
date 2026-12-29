@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { usePathname } from 'next/navigation'
 import { asset } from '@/lib/asset-versions'
 import { hapticThreshold } from '@/lib/haptics'
+import { preloadSimplePlan } from '@/lib/simple-plan-load'
 
 /**
  * Слой прокрутки экранов /app и «потяни вниз — обнови» с котом.
@@ -133,14 +134,17 @@ export function AppScroll({ children }: { children: React.ReactNode }) {
     }
     window.addEventListener('storage', onStorage)
     window.addEventListener('pageshow', onShow)
-    if ('serviceWorker' in navigator) {
-      const reg = () => void navigator.serviceWorker.register('/sw.js').catch(() => {})
-      if (document.readyState === 'complete') reg()
-      else window.addEventListener('load', reg, { once: true })
+    // всё для работы без сети — после загрузки, чтобы не спорить с экраном: сервис-воркер и простые планы
+    const offline = () => {
+      if ('serviceWorker' in navigator) void navigator.serviceWorker.register('/sw.js').catch(() => {})
+      preloadSimplePlan()
     }
+    if (document.readyState === 'complete') offline()
+    else window.addEventListener('load', offline, { once: true })
     return () => {
       window.removeEventListener('storage', onStorage)
       window.removeEventListener('pageshow', onShow)
+      window.removeEventListener('load', offline)
     }
   }, [])
 

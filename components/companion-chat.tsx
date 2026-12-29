@@ -26,6 +26,7 @@ import Link from 'next/link'
 import {
   applyMemoryOps,
   buildMemoryContext,
+  memoryForRequest,
   peekAllFacts,
   markSkillsShown,
   getChatMessages,
@@ -40,6 +41,7 @@ import {
   type MemoryContext,
 } from '@/lib/memory'
 import { planDate } from '@/lib/plan-when'
+import { focusHref } from '@/lib/deals'
 import { scriptedReply } from '@/lib/scripted-companion'
 import { buildSuggestions } from '@/lib/chat-chips'
 import { CARE, callsIn, careOf } from '@/lib/care'
@@ -193,7 +195,7 @@ export function CompanionChat({
         // id фактов — внутренняя связь устройства, серверу и модели не нужна
         // напоминания в боте подключены и включены — кот вправе сказать «напишу в Telegram»
         const tg = peekTgState()
-        return { mode, memory: memory && { ...memory, factIds: undefined, skillIds: undefined }, clientHour: new Date().getHours(), reminders: tg.linked && tg.active ? 'on' : 'off' }
+        return { mode, memory: memory && memoryForRequest(memory), clientHour: new Date().getHours(), reminders: tg.linked && tg.active ? 'on' : 'off' }
       },
       // На сервер — только последние 30 реплик (столько же хранится): в длинном разговоре полная история
       // упиралась бы в потолок тела запроса (lib/api-guard.ts), и ИИ молча уходил бы в скрипт до перезагрузки
@@ -1103,9 +1105,7 @@ export function CompanionChat({
                         size="sm"
                         className="cta-sheen h-11 gap-1.5 font-semibold"
                         onClick={() =>
-                          router.push(
-                            `/app/session?step=${encodeURIComponent(firstStep)}&d=${d}`,
-                          )
+                          router.push(focusHref(firstStep, { d }))
                         }
                       >
                         <Play className="size-3.5" aria-hidden="true" />

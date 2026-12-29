@@ -3,20 +3,20 @@ import { breakdown } from '@/lib/ai/agents/breakdown'
 import { newTurn } from '@/lib/ai/core/turn'
 import { ClientSnapshotMemory } from '@/lib/ai/memory/provider'
 import { handle, rateLimit, readJsonBody, sameOrigin } from '@/lib/api-guard'
-import { TASK_MAX } from '@/lib/break-task'
+import { startOf } from '@/lib/break-task'
 
 /**
- * Разбивка дела на шаги до конца — веб-адаптер задачи lib/ai/agents/breakdown.ts. Зовут Фокус («Раздроби») и знакомство
- * («Подскажи» со своим делом, lib/ai-client.ts) — у знакомства есть контекст: сфера и помеха (подписи ответов).
+ * Разбивка дела на шаги до конца — веб-адаптер задачи lib/ai/agents/breakdown.ts. Зовёт одна дверь на все экраны,
+ * lib/break-client.ts: Фокус, знакомство и «Подскажи» — у знакомства есть контекст: сфера и помеха (подписи ответов).
  */
 export const maxDuration = 15
 
 const MAX_BODY = 32 * 1024 // дело + снимок памяти (20 фактов, 8 навыков, 5 стартов ≈ 8–12 КБ кириллицей)
 
 // слова длиннее TASK_MAX обрезаем, а не отклоняем: человек не должен получить отказ за подробность
-const words = z.string().trim().transform((s) => s.slice(0, TASK_MAX))
+const words = z.string().trim().transform((s) => startOf(s))
 const Body = z.object({
-  task: z.string().trim().min(3).transform((s) => s.slice(0, TASK_MAX)),
+  task: z.string().trim().min(3).transform((s) => startOf(s)),
   context: z
     .object({ sphere: z.string().max(40).optional(), blocker: z.string().max(60).optional() })
     .optional(),
@@ -38,9 +38,16 @@ const FINENESS = { fine: 'мельче', normal: undefined, coarse: 'крупн�
 
 export const POST = handle(async (req) => {
   sameOrigin(req)
-  rateLimit(req, 'breakdown', 10)
+  // Два лимита (29.12): 10 в минуту — только обращения к модели, они стоят денег. База, беда и «через мастера» бесплатны,
+  // им хватает общего потолка: раньше одиннадцатое «Помыть посуду» за минуту получало отказ. Негодное тело считаем как
+  // обращение к модели — перебором маршрут не прощупать
+  rateLimit(req, 'breakdown-all', 60)
+  const forModel = () => rateLimit(req, 'breakdown', 10)
   const parsed = Body.safeParse(await readJsonBody(req, MAX_BODY))
-  if (!parsed.success) return Response.json({ steps: null }, { status: 400 })
+  if (!parsed.success) {
+    forModel()
+    return Response.json({ steps: null }, { status: 400 })
+  }
   const { task, context, memory, energy, fineness, parent, siblings, more } = parsed.data
   const extra = {
     'Это часть дела': parent || undefined,
@@ -56,6 +63,7 @@ export const POST = handle(async (req) => {
     ctx: newTurn({ task: context ? 'onboarding-first-step' : 'breakdown' }),
     signal: req.signal,
     again: more === true,
+    beforeModel: forModel,
   })
   // беда или чувство вместо дела: слова кота и вид беды — экран ставит кнопку звонка (lib/care.ts)
   if (r.kind === 'care') return Response.json({ steps: null, reply: r.reply, care: r.care })

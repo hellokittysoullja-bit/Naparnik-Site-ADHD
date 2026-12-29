@@ -1,3 +1,5 @@
+import type { ClipboardEvent } from 'react'
+import { startOf } from './break-task'
 import { careOf, feelingOf, isFeeling, type CareKey } from './care'
 
 /**
@@ -56,6 +58,22 @@ export function pastedList(said: string, value: string, from: number | null, to:
   if (!/\S\s*[\r\n]\s*\S/.test(said)) return null
   return value.slice(0, from ?? value.length) + inOneLine(said) + value.slice(to ?? value.length)
 }
+/** Обработчик вставки для полей «одно дело»: Дом, Фокус, знакомство */
+export function pasteInto(e: ClipboardEvent<HTMLInputElement>, set: (v: string) => void): void {
+  const { value, selectionStart, selectionEnd } = e.currentTarget
+  const list = pastedList(e.clipboardData.getData('text'), value, selectionStart, selectionEnd)
+  if (list === null) return
+  e.preventDefault()
+  set(list)
+}
+/** Что лежит в таком поле: первое дело — сейчас, остальные ждут в «Делах» (№67) */
+export const listOf = (text: string): string[] => {
+  const all = text.split(/;\s+/).map((t) => t.trim()).filter(Boolean)
+  const deals = all.filter((t) => !isFeeling(t))
+  return deals.length ? deals : all.slice(0, 1)
+}
+/** Реплика кота, когда в поле несколько дел */
+export const takeLine = (n: number) => `Возьму *первое*. Остальное (${n - 1}) положу в *Дела*.`
 
 /** Деталь дела, а не новое дело: срок, день, количество, номер, адрес — «презентация, 10 слайдов, до завтра» */
 const DAY = '(?:сегодня|завтра|послезавтра|утром|днём|днем|вечером|ночью|(?:в|во|до|к|ко)\\s+(?:завтра|послезавтра|сегодня|конц[аеу]|понедельник|вторник|сред|четверг|пятниц|суббот|воскресень)[а-яё]*)'
@@ -159,6 +177,6 @@ export function cutDump(text: string): [now: string, later: string] {
   if (text.length <= DUMP_MAX) return [text, '']
   const head = text.slice(0, DUMP_MAX)
   const at = Math.max(head.lastIndexOf('\n'), head.search(/[.,;!?]\s[^.,;!?]*$/))
-  const cut = at > DUMP_MAX / 2 ? at + 1 : DUMP_MAX
+  const cut = at > DUMP_MAX / 2 ? at + 1 : startOf(text, DUMP_MAX).length
   return [text.slice(0, cut), text.slice(cut).replace(/^\s+/, '')]
 }

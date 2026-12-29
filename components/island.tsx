@@ -18,6 +18,7 @@ import {
   peekStarts,
 } from '@/lib/memory'
 import { useClientMount } from '@/hooks/use-client-mount'
+import { trimLabel } from '@/lib/utils'
 import {
   drawFind,
   ISLAND_ELEMENT_NAMES,
@@ -198,7 +199,7 @@ export function Island() {
           name: landmarks[i].name,
           rarity: 'landmark',
           date: start.date,
-          label: start.label,
+          label: trimLabel(start.label, 120),
           isNewToday: i === newLandmarkIndex,
         })
       } else {
@@ -210,7 +211,7 @@ export function Island() {
             name: find.name,
             rarity: find.rarity,
             date: start.date,
-            label: start.label,
+            label: trimLabel(start.label, 120),
             isNewToday: find.startId === newFindStartId,
           })
         }

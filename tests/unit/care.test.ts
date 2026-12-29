@@ -3,7 +3,7 @@ import { TASK_ALIASES } from '@/lib/ai/agents/breakdown-aliases'
 import { GOBLIN_PLANS } from '@/lib/ai/agents/breakdown-goblin'
 import { CRISIS_REPLY } from '@/lib/ai/crisis'
 import { checkInput } from '@/lib/ai/guards/input'
-import { CARE, callsIn, careByKey, careHref, careOf, careText, feelingOf } from '@/lib/care'
+import { CARE, callsIn, careByKey, careOf, careText, feelingOf } from '@/lib/care'
 import { TEMPLATE_GROUPS } from '@/lib/templates'
 
 /**
@@ -96,12 +96,9 @@ describe('чувство — не дело и не беда', () => {
   })
 })
 
-describe('экран помощи по адресу и звонок из старых сообщений', () => {
-  it('в адресе только вид беды — слов человека там нет', () => {
-    for (const c of Object.values(CARE)) {
-      expect(careHref(c)).toBe(`/app/session?care=${c.key}`)
-      expect(careByKey(c.key)).toBe(c)
-    }
+describe('помощь по виду беды и звонок из старых сообщений', () => {
+  it('сервер присылает только вид беды — слова и номера экран берёт свои', () => {
+    for (const c of Object.values(CARE)) expect(careByKey(c.key)).toBe(c)
     expect(careByKey('constructor')).toBeNull()
     expect(careByKey(null)).toBeNull()
   })

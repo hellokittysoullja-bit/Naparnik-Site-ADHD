@@ -13,6 +13,7 @@ import { clearArchive, forgetInArchive } from '@/lib/chat-archive'
 import { clearSummary, forgetInSummary } from '@/lib/chat-summary'
 import { clearAllDrafts } from '@/lib/draft'
 import { dayKey, planDate } from '@/lib/plan-when'
+import { startOf } from '@/lib/break-task'
 import { pushPlanToTg } from '@/lib/tg-link'
 import { activeSkills, applySkillOps, curate, relevantSkills, type Skill, type SkillOp, type SkillOpResult } from '@/lib/ai/memory/skills'
 
@@ -276,8 +277,9 @@ export async function recordStart(input: {
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     date: todayKey(),
     startedAt: new Date().toISOString(),
-    // потолок длины: подпись старта уходит в промпт напарника и на кнопки «Повторить» — не простыня из ссылки
-    label: input.label.trim().slice(0, 200),
+    // слова целиком: «Повторить» и «Продолжить» берут шаг отсюда, и обрезка на 200 знаках теряла конец надиктованного. Коту
+    // уходит только начало (memoryForRequest), на экранах длинное показывается коротко
+    label: startOf(input.label.trim(), 4000),
     fromPlan: input.fromPlan ?? false,
     minutes: input.minutes ?? 0,
     ...(input.planned ? { planned: input.planned } : {}),
@@ -897,6 +899,20 @@ export type MemoryContext = {
   recentFinds: Array<Pick<IslandFindEntry, 'name' | 'rarity' | 'date'>>
   /** Имя, которое человек дал существу (null — ещё не назвал) */
   companionName: string | null
+}
+
+/**
+ * Тот же снимок в запрос к коту: без id устройства, длинные слова — началом. Сервер берёт столько же (lib/ai/memory/schema.ts),
+ * а целиком они не поместились бы в запрос, и кот остался бы без памяти вовсе
+ */
+export function memoryForRequest(m: MemoryContext = peekMemoryContext()) {
+  return {
+    ...m,
+    factIds: undefined,
+    skillIds: undefined,
+    plan: m.plan && { ...m.plan, task: startOf(m.plan.task), firstStep: startOf(m.plan.firstStep) },
+    recentStarts: m.recentStarts.map((s) => ({ ...s, label: startOf(s.label) })),
+  }
 }
 
 export async function buildMemoryContext(): Promise<MemoryContext> {

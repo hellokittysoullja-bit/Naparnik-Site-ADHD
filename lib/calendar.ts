@@ -1,5 +1,7 @@
+import { dayKey, planDate } from './plan-when'
+
 /**
- * Файл календаря на завтра. В браузере собирается на устройстве и никуда не уходит: пока нет бота, это единственное
+ * Файл календаря на следующий раз. В браузере собирается на устройстве и никуда не уходит: пока нет бота, это единственное
  * настоящее напоминание, которое мы можем дать, ничего не обещая сверх этого.
  *
  * Мини-апп в Telegram (21.11) файл из памяти страницы скачать не даёт — только по адресу (web_app_request_file_download).
@@ -42,17 +44,26 @@ export function icsText(start: string, when: string, title: string, origin: stri
   ].join('\r\n')
 }
 
-/** Бронь завтрашней сессии: файл календаря с напоминанием в момент начала. */
-export function downloadIcs(when: string, time: string, title = ICS_TITLE) {
+/**
+ * День и час события. День — тот же, на который лёг план (lib/plan-when.ts): ночью «завтра» — это наступающее утро, «в
+ * пятницу» — пятница. Раньше здесь всегда стояло «плюс сутки», и ночью календарь звал на день позже (№2). Час уже прошёл —
+ * следующие сутки
+ */
+export function icsStart(when: string, time: string, now = new Date()): Date {
+  const [y, mo, d] = planDate(when, now).split('-').map(Number)
   const [h, m] = time.split(':').map(Number)
-  const start = new Date()
-  start.setDate(start.getDate() + 1)
-  start.setHours(h, m, 0, 0)
+  const at = new Date(y, mo - 1, d, h, m)
+  return at > now ? at : new Date(y, mo - 1, d + 1, h, m)
+}
+
+/** Бронь следующей сессии: файл календаря с напоминанием в момент начала. */
+export function downloadIcs(when: string, time: string, title = ICS_TITLE) {
+  const start = icsStart(when, time)
   const at = icsStamp(start)
   const tg = (window as unknown as { __tg?: { post: (t: string, d?: unknown) => void; ok: (v: string) => boolean } }).__tg
   if (tg) {
-    // слова «когда» человек мог написать сам («после пары», с запятыми) — на сервер их не шлём: общее «завтра»
-    const url = `${window.location.origin}/api/ics?${new URLSearchParams({ at, w: 'завтра' })}`
+    // слова «когда» человек мог написать сам («после пары», с запятыми) — на сервер их не шлём: только «сегодня» или «завтра»
+    const url = `${window.location.origin}/api/ics?${new URLSearchParams({ at, w: dayKey(start) === dayKey() ? 'сегодня' : 'завтра' })}`
     if (tg.ok('8.0')) tg.post('web_app_request_file_download', { url, file_name: 'naparnik.ics' })
     else tg.post('web_app_open_link', { url })
     return

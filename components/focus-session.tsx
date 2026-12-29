@@ -16,7 +16,7 @@ import dynamic from 'next/dynamic'
 import { SoundChip, type SoundChoice } from '@/components/sound-chip'
 import { CALM_CAT, FocusCalm } from '@/components/focus-calm'
 import { FLIGHT_MS, FocusCat, FocusCatStage, useFocusCat } from '@/components/focus-cat'
-import { FocusHelp } from '@/components/focus-help'
+import { CareHelp } from '@/components/care-help'
 import { FocusDay, preloadScene, RingBackdrop, ScenePicker, SessionAnswers, OutlinedTime } from '@/components/focus-day'
 import { dayScene, GARLAND, readFocusScene, saveFocusScene, sceneSrc, type FocusSceneKey } from '@/lib/focus-scenes'
 import { currentRing, ringSrc, takeRing, upcomingRing } from '@/lib/ring-bg'
@@ -50,7 +50,7 @@ import {
   getStarts,
   markSkillsShown,
   peekCompanionName,
-  peekMemoryContext,
+  memoryForRequest,
   peekPatterns,
   peekProfile,
   recordStart,
@@ -64,7 +64,7 @@ import {
   updateStartMinutes,
   type IslandFindEntry,
 } from '@/lib/memory'
-import { BREAK_TOO_SHORT, BREAK_UNCLEAR, breakable, TASK_MAX } from '@/lib/break-task'
+import { BREAK_TOO_SHORT, BREAK_UNCLEAR, breakable, startOf, TASK_MAX } from '@/lib/break-task'
 import {
   drawFind,
   elementNameForStartNumber,
@@ -104,8 +104,9 @@ import {
   upsertDeals,
   type LivePlan,
 } from '@/lib/deals'
-import { pastedList } from '@/lib/dump'
-import { CARE, callsIn, careByKey, careOf, feelingOf, isFeeling, type Care } from '@/lib/care'
+import { listOf, pasteInto, takeLine } from '@/lib/dump'
+import { careOf, feelingOf, type Care } from '@/lib/care'
+import { askBreak } from '@/lib/break-client'
 import { useBackClose } from '@/lib/back-stack'
 import { clearDraft, readDraft, saveDraft } from '@/lib/draft'
 import { plural } from '@/lib/plural'
@@ -144,7 +145,7 @@ type NextUpView = {
 const NOTHING_NEXT: NextUpView = { kind: 'next', step: null, minutes: 25, queueTask: null }
 
 /** чего просили в адресе (источник — from, t, s, метки ролика — не просьба, он остаётся) */
-const REQUEST = ['step', 'deal', 'd', 'break', 'plan', 'auto', 'care', 'view']
+const REQUEST = ['step', 'deal', 'd', 'break', 'plan', 'auto', 'view']
 /** убрать параметры из адреса без новой записи в истории */
 function dropParams(...keys: string[]) {
   const q = new URLSearchParams(window.location.search)
@@ -254,17 +255,12 @@ const fallbackVoice: Record<Moment, string> = {
   'early-exit': 'Старт есть, это *главное*. Остров вырос. Ноль стыда.',
 }
 
-/** Память для разовых задач Фокуса: тот же снимок, что уходит с чатом, без внутренних id устройства */
-function memoryForTask() {
-  return { ...peekMemoryContext(), factIds: undefined, skillIds: undefined }
-}
-
 async function fetchVoice(moment: Moment, task: string): Promise<string> {
   try {
     const res = await fetch('/api/session-voice', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ moment, task, memory: memoryForTask() }),
+      body: JSON.stringify({ moment, task: startOf(task), memory: memoryForRequest() }),
     })
     if (!res.ok) return fallbackVoice[moment]
     const data = (await res.json()) as { text: string | null }
@@ -281,12 +277,6 @@ const AUTO_START_KEY = 'naparnik:autoStart'
 const markLeaving = (on: boolean) => {
   if (on) document.body.dataset.focusLeaving = ''
   else delete document.body.dataset.focusLeaving
-}
-/** в поле — вставленный список, его строки разделены «; » (inOneLine): первое дело сейчас, остальные ждут в «Делах» (№67) */
-const listOf = (text: string): string[] => {
-  const all = text.split(/;\s+/).map((t) => t.trim()).filter(Boolean)
-  const deals = all.filter((t) => !isFeeling(t))
-  return deals.length ? deals : all.slice(0, 1)
 }
 
 /**
@@ -361,11 +351,12 @@ function FocusScreens() {
   // шаг из адреса — с потолком: ссылка не должна приносить простыню на экран сессии и в память. Длинное дело едет своим
   // началом и номером, целиком оно лежит в «Делах»
   const linkDeal = searchParams.get('deal')
-  const linkStep = (searchParams.get('step') ?? '').trim().slice(0, TASK_MAX)
+  const linkStep = startOf((searchParams.get('step') ?? '').trim()).trim()
   const prefilledStep = useMemo(() => inFull(linkStep, linkDeal), [linkStep, linkDeal])
-  // Беда вместо дела (29.12, №50, 51): ?care=… с другого экрана или сами слова в шаге — помощь с первого же кадра, а не
-  // «Шаг уже выбран. Просто жми». Ни автостарт, ни дробление такого шага не запускаются
-  const [opened] = useState<Care | null>(() => careByKey(searchParams.get('care')) ?? careOf(prefilledStep))
+  // Беда вместо дела (29.12, №50, 51): слова в шаге — помощь с первого же кадра, а не «Шаг уже выбран. Просто жми». Ни
+  // автостарт, ни дробление такого шага не запускаются. Экраны, где пишут, показывают помощь сами (components/care-help.tsx),
+  // а здесь — последний рубеж: старое дело из «Дел», ссылка из бота
+  const [opened] = useState<Care | null>(() => careOf(prefilledStep))
   const [help, setHelp] = useState<Care | null>(opened)
   const [fromApp] = useState(() => typeof window !== 'undefined' && cameFromApp())
   // пришли из теста /sdvg-test: после первой победы — экран «если — то» и сохранения (research/14), а не сразу домой
@@ -588,7 +579,8 @@ function FocusScreens() {
     setHelp(null)
     if (opened) dropParams(...REQUEST)
   }
-  useBackClose(Boolean(help), closeHelp)
+  // пришли сюда уже с бедой — «назад» и так ведёт туда, откуда пришли
+  useBackClose(help !== null && help !== opened, closeHelp)
 
   /** шаг на карточку — вместе с его временем */
   function pick(st: BStep) {
@@ -612,10 +604,11 @@ function FocusScreens() {
     setBrokenSteps(v.steps)
     pick(v.card)
   }
-  function startReveal(source: string, list: BStep[], fromWait = false) {
+  function startReveal(source: string, list: BStep[], fromWait = false, simple = false) {
     const n = list.length
     // квитанция в две строки при любой ширине: «остальное — в Делах» и так видно строкой «ещё N — ждут в Делах»
-    setReceipt(`Разломал на ${n} ${plural(n, 'шаг', 'шага', 'шагов')}. Начнём *с первого шага*!`)
+    // простой план (нейросеть или сеть молчит) — честно: его легко поправить кнопкой «Своими словами» (№164)
+    setReceipt(simple ? 'Разломал *по-простому*. Поправь, что не так.' : `Разломал на ${n} ${plural(n, 'шаг', 'шага', 'шагов')}. Начнём *с первого шага*!`)
     if (!reducedMotion) {
       setSplit(false)
       setReveal({ task: source, nth: nextBreakCount(), fromWait })
@@ -665,20 +658,13 @@ function FocusScreens() {
     // сервере и в телефон не качается, сколько бы дел в ней ни было (владелец 16.11: «в будущем хоть 1000 дел»)
     void breakDown(false, energy, { target: text })
   }
-  /** Сервер ответил словами, а не шагами: беда — помощь со звонком, чувство — реплика кота (№50, 53) */
-  function heardReply(text: string, reply: string, key?: string) {
-    const c = careByKey(key) ?? careOf(text)
-    const calls = callsIn(reply)
-    if (c) setHelp(c)
-    else if (calls.length) setHelp({ ...CARE.life, line: reply, calls })
-    else setBreakNote(reply)
-  }
   /** Дробление: первый раз — всего дела; «Ещё мельче» — выбранного шага, его подшаги встают на его место */
   async function breakDown(finer = false, e: Energy | null = energy, from: { target?: string; title?: string; steps?: BStep[] } = {}) {
     const target = (from.target ?? task).trim()
     if (!target || breaking) return
     const whole = from.title ?? dealTitle
     const around = from.steps ?? brokenSteps ?? []
+    const inside = finer && whole && !sameText(whole, target)
     // экран сразу в «ожидании» (кот над поленом), без промежуточных кадров (17.11, владелец)
     setBreaking(true)
     setBreakPending(false)
@@ -686,86 +672,63 @@ function FocusScreens() {
     setFinerError(false)
     setBreakNote(null)
     setDropped(null)
-    // Плана нет: сеть, пустой ответ, ИИ молчит. Не тупик: уже разломанное дело показываем каким оно лежит в «Делах», на
-    // чувство отвечает кот, и только потом честное «не вышло, ещё раз»
-    const lost = () => {
-      if (finer) return setFinerError(true)
-      const lying = planOf(target)
-      if (lying) return showPlan(lying)
-      const mood = feelingOf(target)
-      if (mood) setBreakNote(mood)
-      else setBreakError(true)
-    }
-    try {
-      const res = await fetch('/api/breakdown', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          task: target.slice(0, TASK_MAX),
-          memory: memoryForTask(),
-          energy: e ?? undefined,
-          fineness: finer ? 'fine' : fineness === 'normal' ? undefined : fineness,
-          ...(finer ? { more: true } : {}),
-          // шаг дробится внутри своего дела: модель видит дело целиком и не повторяет соседние шаги
-          ...(finer && whole && !sameText(whole, target)
-            ? { parent: whole, siblings: around.map((b) => b.text).filter((t) => !sameText(t, target)).slice(0, 12) }
-            : {}),
-        }),
-      })
-      if (!res.ok) return lost()
-      const data = (await res.json()) as {
-        steps: string[] | null
-        minutes?: (number | null)[]
-        wait?: boolean[]
-        reply?: string
-        care?: string
-        source?: string
-        unclear?: boolean
-        title?: string
-      }
-      if (data.reply) return heardReply(target, data.reply, data.care)
-      if (data.unclear) return setBreakNote(BREAK_UNCLEAR)
-      // модели не ответили, пришла заготовка «для любого дела» — это не план: честно «не вышло, ещё раз»
-      if (!data.steps?.length || data.source === 'fallback') return lost()
-      const fresh: BStep[] = data.steps.map((t, i) => ({ text: t, minutes: data.minutes?.[i] ?? undefined, ...(data.wait?.[i] ? { wait: true } : {}) }))
+    // план есть всегда: база или модель, а без сети и без нейросети — простой план в телефоне (lib/break-client.ts)
+    const got = await askBreak({
+      task: target,
+      ...(finer ? { finer: { minutes: around.find((b) => sameText(b.text, target))?.minutes } } : {}),
+      extra: {
+        memory: memoryForRequest(),
+        energy: e ?? undefined,
+        fineness: finer ? 'fine' : fineness === 'normal' ? undefined : fineness,
+        ...(finer ? { more: true } : {}),
+        // шаг дробится внутри своего дела: модель видит дело целиком и не повторяет соседние шаги
+        ...(inside
+          ? { parent: startOf(whole), siblings: around.filter((b) => !sameText(b.text, target)).slice(0, 12).map((b) => startOf(b.text)) }
+          : {}),
+      },
+    })
+    setBreaking(false)
+    if (got.kind === 'care') return setHelp(got.care)
+    // настоящего плана нет, а дело уже разломано и лежит в «Делах» — показываем его, каким оно лежит
+    const lying = !finer && (got.kind !== 'steps' || got.source === 'simple') ? planOf(target) : null
+    if (lying) return showPlan(lying)
+    if (got.kind === 'mood') return setBreakNote(got.reply)
+    if (got.kind === 'unclear') return finer ? setFinerError(true) : setBreakNote(BREAK_UNCLEAR)
+    if (got.kind === 'lost') return finer ? setFinerError(true) : setBreakError(true)
+    const fresh: BStep[] = got.steps
+    if (finer && whole) {
+      // подшаг, который повторяет соседний шаг дела, — не новый шаг
+      const others = around.filter((b) => !sameText(b.text, target))
+      const parts = fresh.filter((f) => !others.some((b) => sameText(b.text, f.text)))
+      if (!parts.length) return setFinerError(true)
+      const i = around.findIndex((b) => sameText(b.text, target))
+      const list = i < 0 ? [...parts, ...others] : [...around.slice(0, i), ...parts, ...around.slice(i + 1)]
+      setDealTitle(whole)
+      setReceipt(null)
+      setBrokenSteps(list)
+      pick(parts[0])
+      putStep(whole, target, parts, list)
+    } else {
       // сил почти нет, а оценки шага модель не дала — ставим 5 минут сами: «просто начать»
       if (e === 'low' && !durationTouched) ownMinutes.current = 5
-      if (finer && whole) {
-        // подшаг, который повторяет соседний шаг дела, — не новый шаг
-        const others = around.filter((b) => !sameText(b.text, target))
-        const parts = fresh.filter((f) => !others.some((b) => sameText(b.text, f.text)))
-        if (!parts.length) return lost()
-        const i = around.findIndex((b) => sameText(b.text, target))
-        const list = i < 0 ? [...parts, ...others] : [...around.slice(0, i), ...parts, ...around.slice(i + 1)]
-        setDealTitle(whole)
-        setReceipt(null)
-        setBrokenSteps(list)
-        pick(parts[0])
-        putStep(whole, target, parts, list)
-      } else {
-        // дело из базы готовых, написанное с опечаткой («сдклать презентацию»), записывается правильно
-        // очень длинное дело уезжает на разбивку своим началом, а называется целиком
-        const title = target.length > TASK_MAX ? target : (data.title ?? target)
-        if (sameText(readDraft('focus'), target)) clearDraft('focus')
-        // под правильным названием в «Делах» уже лежит свой план — он, а не готовый (№21, 23)
-        const mine = planOf(title)
-        if (mine?.own) return showPlan(mine)
-        setDealTitle(title)
-        // на полене — правильное название из базы (владелец 19.11: «Поемть» → «Поесть»), как и в «Делах»
-        startReveal(title, fresh, true)
-        setBrokenSteps(fresh)
-        pick(fresh[0])
-        // все шаги дела — в «Дела»: следующий будет ждать там и на финале
-        upsertDeal(title, fresh)
-      }
-      // шаги сделаны с навыками, подходящими к делу: отмечаем их «применён», старт в ближайшие полчаса зачтётся им
-      // (тот же учёт, что в чате; lib/memory.ts markSkillsShown)
-      if (data.source === 'model') markSkillsShown(target)
-    } catch {
-      lost()
-    } finally {
-      setBreaking(false)
+      // дело из базы готовых, написанное с опечаткой («сдклать презентацию»), записывается правильно
+      // очень длинное дело уезжает на разбивку своим началом, а называется целиком
+      const title = target.length > TASK_MAX ? target : (got.title ?? target)
+      if (sameText(readDraft('focus'), target)) clearDraft('focus')
+      // под правильным названием в «Делах» уже лежит свой план — он, а не готовый (№21, 23)
+      const mine = planOf(title)
+      if (mine?.own) return showPlan(mine)
+      setDealTitle(title)
+      // на полене — правильное название из базы (владелец 19.11: «Поемть» → «Поесть»), как и в «Делах»
+      startReveal(title, fresh, true, got.source === 'simple')
+      setBrokenSteps(fresh)
+      pick(fresh[0])
+      // все шаги дела — в «Дела»: следующий будет ждать там и на финале
+      upsertDeal(title, fresh)
     }
+    // шаги сделаны с навыками, подходящими к делу: отмечаем их «применён», старт в ближайшие полчаса зачтётся им
+    // (тот же учёт, что в чате; lib/memory.ts markSkillsShown)
+    if (got.source === 'model') markSkillsShown(target)
   }
   /** Поправить один шаг в деле, не трогая остальные; дела в «Делах» уже нет — кладём то, что на экране */
   function putStep(title: string, step: string, parts: BStep[], list: BStep[]) {
@@ -819,7 +782,9 @@ function FocusScreens() {
     if (st.text !== cur.text) hapticThreshold()
     pick(st)
   }
-  useEffect(() => preloadReveal(), [])
+  useEffect(() => {
+    preloadReveal()
+  }, [])
 
   // ── У разбивки свой адрес (владелец 21.11) ──────────────────────────────────────────────────────────────────────────
   // Разбивка — шаг «вглубь» внутри вкладки Фокус, как чат в Telegram или пост в Instagram: у неё своя запись в истории
@@ -1222,6 +1187,8 @@ function FocusScreens() {
     setThoughtText(v)
     saveDraft('thought', v)
   }
+  // «назад» закрывает поле, а не уводит с сессии; набранное ждёт в нём же
+  useBackClose(phase === 'running' && thoughtOpen, () => setThoughtOpen(false))
   const [thoughtSaved, setThoughtSaved] = useState(false)
   const thoughtRef = useRef('')
   useEffect(() => {
@@ -1455,11 +1422,10 @@ function FocusScreens() {
     // человек сам начал шаг, лежащий в плане (иначе утром продукт
     // предложит уже сделанное — стейл-план подрывает доверие к памяти)
     const plan = await getPlan()
-    // шаг из адреса обрезан до TASK_MAX и без пробелов по краям — сравниваем в том же виде, иначе длинный шаг плана
-    // от ИИ, начатый из чата, не закрывал план
+    // длинный шаг мог приехать в адресе одним началом (в «Делах» его уже нет) — сравниваем начала, иначе он не закрывал план
     // старт с Дома по плану (plan=1) закрывает план любой даты: вчерашний («ПРОДОЛЖИМ») и завтрашний, начатый раньше —
     // иначе Дом показывал бы его снова (проверка 13.11); шаг мог быть и раздроблен — тогда он уже не равен firstStep
-    if (plan && (fromPlan || sameText(plan.firstStep.trim().slice(0, TASK_MAX), task_))) {
+    if (plan && (fromPlan || sameText(startOf(plan.firstStep.trim()), startOf(task_)))) {
       await clearPlan()
     }
 
@@ -1870,7 +1836,7 @@ function FocusScreens() {
       : breakNote
       ? breakNote
       : list > 1
-      ? `Возьму *первое*. Остальное (${list - 1}) положу в *Дела*.`
+      ? takeLine(list)
       : finerError
       ? 'Сейчас не вышло разломать мельче. *Попробуем ещё раз?*'
       : dropped
@@ -1971,7 +1937,7 @@ function FocusScreens() {
         {/* блок дела прижат к низу: кнопка старта стоит пиксель в пиксель там же, где на обычном экране Фокуса */}
         {help ? (
           <div className="mt-auto">
-            <FocusHelp calls={help.calls} onBack={closeHelp} />
+            <CareHelp calls={help.calls} onBack={closeHelp} />
           </div>
         ) : (
         <div className={stage || !deal ? 'mt-auto flex flex-col gap-4' : 'flex min-h-0 flex-1 flex-col gap-4 pt-3'}>
@@ -2124,13 +2090,7 @@ function FocusScreens() {
               value={task}
               onChange={(e) => typeTask(e.target.value)}
               // вставленный список: поле в одну строку склеило бы его строки в одно дело
-              onPaste={(e) => {
-                const { value, selectionStart, selectionEnd } = e.currentTarget
-                const list = pastedList(e.clipboardData.getData('text'), value, selectionStart, selectionEnd)
-                if (list === null) return
-                e.preventDefault()
-                typeTask(list)
-              }}
+              onPaste={(e) => pasteInto(e, typeTask)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229 && task.trim()) {
                   void start()

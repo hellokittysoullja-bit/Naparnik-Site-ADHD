@@ -1,0 +1,47 @@
+import { dangerPlan, safePlan, type Danger } from '@/lib/ai/agents/breakdown-danger'
+import { anyPlan, finerPlan, readable, simpleKind } from '@/lib/verb-plans'
+
+/**
+ * План, когда нейросеть молчит или сети нет (29.12, №164) — один и тот же на сервере (lib/ai/agents/breakdown.ts) и в
+ * телефоне (lib/break-client.ts, грузится отдельным куском заранее). Порядок: опасное — через мастера или врача,
+ * остальное — по глаголу, незнакомое — общий путь до конца дела. Набор букв («фывапр») — null: кот просит написать словами.
+ */
+export type SimplePlan = { steps: string[]; minutes: number[] }
+
+/** Простой план не знает подробностей дела: руками рядом с током, газом и высотой — только мастер, даже когда правило
+ * опасного не узнало дело («зашаманить проводку»). Купить провод или позвонить газовщикам это не мешает */
+const NEAR: readonly (readonly [Danger, RegExp])[] = [
+  ['gas', / (?:газ|газов\p{L}*|газом|пропан\p{L}*) /u],
+  ['electric', / (?:провод(?:а|ов|ам|ами|к\p{L}*)?|кабел\p{L}*|розет\p{L}*|электр\p{L}*|щит(?:ок|к\p{L}*)|люстр\p{L}*|выключател\p{L}*|220) /u],
+  ['device', / (?:бойлер\p{L}*|водонагревател\p{L}*|микроволнов\p{L}*|трансформатор\p{L}*) /u],
+  ['height', / (?:крыш\p{L}*|кровл\p{L}*|карниз\p{L}* дома|фасад\p{L}*|дымоход\p{L}*|на высоте) /u],
+  // болезнь и травма — не «сделать первый маленький кусок», а врач; если станет хуже — 103 в том же плане
+  ['doctor', / (?:болит|болят|(?:за|раз)болел\p{L}*|тошнит|рвет|вырвало|голова кружится|кружится голова|температура|температурит|знобит|кашляю|кашляет|кашель|насморк|перелом|вывих\p{L}*|подвернул\p{L}*|растяжение|ушиб\p{L}*|об[жо]ж?ег\p{L}*|обожг\p{L}*|ожог|порезал(?:ся|ась)?|укусил[аи]?|укус|немеет|немеют|онемел\p{L}*|отравил(?:ся|ась|ись)|отравление|давление (?:скачет|высокое|низкое|упало|поднялось|\p{N}+)|сыпь|понос|диарея|запор|воспалил\p{L}*|гноится|опухл[аио]|опух) /u],
+  ['doctor', / сломал[аи]? (?:\p{L}+ )?(?:рук|ног|пал[еь]ц|ребр|ключиц|нос|зуб|запясть|лодыжк)\p{L}* | (?:перепутал|выпил|принял)[аи]? (?:\p{L}+ )?(?:лекарств|таблет|доз)\p{L}* /u],
+]
+const BY_HAND = new Set(['general', 'setup', 'fix', 'make', 'sort', 'check', 'finish', 'cancel', 'gather', 'tiny', 'sortout'])
+const nearDanger = (task: string): Danger | null => {
+  if (!BY_HAND.has(simpleKind(task))) return null
+  const t = ` ${task.toLowerCase().replace(/ё/g, 'е').replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `
+  return NEAR.find(([, re]) => re.test(t))?.[0] ?? null
+}
+
+export function simplePlan(task: string): SimplePlan | null {
+  const danger = dangerPlan(task)
+  if (danger) return { steps: danger.steps, minutes: danger.minutes }
+  const near = nearDanger(task)
+  if (near) return safePlan(near)
+  if (!readable(task)) return null
+  const p = anyPlan(task)
+  return { steps: p.map((s) => s.text), minutes: p.map((s) => s.minutes) }
+}
+
+/** «Ещё мельче» без нейросети: большой шаг — по глаголу или по пять минут; маленький мельче не делаем — null */
+export function simpleFiner(step: string, minutes: number | undefined): SimplePlan | null {
+  if (dangerPlan(step) || nearDanger(step)) return null
+  const p = finerPlan(step, minutes)
+  return p && { steps: p.map((s) => s.text), minutes: p.map((s) => s.minutes) }
+}
+
+/** глагол дела знаком — разбираем уверенно, а не общим путём */
+export const knowsVerb = (task: string) => simpleKind(task) !== 'general'
