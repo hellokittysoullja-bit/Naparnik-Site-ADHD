@@ -88,6 +88,25 @@ export function markStepDone(step: string) {
   if (changed) write(DEALS_KEY, deals)
 }
 
+/**
+ * «Сделаю позже» и «Начал, но не закончил»: шаг обязан ждать в «Делах». Есть в деле — просто остаётся не отмеченным
+ * (начатый заново сделанный шаг снова ждёт), набрали прямо в Фокусе — кладём отдельным делом. Возвращает название дела
+ */
+export function keepStep(step: string): string {
+  const deals = getDeals()
+  const holds = deals.filter((d) => d.steps.some((s) => same(s.text, step)))
+  const open = holds.find((d) => d.steps.some((s) => !s.done && same(s.text, step)))
+  if (open) return open.title
+  if (holds[0]) {
+    for (const s of holds[0].steps) if (same(s.text, step)) delete s.done
+    write(DEALS_KEY, deals)
+    return holds[0].title
+  }
+  const titled = deals.find((d) => same(d.title, step))
+  if (titled) return titled.title
+  return upsertDeal(step, [{ text: step.trim() }]).title
+}
+
 export function nextStepOf(deal: Deal): DealStep | null {
   return deal.steps.find((s) => !s.done) ?? null
 }

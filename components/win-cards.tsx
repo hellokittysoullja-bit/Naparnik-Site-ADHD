@@ -19,12 +19,15 @@ const INSIGHT: Record<string, string> = {
 
 export function WinCards({
   win,
+  unfinished,
   minutes,
   next,
   howWas,
   onHowWas,
 }: {
   win: string
+  /** шаг начат, но не закончен: карточка не говорит «получилось» */
+  unfinished?: boolean
   minutes: number
   next: string | null
   howWas: string | null
@@ -32,16 +35,16 @@ export function WinCards({
 }) {
   return (
     <div className="relative z-[1] -mt-7 grid w-full grid-cols-3 gap-0 px-1" aria-label="Итог сессии">
-      <article className="win-card relative z-[1] -mr-2 flex min-h-[104px] flex-col gap-1.5 rounded-2xl p-2.5" style={{ ['--tilt' as string]: '-3deg', ['--hue' as string]: 88, ['--d' as string]: '0ms' }}>
-        <Tag icon={Trophy} label="Получилось" />
+      <article className="win-card relative z-[1] -mr-2 flex min-h-[clamp(86px,calc((100dvh-var(--sat))*0.15-14px),104px)] flex-col gap-1.5 rounded-2xl p-2.5" style={{ ['--tilt' as string]: '-3deg', ['--hue' as string]: 88, ['--d' as string]: '0ms' }}>
+        <Tag icon={Trophy} label={unfinished ? 'Начато' : 'Получилось'} />
         <p className="line-clamp-3 text-[12.5px] font-bold leading-[1.25] [overflow-wrap:anywhere]">{win}</p>
         <p className="mt-auto font-mono text-[10px] font-semibold uppercase tracking-wider opacity-75">{minutes < 1 ? 'меньше минуты' : `${minutes} мин`}</p>
       </article>
-      <article className="win-card relative z-[2] mt-3 flex min-h-[104px] flex-col gap-1.5 rounded-2xl p-2.5" style={{ ['--tilt' as string]: '2deg', ['--hue' as string]: 205, ['--d' as string]: '90ms' }}>
+      <article className="win-card relative z-[2] mt-3 flex min-h-[clamp(86px,calc((100dvh-var(--sat))*0.15-14px),104px)] flex-col gap-1.5 rounded-2xl p-2.5" style={{ ['--tilt' as string]: '2deg', ['--hue' as string]: 205, ['--d' as string]: '90ms' }}>
         <Tag icon={ArrowRight} label="Дальше" />
         <p className="line-clamp-4 text-[12.5px] font-bold leading-[1.25] [overflow-wrap:anywhere]">{next ?? 'Шагов в этом деле больше нет. Можно взять новое.'}</p>
       </article>
-      <article className="win-card relative z-[3] -ml-2 flex min-h-[104px] flex-col gap-1.5 rounded-2xl p-2.5" style={{ ['--tilt' as string]: '-1.5deg', ['--hue' as string]: 320, ['--d' as string]: '180ms' }}>
+      <article className="win-card relative z-[3] -ml-2 flex min-h-[clamp(86px,calc((100dvh-var(--sat))*0.15-14px),104px)] flex-col gap-1.5 rounded-2xl p-2.5" style={{ ['--tilt' as string]: '-1.5deg', ['--hue' as string]: 320, ['--d' as string]: '180ms' }}>
         <Tag icon={Lightbulb} label="Понял" />
         <p className="text-[12.5px] font-bold leading-[1.25]">{howWas ? INSIGHT[howWas] : 'Как было? Ответь ниже, запишу вывод.'}</p>
       </article>

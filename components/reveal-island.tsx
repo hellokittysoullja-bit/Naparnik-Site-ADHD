@@ -99,6 +99,7 @@ export function RevealIsland({
 
   const newFindPos =
     newItem.kind === 'find' ? findPosition(newItem.find, newItem.findIndex) : null
+  const sky = [...finds, ...(newItem.kind === 'find' ? [newItem.find] : [])].some((f, i) => findPosition(f, i).y < 90)
   const anchor =
     newItem.kind === 'landmark'
       ? landmarkAnchors[newItem.index]
@@ -106,27 +107,14 @@ export function RevealIsland({
 
   return (
     <svg
-      viewBox="0 0 380 216"
+      // Только сам остров, без пустого неба и моря (29.12): чёрный прямоугольник занимал треть экрана и сталкивал кнопки
+      // под меню. Небо — только когда в нём что-то есть
+      viewBox={sky ? '20 8 340 176' : '20 70 340 114'}
       role="img"
       aria-label="Остров: новое прорастание"
-      className="block w-full"
+      // высота — от свободного места экрана: на низком телефоне остров меньше, а кнопки под ним видны целиком
+      className="block w-full max-h-[clamp(76px,calc((100dvh-var(--sat))*0.5-255px),132px)]"
     >
-      <defs>
-        <linearGradient id="reveal-sky" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="var(--color-background)" />
-          <stop offset="72%" stopColor="var(--color-background)" />
-          <stop offset="100%" stopColor="var(--color-secondary)" />
-        </linearGradient>
-        <linearGradient id="reveal-sea" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="var(--color-secondary)" />
-          <stop offset="100%" stopColor="var(--color-background)" />
-        </linearGradient>
-      </defs>
-
-      <rect x="0" y="0" width="380" height="162" fill="url(#reveal-sky)" />
-      <rect x="0" y="158" width="380" height="58" fill="url(#reveal-sea)" />
-      <ellipse cx="190" cy="182" rx="130" ry="12" fill="var(--color-accent)" opacity="0.28" />
-
       <ellipse cx="190" cy="156" rx="146" ry="26" fill={c.ground} />
       <path
         d="M50 156

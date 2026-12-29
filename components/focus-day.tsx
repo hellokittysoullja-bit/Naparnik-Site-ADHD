@@ -50,7 +50,11 @@ export type FocusDayProps = {
   thought: string
   onThought: (v: string) => void
   onThoughtSave: () => void
+  /** время вышло: вместо кнопок таймера — честный ответ про шаг */
+  timeUp: boolean
   onDone: () => void
+  onPart: () => void
+  onLater: () => void
 }
 
 /** Ночь под дневным экраном не видна, но её видео и луна шли бы всю сессию — выключаем, когда день проявился целиком */
@@ -107,7 +111,7 @@ export function FocusDay(p: FocusDayProps) {
         {scene.key === 'snow' && <div className={`day-garland ${fade}`} style={{ backgroundImage: `url(${asset(GARLAND)})` }} />}
       </div>
 
-      <div className="relative z-10 mx-auto flex w-full max-w-md flex-1 flex-col items-center px-4 pt-[max(0.75rem,var(--sat))] pb-[max(1rem,var(--sab))]">
+      <div className="relative z-10 mx-auto flex w-full max-w-md flex-1 flex-col items-center px-4 pt-[max(0.75rem,var(--sat))] pb-[max(0.375rem,var(--sab))]">
         <h1 className="sr-only">{starting ? 'Напарник садится рядом' : 'Идёт фокус-сессия'}</h1>
         <div className="sui day-top flex w-full items-center justify-between">
           <SoundChip value={p.sound} onChange={p.onSound} />
@@ -139,7 +143,7 @@ export function FocusDay(p: FocusDayProps) {
         <div className={`day-left sui ${p.hideDigits ? 'mt-4' : ''}`} aria-hidden="true">
           <span style={{ transform: `translateX(${-p.progress * 100}%)` }} />
         </div>
-        <p className="day-end sui">{paused ? 'На паузе' : p.hideDigits ? 'Время идёт, я слежу' : p.endLabel ? `Закончишь к ${p.endLabel}` : ''}</p>
+        <p className="day-end sui">{p.timeUp ? 'Время вышло' : paused ? 'На паузе' : p.hideDigits ? 'Время идёт, я слежу' : p.endLabel ? `Закончишь к ${p.endLabel}` : ''}</p>
 
         {/* реплика кота или поле «мысль» — над котом; место своё, сцену не двигает */}
         <div className="sui mt-1.5 flex min-h-[52px] w-full items-center justify-center">
@@ -153,7 +157,7 @@ export function FocusDay(p: FocusDayProps) {
         </div>
 
         <div className="sui mt-auto w-full">
-          <div className="mb-3 flex items-start justify-center gap-6">
+          {!p.timeUp && <div className="day-controls flex items-start justify-center gap-6">
             <DayControl label="+5 мин" ariaLabel="Добавить пять минут" onClick={p.onPlusFive}>
               <span className="text-[15px] font-extrabold">+5</span>
             </DayControl>
@@ -169,10 +173,11 @@ export function FocusDay(p: FocusDayProps) {
             <DayControl label="мысль" ariaLabel="Отвлёкся: записать мысль на потом" onClick={p.onThoughtToggle} active={p.thoughtOpen}>
               <NotebookPen className="size-[20px]" aria-hidden="true" />
             </DayControl>
-          </div>
+          </div>}
           <button type="button" onClick={p.onDone} onTouchStart={() => {}} className="day-done">
             Сделал
           </button>
+          <SessionAnswers timeUp={p.timeUp} onPart={p.onPart} onLater={p.onLater} />
         </div>
       </div>
 
@@ -192,6 +197,25 @@ export function OutlinedTime({ text }: { text: string }) {
         {text}
       </text>
     </svg>
+  )
+}
+
+/**
+ * Под «Сделал» (владелец 29.12). Пока время идёт — только «Сделаю позже»: отвлёкся — уходишь без вранья, шаг ждёт в «Делах».
+ * Время вышло — ещё и «Начал, но не закончил»: дерево растёт, а шаг не отмечен.
+ */
+export function SessionAnswers({ timeUp, onPart, onLater }: { timeUp: boolean; onPart: () => void; onLater: () => void }) {
+  return (
+    <div className="sui w-full">
+      {timeUp && (
+        <button type="button" onClick={onPart} onTouchStart={() => {}} className="note-btn session-part">
+          Начал, но не закончил
+        </button>
+      )}
+      <button type="button" onClick={onLater} onTouchStart={() => {}} className="session-later">
+        Сделаю позже
+      </button>
+    </div>
   )
 }
 
