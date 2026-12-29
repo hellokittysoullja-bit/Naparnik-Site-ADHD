@@ -44,6 +44,7 @@ import { planDate } from '@/lib/plan-when'
 import { focusHref } from '@/lib/deals'
 import { scriptedReply } from '@/lib/scripted-companion'
 import { buildSuggestions } from '@/lib/chat-chips'
+import { fitMessages } from '@/lib/chat-fit'
 import { CARE, callsIn, careOf } from '@/lib/care'
 import { checkInput } from '@/lib/ai/guards/input'
 import { CallButtons } from '@/components/call-buttons'
@@ -212,7 +213,7 @@ export function CompanionChat({
           body: {
             ...body,
             id,
-            messages: afterSummary(all, summary).filter((m) => !hidden.has(m.id)).slice(-30),
+            messages: fitMessages(afterSummary(all, summary).filter((m) => !hidden.has(m.id)).slice(-30)),
             summary: summary && summary.lines.length > 0 ? { lines: summary.lines, madeOn: summary.at.slice(0, 10) } : undefined,
             trigger,
             messageId,
@@ -547,6 +548,12 @@ export function CompanionChat({
    * происходит на монтировании, новая реплика — всегда позже.
    */
   const initialPhaseOverRef = useRef(false)
+  // человек сам нажал «отправить» — это уже разговор, сколько бы ни прошло: набранное ждёт в поле с прошлого раза, и ответ
+  // с кнопкой звонка уезжал под поле ввода
+  const say = (text: string) => {
+    initialPhaseOverRef.current = true
+    sendMessage({ text })
+  }
   useEffect(() => {
     const t = window.setTimeout(() => {
       initialPhaseOverRef.current = true
@@ -774,7 +781,7 @@ export function CompanionChat({
   useEffect(() => {
     sendRef.current = (input: string) => {
       const text = replyTo ? `> ${replyTo.text.replace(/\n/g, ' ')}\n\n${input}` : input
-      sendMessage({ text })
+      say(text)
       setReplyTo(null)
     }
   })
@@ -906,7 +913,7 @@ export function CompanionChat({
                     onClick={() => {
                       if (!canSend) return
                       hapticStart()
-                      sendMessage({ text: chip })
+                      say(chip)
                     }}
                     disabled={!canSend}
                     // подсказки — часть экрана, стоят с первого кадра вместе с приветствием (16.11; раньше приходили

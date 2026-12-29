@@ -2,8 +2,8 @@ import { useEffect, useRef } from 'react'
 import { inTelegram } from './tg-webapp'
 
 /**
- * Что закрывает «назад» раньше, чем уводит с экрана (29.12, №56): открытый лист, форма правки, помощь. Верхнее закрывается
- * первым, как по Esc. Слушают двое:
+ * «Назад» на всём сайте (29.12, №56): что закрыть раньше, чем уйти с экрана (открытый лист, форма правки, помощь), и есть ли
+ * куда уходить (`canGoBack`). Верхнее закрывается первым, как по Esc. Слушают двое:
  *  - кнопка «Назад» Telegram (lib/tg-webapp-runtime.ts);
  *  - «назад» браузера: кнопка Android, свайп iPhone, стрелка. Пока что-то открыто, сверху в истории лежит заслонка, запись с
  *    тем же адресом: «назад» снимает её, а экран стоит. Закрыли крестиком — заслонка остаётся, и следующее «назад» проходит
@@ -39,7 +39,15 @@ export function closeTop(): boolean {
 
 export const backStackSize = (): number => stack.length
 
-/** следить за тем, есть ли что закрывать (видимость кнопки «Назад») */
+/** За этой записью истории есть экран этого же сайта: «назад» вернёт на него, а не выбросит с сайта */
+export const canGoBack = (): boolean => (here?.mark.i ?? 0) > 0
+/** своя кнопка «Назад»: на экран, откуда пришли; открыли по ссылке и позади ничего нашего нет — запасной путь */
+export function goBack(otherwise: () => void): void {
+  if (canGoBack()) window.history.back()
+  else otherwise()
+}
+
+/** следить за тем, есть ли что закрывать и куда уходить (видимость кнопки «Назад» Telegram) */
 export function onBackStack(f: () => void): () => void {
   listeners.add(f)
   return () => void listeners.delete(f)
@@ -53,9 +61,12 @@ export function useBackClose(open: boolean, close: () => void): void {
   useEffect(() => (open ? pushBack(() => last.current()) : undefined), [open])
 }
 
-// ——— «Назад» браузера ———
-/** guard — эта запись сама заслонка; base — запись под заслонкой с тем же номером */
-type Mark = { guard?: string; base?: string }
+// ——— История ———
+/**
+ * i — сколько экранов сайта лежит под этой записью: живёт в самой записи, поэтому «назад», «вперёд» и обновление страницы его
+ * не теряют; guard — эта запись сама заслонка; base — запись под заслонкой с тем же номером
+ */
+type Mark = { i?: number; guard?: string; base?: string }
 type Entry = { mark: Mark; href: string; state: Record<string, unknown> }
 const MARK = '__back'
 
@@ -72,12 +83,12 @@ function read(): Entry {
 function onPop(e: PopStateEvent) {
   const from = here
   here = read()
-  if (!from?.mark.guard || here.mark.base !== from.mark.guard) return
+  if (!from?.mark.guard || here.mark.base !== from.mark.guard) return changed()
   // сняли заслонку: экран и адрес те же, роутеру и экранам знать об этом незачем
   e.stopImmediatePropagation()
   if (!stack.length) return window.history.back()
   // пока заслонка лежала сверху, адрес мог измениться (ответ в знакомстве): запись под ней становится такой же
-  window.history.replaceState({ ...from.state, [MARK]: undefined }, '', from.href)
+  window.history.replaceState({ ...from.state, [MARK]: { i: from.mark.i } }, '', from.href)
   closeTop()
   // закрылось не всё (второй лист, следующий вопрос мастера) — заслонка нужна снова
   setTimeout(arm, 50)
@@ -88,31 +99,33 @@ function watch() {
   here = read()
   const push = h.pushState.bind(h)
   const replace = h.replaceState.bind(h)
+  const data = (s: unknown) => (s && typeof s === 'object' ? (s as object) : {})
   h.pushState = (s: unknown, t: string, u?: string | URL | null) => {
-    push(s, t, u)
+    push(MARK in data(s) ? s : { ...data(s), [MARK]: { i: (here?.mark.i ?? 0) + 1 } }, t, u)
     here = read()
+    changed()
   }
   h.replaceState = (s: unknown, t: string, u?: string | URL | null) => {
     // адрес того же экрана поменялся — заслонка остаётся заслонкой; на месте записи другой экран — уже нет
     const same = !u || new URL(u, window.location.href).pathname === window.location.pathname
-    const data = s && typeof s === 'object' ? (s as object) : {}
-    replace(same && here && !(MARK in data) ? { ...data, [MARK]: here.mark } : s, t, u)
+    replace(MARK in data(s) || !here ? s : { ...data(s), [MARK]: same ? here.mark : { i: here.mark.i } }, t, u)
     here = read()
   }
   window.addEventListener('popstate', onPop, true)
 }
 
-/** что-то открыто, а заслонки сверху нет — кладём */
+/** что-то открыто, а заслонки сверху нет — кладём. В Telegram она не нужна: его кнопка сама спрашивает closeTop() */
 function arm() {
-  if (!stack.length || !here || here.mark.guard) return
+  if (!stack.length || !here || here.mark.guard || inTelegram()) return
   const id = `${Date.now()}`
+  const i = here.mark.i
   try {
-    window.history.replaceState({ ...here.state, [MARK]: { base: id } }, '')
-    window.history.pushState({ [MARK]: { guard: id } }, '')
+    window.history.replaceState({ ...here.state, [MARK]: { i, base: id } }, '')
+    window.history.pushState({ [MARK]: { i, guard: id } }, '')
   } catch {
     /* Safari не даёт больше 100 записей за 30 с: «назад» уйдёт с экрана, как раньше */
   }
 }
 
 // с первой же загрузки, а не с первого листа: после обновления страницы заслонка в истории остаётся
-if (typeof window !== 'undefined' && typeof window.history?.pushState === 'function' && !inTelegram()) watch()
+if (typeof window !== 'undefined' && typeof window.history?.pushState === 'function') watch()

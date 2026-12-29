@@ -107,7 +107,7 @@ import {
 import { listOf, pasteInto, takeLine } from '@/lib/dump'
 import { careOf, feelingOf, type Care } from '@/lib/care'
 import { askBreak } from '@/lib/break-client'
-import { useBackClose } from '@/lib/back-stack'
+import { goBack, useBackClose } from '@/lib/back-stack'
 import { clearDraft, readDraft, saveDraft } from '@/lib/draft'
 import { plural } from '@/lib/plural'
 import { BREAK_MS, readNextUp, saveNextUp } from '@/lib/next-up'
@@ -153,16 +153,6 @@ function dropParams(...keys: string[]) {
   for (const k of keys) q.delete(k)
   const rest = q.toString()
   window.history.replaceState(null, '', rest ? `/app/session?${rest}` : '/app/session')
-}
-
-/** Сюда пришли переходом внутри сайта, а не открыли ссылку: «Назад» вернёт на тот экран, где человек писал */
-function cameFromApp(): boolean {
-  try {
-    const nav = window.performance.getEntriesByType('navigation')[0]
-    return !!nav && nav.name.split('#')[0] !== window.location.href.split('#')[0]
-  } catch {
-    return false
-  }
 }
 
 /**
@@ -358,7 +348,6 @@ function FocusScreens() {
   // а здесь — последний рубеж: старое дело из «Дел», ссылка из бота
   const [opened] = useState<Care | null>(() => careOf(prefilledStep))
   const [help, setHelp] = useState<Care | null>(opened)
-  const [fromApp] = useState(() => typeof window !== 'undefined' && cameFromApp())
   // пришли из теста /sdvg-test: после первой победы — экран «если — то» и сохранения (research/14), а не сразу домой
   // Запоминаем при открытии: после автостарта адрес чистится от шага, а финал должен знать, откуда пришли
   const [fromTest] = useState(() => searchParams.get('from') === 'sdvg')
@@ -575,9 +564,11 @@ function FocusScreens() {
   }
   function closeHelp() {
     // помощь открыли с Дома, из «Дел», из знакомства: «Назад» — туда, где человек писал, набранное там на месте
-    if (help === opened && fromApp) return window.history.back()
-    setHelp(null)
-    if (opened) dropParams(...REQUEST)
+    if (help !== opened) return setHelp(null)
+    goBack(() => {
+      setHelp(null)
+      dropParams(...REQUEST)
+    })
   }
   // пришли сюда уже с бедой — «назад» и так ведёт туда, откуда пришли
   useBackClose(help !== null && help !== opened, closeHelp)

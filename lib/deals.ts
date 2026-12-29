@@ -132,6 +132,7 @@ export function stillOpen(title: string, steps: readonly string[]): string[] {
   return steps.filter((t) => open.some((s) => same(s.text, t)))
 }
 const inAddress = (t: string) => startOf(t.trim()).trim()
+const wordsOf = (deals: Deal[]) => deals.flatMap((d) => [d.title, ...d.steps.map((s) => s.text)])
 /**
  * В адресе едет только начало длинного дела или шага — целиком его слова лежат в «Делах». Сначала ищем под этим номером, а
  * номера нет (старая ссылка, повтор прошлого шага) — в остальных. Короткий текст в адресе и так целый
@@ -140,13 +141,15 @@ export function inFull(start: string, id?: string | null): string {
   if (start.length < TASK_MAX / 2) return start
   const deals = getDeals()
   const own = deals.find((x) => x.id === id)
-  const texts = (own ? [own, ...deals] : deals).flatMap((d) => [d.title, ...d.steps.map((s) => s.text)])
-  return texts.find((t) => t.length > TASK_MAX && inAddress(t) === start) ?? start
+  return wordsOf(own ? [own, ...deals] : deals).find((t) => t.length > TASK_MAX && inAddress(t) === start) ?? start
 }
 /** Слова, которые в адрес не помещаются, сперва ложатся в «Дела» целиком; в ответ — номер дела. Короткие — ничего не пишем */
 export function keepWhole(text: string): string | undefined {
   const t = text.trim()
-  return t.length > TASK_MAX ? (dealIdOf(t) ?? dealIdOf(inFull(inAddress(t))) ?? upsertDeal(t).id) : undefined
+  if (t.length <= TASK_MAX) return undefined
+  // подпись старта у очень длинного дела обрезана (lib/memory.ts): узнаём его по началу, а не кладём второй раз
+  const longer = wordsOf(getDeals()).find((x) => x.startsWith(t))
+  return dealIdOf(t) ?? (longer && dealIdOf(longer)) ?? upsertDeal(t).id
 }
 /**
  * Открыть Фокус с этим шагом — для всех кнопок «Начинаю», «Повторить», «Разломать»: длинный шаг не теряет ни слова. Пишет в
@@ -505,8 +508,8 @@ export function saveMyReady(deal: Deal): boolean {
     icon: dealIcon(deal.title),
     steps: deal.steps.map((s) => ({ text: s.text, minutes: s.minutes ?? 0 })),
   }
-  // то же название — заменяем: последняя версия плана важнее
-  write(MINE_KEY, [item, ...getMyReady().filter((x) => !same(x.title, deal.title))].slice(0, 40))
+  // то же название — заменяем: последняя версия плана важнее. Потолка нет: 41-е дело молча выбрасывало самое старое
+  write(MINE_KEY, [item, ...getMyReady().filter((x) => !same(x.title, deal.title))])
   return true
 }
 export function isMyReady(title: string): boolean {

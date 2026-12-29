@@ -12,7 +12,7 @@ import { CareHelp } from "@/components/care-help";
 import { FocusScene } from "@/components/focus-scene";
 import { hapticThreshold } from "@/lib/haptics";
 import { careOf, feelingOf, isFeeling, type Care } from "@/lib/care";
-import { useBackClose } from "@/lib/back-stack";
+import { goBack, useBackClose } from "@/lib/back-stack";
 import { focusHref, inFull } from "@/lib/deals";
 import { clearDraft, readDraft, saveDraft } from "@/lib/draft";
 import { stuckStep, type StuckKind as Kind } from "@/lib/stuck-steps";
@@ -158,10 +158,11 @@ export function StuckWizard() {
   // экран рисуется только на устройстве: первый показанный кадр — уже он (lib/first-frame.ts)
   useFirstFrameReady(true);
   // Беда вместо дела или вместо ответа — вместо вопросов мастера сразу помощь со звонком (№50, 51). Пришли с ней по ссылке —
-  // «Назад» ведёт на Дом, написали здесь — обратно к своим словам
+  // «Назад» ведёт туда, откуда пришли, написали здесь — обратно к своим словам
   const [opened] = useState<Care | null>(() => careOf(task));
   const [help, setHelp] = useState<Care | null>(opened);
-  const closeHelp = () => (help === opened ? router.push("/app") : setHelp(null));
+  const leave = () => goBack(() => router.push("/app"));
+  const closeHelp = () => (help === opened ? leave() : setHelp(null));
   const [stage, setStage] = useState<0 | 1 | 2>(0);
   const [kind, setKind] = useState<Kind | null>(null);
   const [word, setWord] = useState("");
@@ -230,7 +231,7 @@ export function StuckWizard() {
     if (help) closeHelp();
     else if (stage === 2) setStage(1);
     else if (stage === 1) setStage(0);
-    else router.push("/app");
+    else leave();
   };
   // «назад» телефона внутри мастера — на вопрос назад, как стрелка. Пришли уже с бедой — туда, откуда пришли
   useBackClose(stage > 0 || (help !== null && help !== opened), back);
@@ -265,8 +266,11 @@ export function StuckWizard() {
 
   let line = OPENERS[opener].ask;
   let face: MascotExpression = "listening";
-  if (help) line = help.line;
-  else if (stage === 1 && probe) {
+  // помощь: кот смотрит на человека, а не радуется и не думает, что бы ни было на экране до этого
+  if (help) {
+    line = help.line;
+    face = "calm";
+  } else if (stage === 1 && probe) {
     line = probe.ask;
     face = kind === "tired" ? "sleepy" : "listening";
   } else if (stage === 2 && a && probe) {
@@ -306,7 +310,7 @@ export function StuckWizard() {
         {/* pl-1.5: кот чуть правее костра (владелец 22.11), костёр на прежнем месте */}
         <div className="relative shrink-0 pl-1.5">
           <Campfire className="absolute -bottom-1 -left-5 z-[2] h-[46%] w-[40%]" />
-          <MascotDoll expression={face} action={stage === 2 ? (mood ? "idle" : "wave") : stage === 1 && kind === "unclear" ? "think" : "idle"} size={128} label="Напарник" className="size-[clamp(96px,22dvh,128px)]" />
+          <MascotDoll expression={face} action={help || mood ? "idle" : stage === 2 ? "wave" : stage === 1 && kind === "unclear" ? "think" : "idle"} size={128} label="Напарник" className="size-[clamp(96px,22dvh,128px)]" />
         </div>
         <AnimatePresence mode="wait" initial={false}>
           <motion.p

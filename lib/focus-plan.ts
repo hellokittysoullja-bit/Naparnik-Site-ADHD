@@ -10,16 +10,15 @@ export type FocusPlan = { title: string; steps: FocusPlanStep[]; task: string; r
 
 const KEY = 'naparnik:focusPlan'
 const TTL_MS = 24 * 60 * 60 * 1000
-const MAX_STEPS = 40
-const MAX_TEXT = 300
 
+/** Проверяется форма, а не длина: дело в полстраницы и план на полсотни шагов — тоже слова человека, и после обновления
+ *  страницы они стоят на месте (29.12: длиннее 300 знаков разбивка молча пропадала) */
 function isStep(s: unknown): s is FocusPlanStep {
   if (!s || typeof s !== 'object') return false
   const o = s as Record<string, unknown>
   return (
     typeof o.text === 'string' &&
     o.text.trim().length > 0 &&
-    o.text.length <= MAX_TEXT &&
     (o.minutes === undefined || (typeof o.minutes === 'number' && Number.isFinite(o.minutes) && o.minutes > 0)) &&
     (o.wait === undefined || typeof o.wait === 'boolean')
   )
@@ -29,11 +28,11 @@ function isStep(s: unknown): s is FocusPlanStep {
 export function parseFocusPlan(raw: unknown, now = Date.now()): FocusPlan | null {
   if (!raw || typeof raw !== 'object') return null
   const o = raw as Record<string, unknown>
-  if (typeof o.title !== 'string' || !o.title.trim() || o.title.length > MAX_TEXT) return null
-  if (typeof o.task !== 'string' || !o.task.trim() || o.task.length > MAX_TEXT) return null
+  if (typeof o.title !== 'string' || !o.title.trim()) return null
+  if (typeof o.task !== 'string' || !o.task.trim()) return null
   if (typeof o.at !== 'number' || !Number.isFinite(o.at) || now - o.at > TTL_MS || o.at - now > 60_000) return null
-  if (!Array.isArray(o.steps) || !o.steps.length || o.steps.length > MAX_STEPS || !o.steps.every(isStep)) return null
-  const receipt = typeof o.receipt === 'string' && o.receipt.length <= MAX_TEXT ? o.receipt : null
+  if (!Array.isArray(o.steps) || !o.steps.length || !o.steps.every(isStep)) return null
+  const receipt = typeof o.receipt === 'string' ? o.receipt : null
   return { title: o.title, task: o.task, steps: o.steps as FocusPlanStep[], receipt, at: o.at }
 }
 

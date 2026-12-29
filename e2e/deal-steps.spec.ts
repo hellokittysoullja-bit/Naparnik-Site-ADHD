@@ -1,0 +1,133 @@
+import { expect, test, type Page } from '@playwright/test'
+
+/**
+ * Дело и его шаги — одно целое (29.12, №21–23, 31): свои шаги не подменяются готовыми, правка шага в Фокусе видна в «Делах»,
+ * начатое дело продолжается с того шага, на котором остановились, дело без шагов тоже можно закрыть.
+ */
+type Step = { text: string; minutes?: number; done?: boolean }
+type Deal = { id: string; title: string; createdAt: number; steps: Step[] }
+const READY = { steps: ['Собрать всю грязную посуду', 'Замочить', 'Помыть'], minutes: [2, 5, 10], source: 'library', title: 'Помыть посуду' }
+const OWN: Deal = { id: 'own', title: 'Помыть посуду', createdAt: 1, steps: [{ text: 'Включить музыку', minutes: 1 }, { text: 'Помыть только чашки', minutes: 6 }, { text: 'Остальное' }] }
+
+async function prepare(page: Page, deals: Deal[]) {
+  await page.route('**/api/session-voice', (r) => r.fulfill({ json: { text: null } }))
+  const asked: unknown[] = []
+  await page.route('**/api/breakdown', (r) => {
+    asked.push(r.request().postDataJSON())
+    return r.fulfill({ json: READY })
+  })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.addInitScript((d) => {
+    if (!localStorage.getItem('naparnik:deals')) localStorage.setItem('naparnik:deals', JSON.stringify(d))
+  }, deals)
+  return asked
+}
+const deals = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('naparnik:deals') ?? '[]') as Deal[])
+const steps = async (page: Page, i = 0) => (await deals(page))[i].steps.map((s) => `${s.done ? '+' : ''}${s.text}`)
+const session = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('naparnik:activeSession') ?? 'null') as { task: string; deal?: string; minutes: number } | null)
+const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name })
+const field = (page: Page) => page.getByRole('textbox', { name: 'Первый шаг' })
+const plan = (page: Page) => page.getByText('Твой первый шаг:')
+
+for (const from of ['Дом', 'Фокус: «Раздробить»', 'Фокус: «Начали»'] as const)
+  test(`свои шаги не подменяются готовыми: ${from} (№21, 23)`, async ({ page }) => {
+    const asked = await prepare(page, [{ ...OWN, steps: [{ ...OWN.steps[0], done: true }, OWN.steps[1], OWN.steps[2]] }])
+    if (from === 'Дом') {
+      await page.goto('/app')
+      await page.locator('#home-task').fill('помыть посуду')
+      await page.getByRole('link', { name: 'Разломать на шаг' }).click()
+    } else {
+      await page.goto('/app/session')
+      await field(page).fill('Помыть посуду!')
+      await button(page, from.includes('Раздробить') ? 'Раздробить' : /^Начали/).click()
+    }
+    if (from !== 'Фокус: «Начали»') {
+      await expect(plan(page)).toBeVisible()
+      await expect(page.locator('[data-rv-card]')).toContainText('Помыть только чашки')
+      await expect(button(page, /Время на первый шаг: 6 мин/)).toBeVisible()
+      await button(page, /^Начали/).click()
+    }
+    await expect.poll(async () => await session(page)).toMatchObject({ task: 'Помыть только чашки', deal: 'own', minutes: 6 })
+    expect(asked).toHaveLength(0)
+    expect(await deals(page)).toHaveLength(1)
+    expect(await steps(page)).toEqual(['+Включить музыку', 'Помыть только чашки', 'Остальное'])
+  })
+
+test('шаг, поправленный «Своими словами», — тот же шаг дела: в «Делах» он отмечен, а не лежит рядом старый (№22)', async ({ page }) => {
+  await prepare(page, [])
+  await page.goto('/app/session')
+  await field(page).fill('помыть посуду')
+  await button(page, 'Раздробить').click()
+  await expect(plan(page)).toBeVisible()
+  await button(page, 'Своими словами').click()
+  const edit = page.getByLabel('Шаг своими словами')
+  await edit.fill('Собрать чашки со стола')
+  await edit.press('Enter')
+  await expect(page.locator('[data-rv-card]')).toContainText('Собрать чашки со стола')
+  expect(await steps(page)).toEqual(['Собрать чашки со стола', 'Замочить', 'Помыть'])
+  await button(page, /^Начали/).click()
+  const go = button(page, 'Поехали')
+  if (await go.isVisible({ timeout: 3000 }).catch(() => false)) await go.click()
+  await button(page, 'Сделал').click()
+  await expect.poll(() => steps(page)).toEqual(['+Собрать чашки со стола', 'Замочить', 'Помыть'])
+  await expect(button(page, /Следующий шаг.*Замочить/)).toBeVisible()
+})
+
+test('правка шага, которую не подтвердили, не теряется: старт берёт то, что написано (№22, 57)', async ({ page }) => {
+  await prepare(page, [])
+  await page.goto('/app/session')
+  await field(page).fill('помыть посуду')
+  await button(page, 'Раздробить').click()
+  await expect(plan(page)).toBeVisible()
+  await button(page, 'Своими словами').click()
+  await page.getByLabel('Шаг своими словами').fill('Собрать чашки со стола')
+  await button(page, /^Начали/).click()
+  await expect.poll(async () => (await session(page))?.task).toBe('Собрать чашки со стола')
+  expect((await steps(page))[0]).toBe('Собрать чашки со стола')
+})
+
+test('«Ещё мельче»: шаг заменён кусками на своём месте, сделанное и остальное целы', async ({ page }) => {
+  await prepare(page, [{ ...OWN, steps: [{ ...OWN.steps[0], done: true }, OWN.steps[1], OWN.steps[2]] }])
+  await page.goto('/app/session')
+  await field(page).fill('помыть посуду')
+  await button(page, 'Раздробить').click()
+  await expect(plan(page)).toBeVisible()
+  await button(page, 'Ещё мельче').click()
+  await expect.poll(() => steps(page)).toEqual(['+Включить музыку', ...READY.steps, 'Остальное'])
+})
+
+test('законченное дело берут снова: по своим шагам, с самого начала', async ({ page }) => {
+  const asked = await prepare(page, [{ ...OWN, steps: OWN.steps.map((s) => ({ ...s, done: true })) }])
+  await page.goto('/app/session')
+  await field(page).fill('помыть посуду')
+  await button(page, 'Раздробить').click()
+  await expect(plan(page)).toBeVisible()
+  await expect(page.locator('[data-rv-card]')).toContainText('Включить музыку')
+  expect(asked).toHaveLength(0)
+  expect(await deals(page)).toHaveLength(1)
+  expect(await steps(page)).toEqual(['Включить музыку', 'Помыть только чашки', 'Остальное'])
+})
+
+test('дело без шагов закрывается в «Делах» одним касанием и возвращается тем же (№31)', async ({ page }) => {
+  await prepare(page, [
+    { id: 'a', title: 'Позвонить маме', createdAt: 2, steps: [] },
+    { id: 'b', title: 'Купить хлеб', createdAt: 1, steps: [] },
+  ])
+  await page.goto('/app/deals')
+  const mark = page.getByRole('checkbox', { name: /Позвонить маме/ }).or(button(page, /Позвонить маме.*сделано|Сделано.*Позвонить маме|Отметить.*Позвонить маме/i)).first()
+  await expect(mark).toBeVisible()
+  await mark.click()
+  await expect.poll(async () => (await deals(page)).find((d) => d.id === 'a')?.steps).toEqual([{ text: 'Позвонить маме', done: true }])
+  await page.reload()
+  await expect(page.getByText(/Сделано · 1/)).toBeVisible()
+  expect((await deals(page)).find((d) => d.id === 'b')?.steps).toEqual([])
+})
+
+test('кот на Доме и в Фокусе зовёт к следующему несделанному шагу, а не к сделанному (№3, 23)', async ({ page }) => {
+  await prepare(page, [{ ...OWN, steps: [{ ...OWN.steps[0], done: true }, { ...OWN.steps[1], done: true }, OWN.steps[2]] }])
+  await page.addInitScript(() => localStorage.setItem('naparnik:stepQueue', JSON.stringify({ task: 'Помыть посуду', steps: ['Включить музыку', 'Помыть только чашки', 'Остальное'], createdAt: new Date().toISOString() })))
+  await page.goto('/app/session')
+  await expect(button(page, 'Раздробить')).toBeVisible()
+  await expect(page.locator('main')).not.toContainText('Включить музыку')
+  await expect(page.locator('main')).not.toContainText('Помыть только чашки')
+})

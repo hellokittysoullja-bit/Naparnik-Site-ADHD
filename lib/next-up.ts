@@ -23,7 +23,7 @@ export function parseNextUp(raw: unknown, now = Date.now()): NextUp | null {
   const o = raw as Record<string, unknown>
   const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
   if (!num(o.at) || now - o.at > TTL_MS || o.at - now > 60_000) return null
-  const step = typeof o.step === 'string' && o.step.trim() && o.step.length <= 300 ? o.step : null
+  const step = typeof o.step === 'string' && o.step.trim() ? o.step : null
   if (!num(o.minutes) || o.minutes < 1 || o.minutes > 60) return null
   const breakEnd = num(o.breakEnd) && o.breakEnd > now && o.breakEnd - now <= BREAK_MS ? o.breakEnd : undefined
   if (!step && !breakEnd) return null
