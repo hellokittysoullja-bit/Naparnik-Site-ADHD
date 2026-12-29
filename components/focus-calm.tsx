@@ -72,7 +72,7 @@ export function FocusCalm(p: Omit<FocusDayProps, 'scene'> & { secondsLeft: numbe
             <span style={{ transform: `scaleX(${1 - p.progress})` }} />
           </div>
           <div className="flex h-[60px] w-full items-center justify-center">
-            {p.thoughtOpen ? <ThoughtForm value={p.thought} onChange={p.onThought} onSave={p.onThoughtSave} /> : <p className="calm-note">{p.timeUp ? <EmphasisText text={p.line} /> : paused ? 'На паузе' : ''}</p>}
+            {p.thoughtOpen ? <ThoughtForm value={p.thought} onChange={p.onThought} onSave={p.onThoughtSave} /> : <p className="calm-note">{p.timeUp || p.waiting ? <EmphasisText text={p.line} /> : paused ? 'На паузе' : ''}</p>}
           </div>
           <div role="img" aria-label="Напарник тихо сидит рядом" className="calm-cat">
             {/* приезжает живой кот и садится в свою неподвижную картинку: закрыл глаза — и тишина */}
@@ -83,7 +83,7 @@ export function FocusCalm(p: Omit<FocusDayProps, 'scene'> & { secondsLeft: numbe
         </div>
 
         <div className="w-full">
-          {!p.timeUp && <div className="calm-fade mb-3 flex items-start justify-center gap-6" data-on={shown && !starting ? '' : undefined}>
+          {!p.timeUp && !p.waiting && <div className="calm-fade mb-3 flex items-start justify-center gap-6" data-on={shown && !starting ? '' : undefined}>
             <DayControl label="+5 мин" ariaLabel="Добавить пять минут" onClick={p.onPlusFive}>
               <span className="text-[15px] font-extrabold">+5</span>
             </DayControl>
@@ -94,8 +94,8 @@ export function FocusCalm(p: Omit<FocusDayProps, 'scene'> & { secondsLeft: numbe
               <NotebookPen className="size-[20px]" aria-hidden="true" />
             </DayControl>
           </div>}
-          <button type="button" onClick={p.onDone} disabled={starting} onTouchStart={() => {}} className="day-done sui">
-            Сделал
+          <button type="button" onClick={p.waiting ? p.onGo : p.onDone} disabled={starting} onTouchStart={() => {}} className="day-done sui">
+            {p.waiting ? 'Поехали' : 'Сделал'}
           </button>
           <SessionAnswers timeUp={p.timeUp} onPart={p.onPart} onLater={p.onLater} />
         </div>

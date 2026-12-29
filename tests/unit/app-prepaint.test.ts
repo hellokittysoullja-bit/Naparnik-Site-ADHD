@@ -37,7 +37,7 @@ async function run(store: Record<string, string>, viaScript = false) {
   const starts = (await getStarts()).length
   const finds = peekFinds()
   const s = await getActiveSession()
-  const left = s ? Math.ceil((s.minutes * 60 - (Date.now() - s.startedAt) / 1000) / 60) : 0
+  const left = s && !s.waiting ? Math.ceil((s.minutes * 60 - (Date.now() - s.startedAt) / 1000) / 60) : 0
   const ph = moonPhase(new Date())
   const lit = 1 - Math.abs(ph * 2 - 1)
   return {
@@ -122,7 +122,7 @@ describe('первый кадр /app совпадает с тем, что пок
     }
     vi.useRealTimers()
     const now = Date.now()
-    for (const s of [{ startedAt: now - 60_000, minutes: 25, task: 'x', startId: 's' }, { startedAt: now - 30 * 60_000, minutes: 25, task: 'x', startId: 's' }, { startedAt: now, minutes: '25', task: 'x', startId: 's' }])
+    for (const s of [{ startedAt: now - 60_000, minutes: 25, task: 'x', startId: 's' }, { startedAt: now - 30 * 60_000, minutes: 25, task: 'x', startId: 's' }, { startedAt: now, minutes: '25', task: 'x', startId: 's' }, { startedAt: now, minutes: 5, task: 'x', startId: '', waiting: true }])
       await check({ 'naparnik:activeSession': JSON.stringify(s) })
   })
   it('небо — по часу, по тем же границам, что у фона', () => {

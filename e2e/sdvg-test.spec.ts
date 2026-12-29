@@ -97,6 +97,9 @@ test('кнопка ведёт в 2-минутную сессию, после н�
   // сессия на 2 минуты с шагом под тип и сферу; после автостарта шаг из адреса убирается, источник остаётся
   await expect(page.getByText('первая задача из домашки')).toBeVisible()
   await expect(page.getByRole('timer')).toContainText(/0[12]:\d\d/)
+  // короткий шаг: время ждёт «Поехали» (29.12)
+  await page.getByRole('button', { name: 'Поехали' }).click()
+  await page.waitForTimeout(600)
   await expect(page).toHaveURL(/\/app\/session\?.*from=sdvg/)
   // финал первой сессии ведёт на «Когда повторим завтра?», а не сразу домой
   await page.getByRole('button', { name: 'Сделал' }).click()

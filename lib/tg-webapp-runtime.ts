@@ -165,7 +165,7 @@ function startClosing(tg: TgBridge) {
     try {
       // законченная сессия хранится как "null" (lib/memory.ts clearActiveSession) — это не идущая сессия
       const v = JSON.parse(window.localStorage.getItem('naparnik:activeSession') ?? 'null') as unknown
-      active = !!v && typeof v === 'object'
+      active = !!v && typeof v === 'object' && !(v as { waiting?: boolean }).waiting
     } catch {
       active = false
     }

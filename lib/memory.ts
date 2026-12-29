@@ -414,6 +414,8 @@ export type ActiveSession = {
   minutes: number
   task: string
   startId: string
+  /** короткий шаг ждёт «Поехали»: время ещё не пошло, старт не записан (startId пустой) */
+  waiting?: boolean
 }
 
 const isActiveSession: Guard<ActiveSession> = (v): v is ActiveSession =>

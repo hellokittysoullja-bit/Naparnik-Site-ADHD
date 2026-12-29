@@ -52,6 +52,9 @@ export type FocusDayProps = {
   onThoughtSave: () => void
   /** время вышло: вместо кнопок таймера — честный ответ про шаг */
   timeUp: boolean
+  /** короткий шаг: кот сел, время стоит до «Поехали» */
+  waiting: boolean
+  onGo: () => void
   onDone: () => void
   onPart: () => void
   onLater: () => void
@@ -143,7 +146,7 @@ export function FocusDay(p: FocusDayProps) {
         <div className={`day-left sui ${p.hideDigits ? 'mt-4' : ''}`} aria-hidden="true">
           <span style={{ transform: `translateX(${-p.progress * 100}%)` }} />
         </div>
-        <p className="day-end sui">{p.timeUp ? 'Время вышло' : paused ? 'На паузе' : p.hideDigits ? 'Время идёт, я слежу' : p.endLabel ? `Закончишь к ${p.endLabel}` : ''}</p>
+        <p className="day-end sui">{p.waiting ? 'Время пока стоит' : p.timeUp ? 'Время вышло' : paused ? 'На паузе' : p.hideDigits ? 'Время идёт, я слежу' : p.endLabel ? `Закончишь к ${p.endLabel}` : ''}</p>
 
         {/* реплика кота или поле «мысль» — над котом; место своё, сцену не двигает */}
         <div className="sui mt-1.5 flex min-h-[52px] w-full items-center justify-center">
@@ -157,7 +160,7 @@ export function FocusDay(p: FocusDayProps) {
         </div>
 
         <div className="sui mt-auto w-full">
-          {!p.timeUp && <div className="day-controls flex items-start justify-center gap-6">
+          {!p.timeUp && !p.waiting && <div className="day-controls flex items-start justify-center gap-6">
             <DayControl label="+5 мин" ariaLabel="Добавить пять минут" onClick={p.onPlusFive}>
               <span className="text-[15px] font-extrabold">+5</span>
             </DayControl>
@@ -174,8 +177,8 @@ export function FocusDay(p: FocusDayProps) {
               <NotebookPen className="size-[20px]" aria-hidden="true" />
             </DayControl>
           </div>}
-          <button type="button" onClick={p.onDone} onTouchStart={() => {}} className="day-done">
-            Сделал
+          <button type="button" onClick={p.waiting ? p.onGo : p.onDone} onTouchStart={() => {}} className="day-done">
+            {p.waiting ? 'Поехали' : 'Сделал'}
           </button>
           <SessionAnswers timeUp={p.timeUp} onPart={p.onPart} onLater={p.onLater} />
         </div>
