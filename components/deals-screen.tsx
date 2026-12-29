@@ -450,11 +450,11 @@ export function DealsScreen() {
     for (const t of [...found].reverse()) upsertDeal(t);
     setDump("");
   };
-  // «Вернуть»: удалить — одно касание, поэтому место дела ещё 8 секунд занимает строка с возвратом (инлайн, не всплывашка)
+  // «Вернуть»: удалить — одно касание, поэтому место дела ещё 5 секунд занимает строка с возвратом (инлайн, не всплывашка)
   const [removed, setRemoved] = useState<{ deal: Deal; index: number } | null>(null);
   useEffect(() => {
     if (!removed) return;
-    const t = setTimeout(() => setRemoved(null), 8000);
+    const t = setTimeout(() => setRemoved(null), 5000);
     return () => clearTimeout(t);
   }, [removed]);
   const remove = (deal: Deal) => {

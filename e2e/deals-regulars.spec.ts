@@ -53,6 +53,12 @@ test('длинное название в открытой карточке ви�
   await page.getByRole('button', { name: 'Вернуть' }).click()
   await expect(title).toBeVisible()
   expect((await deals(page)).map((d) => d.title)).toEqual(DEALS.map((d) => d.title))
+  // не вернул — через 5 секунд строка уходит сама
+  await title.click()
+  await page.getByRole('button', { name: 'Убрать дело' }).click()
+  await page.waitForTimeout(3500)
+  await expect(page.getByRole('button', { name: 'Вернуть' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Вернуть' })).toHaveCount(0, { timeout: 3000 })
 })
 
 test('длинная диктовка не обрывается', async ({ page }) => {
@@ -117,4 +123,19 @@ test('пока идёт время, экран не гаснет; сессия �
   await page.clock.fastForward('21:00')
   await expect(page.getByText('Как шаг?')).toBeVisible()
   await expect.poll(held).toBe(0)
+})
+
+test('реплика кота в переписке сразу целиком, без «Дочитать»', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-12-29T13:00:00') })
+  await seed(page, {
+    plan: { forDate: '2026-12-30', task: 'Сдать курсовую по логистике', firstStep: 'Открыть файл', createdAt: '2026-12-29T10:00:00Z' },
+    starts: Array.from({ length: 9 }, (_, i) => ({ id: `s${i}`, date: '2026-12-28', startedAt: `2026-12-28T1${i}:00:00.000Z`, label: 'Курсовая', fromPlan: false, minutes: 10 })),
+  })
+  await page.setViewportSize({ width: 360, height: 640 })
+  await page.goto('/app/chat')
+  const line = page.getByText('На завтра у нас уже лежит план')
+  await expect(line).toBeVisible()
+  expect(await line.evaluate((e) => e.scrollHeight - e.clientHeight)).toBeLessThanOrEqual(2)
+  await expect(page.getByText('начнём что-то маленькое')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Дочитать' })).toHaveCount(0)
 })
