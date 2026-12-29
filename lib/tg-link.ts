@@ -3,10 +3,8 @@
  * лежит в localStorage: по нему сайт передаёт боту план и узнаёт, придёт ли напоминание. Без бота или без жетона
  * всё здесь молча ничего не делает: сайт от бота не зависит.
  *
- * Файл попадает в общий код страниц (его зовёт lib/memory.ts при сохранении плана), поэтому без лишних зависимостей.
+ * Файл попадает в общий код страниц (его зовёт lib/memory.ts при сохранении плана), поэтому без зависимостей.
  */
-import { tgInitData } from './tg-webapp'
-
 const KEY = 'naparnik:tg'
 
 export type TgState = {
@@ -23,7 +21,7 @@ type Stored = { token?: string; state?: TgState; at?: number }
 const OFF: TgState = { available: false, linked: false, active: false }
 const FRESH_MS = 5 * 60_000
 
-function read(): Stored {
+export function read(): Stored {
   try {
     const raw = JSON.parse(window.localStorage.getItem(KEY) ?? '{}') as Stored
     return raw && typeof raw === 'object' ? raw : {}
@@ -50,7 +48,7 @@ export function peekTgState(): TgState {
 /** смещение от UTC в минутах, как у бота (Москва = 180) */
 const tz = () => -new Date().getTimezoneOffset()
 
-async function post<T>(path: string, body: unknown): Promise<T | null> {
+export async function post<T>(path: string, body: unknown): Promise<T | null> {
   try {
     const res = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify(body) })
     return res.ok ? ((await res.json()) as T) : null
@@ -122,24 +120,4 @@ export async function unlinkTg(): Promise<void> {
   const s = read()
   if (s.token) await post('/api/tg/unlink', { token: s.token })
   write({ state: { ...(s.state ?? OFF), linked: false, active: false }, at: Date.now() })
-}
-
-/** Кто просит о паузе: в мини-аппе — подпись Telegram, на сайте — жетон связанного чата; иначе звать некому */
-function pauseWho() {
-  const initData = tgInitData()
-  if (initData) return { initData }
-  const s = read()
-  return s.token && s.state?.linked ? { token: s.token } : null
-}
-
-/** Пауза в Фокусе: бот позовёт через 10 минут. Номер напоминания или null — позвать сможет только открытый экран */
-export async function askPauseNote(): Promise<string | null> {
-  const who = pauseWho()
-  return who ? ((await post<{ note?: string | null }>('/api/tg/pause', who))?.note ?? null) : null
-}
-
-/** Вернулся раньше — напоминание снимаем */
-export async function dropPauseNote(note: string): Promise<void> {
-  const who = pauseWho()
-  if (who) await post('/api/tg/pause', { ...who, drop: note })
 }

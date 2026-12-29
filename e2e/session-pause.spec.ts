@@ -63,3 +63,20 @@ test('кнопки под таймером не налезают друг на �
     expect(b.x + b.width).toBeLessThan(c.x)
   }
 })
+
+test('браузер связан с ботом: пауза просит напомнить, «Продолжить» снимает напоминание — и после закрытия страницы', async ({ page }) => {
+  const sent: Record<string, unknown>[] = []
+  await page.route('**/api/tg/pause', (r) => {
+    const body = r.request().postDataJSON() as Record<string, unknown>
+    sent.push(body)
+    return r.fulfill({ json: { note: body.drop ? null : 'msg_1' } })
+  })
+  await page.addInitScript(() => localStorage.setItem('naparnik:tg', JSON.stringify({ token: 'жетон', state: { available: true, linked: true } })))
+  await open(page, 'night')
+  await pause(page).click()
+  await expect.poll(() => sent.length).toBe(1)
+  await expect.poll(() => page.evaluate(() => (JSON.parse(localStorage.getItem('naparnik:activeSession')!) as { pauseNote?: string }).pauseNote)).toBe('msg_1')
+  await page.reload()
+  await go(page).click()
+  await expect.poll(() => sent).toEqual([{ token: 'жетон' }, { token: 'жетон', drop: 'msg_1' }])
+})

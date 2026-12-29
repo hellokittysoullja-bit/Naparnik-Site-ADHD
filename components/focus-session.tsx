@@ -75,7 +75,6 @@ import {
   type Rarity,
 } from '@/lib/island-elements'
 import { playPauseCall, playStartSigh } from '@/lib/reward-sound'
-import { askPauseNote, dropPauseNote } from '@/lib/tg-link'
 import { startAmbient, stopAmbient, wakeAmbient } from '@/lib/ambient'
 import { hapticDone, hapticReaction, hapticReward, hapticStart, hapticThreshold } from '@/lib/haptics'
 import { celebrateCat, nextBreakCount, playLogReveal, preloadReveal, wordCount } from '@/components/break-reveal/log-reveal'
@@ -1169,7 +1168,7 @@ function FocusScreens() {
 
   /** Пауза кончилась (продолжил, закончил или отложил): кот больше не зовёт, и бот тоже */
   function endPause() {
-    if (pausedAtRef.current) void pauseNoteRef.current.then((note) => (note ? dropPauseNote(note) : undefined))
+    if (pausedAtRef.current) void pauseNoteRef.current.then((note) => (note ? import('@/lib/pause-note').then((m) => m.dropPauseNote(note)).catch(() => {}) : undefined))
     pauseNoteRef.current = Promise.resolve(null)
     pausedAtRef.current = null
     callingRef.current = false
@@ -1411,7 +1410,7 @@ function FocusScreens() {
     // цифры — ровно на миг паузы: после закрытия приложения будут те же самые
     setSecondsLeft(Math.max(0, Math.ceil(totalRef.current - (at - startedAtRef.current) / 1000)))
     void keepSession()
-    pauseNoteRef.current = askPauseNote()
+    pauseNoteRef.current = import('@/lib/pause-note').then((m) => m.askPauseNote()).catch(() => null)
     // номер напоминания — в память: закрыл приложение, вернулся и продолжил — отменить его всё ещё можно
     void pauseNoteRef.current.then((note) => {
       if (note && pausedAtRef.current === at) void keepSession(note)
