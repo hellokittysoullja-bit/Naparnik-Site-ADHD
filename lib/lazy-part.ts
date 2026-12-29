@@ -1,4 +1,5 @@
 import { createElement, useEffect, useState, type ComponentType } from 'react'
+import { whenIdle } from './idle'
 
 /**
  * Часть экрана, которая грузится отдельно: листы, карточки итога, напоминание. Отличие от next/dynamic (29.12, №11, 63):
@@ -41,12 +42,6 @@ export function lazyPart<P extends object>(get: () => Promise<ComponentType<P>>)
     return got ? createElement(got, props) : null
   }
   return Object.assign(Part, { load })
-}
-
-/** Когда браузер свободен. requestIdleCallback в Safari появился недавно и включён не у всех */
-export function whenIdle(run: () => void): void {
-  if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(run, { timeout: 5000 })
-  else window.setTimeout(run, 1500)
 }
 
 /** Скачать все части открытого экрана заранее: когда сеть пропадёт, качать их будет поздно */

@@ -47,15 +47,16 @@ export function forMatching(s: string, invisibleAs = ''): string {
  * Оба прочтения для правил: невидимый символ внутри слова («по\u200bкончить») и вместо пробела («хочу\u200bумереть»).
  * Правило срабатывает, если совпало любое.
  */
-export function matchVariants(s: string): string[] {
+export function matchVariants(s: string, flat = true): string[] {
   const glued = forMatching(s)
   const out = new Set([glued, forMatching(s, ' ')])
   // слова целиком из латинских двойников («HE ХОЧУ ЖИТЬ», «покончить c собой» с латинской c): если в тексте есть
   // кириллица — ещё одно прочтение, где ВСЕ двойники стали кириллицей. Английские правила (ignore previous…) от
   // этого не страдают: они совпадают с другими прочтениями
   if (/\p{Script=Cyrillic}/u.test(glued)) out.add(glued.replace(/[a-z]/g, (ch) => HOMO[ch] ?? ch))
-  // знаки вместо пробелов: «не-хочу-жить», «не.хочу.жить»
-  out.add(glued.replace(/[^\p{L}\p{N}]+/gu, ' ').trim())
+  // знаки вместо пробелов: «не-хочу-жить», «не.хочу.жить». Правилам беды это прочтение не нужно (said.ts сам знает, где
+  // знак, а где конец мысли): без знаков «учёба, дом, всё горит» становится «дом горит»
+  if (flat) out.add(glued.replace(/[^\p{L}\p{N}]+/gu, ' ').trim())
   return [...out]
 }
 

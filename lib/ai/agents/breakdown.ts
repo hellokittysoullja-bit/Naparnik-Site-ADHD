@@ -325,8 +325,8 @@ export async function breakdown(input: {
   const c = input.context
   if (!(input.again || c?.['Это часть дела'])) {
     const hit = readyPlan(input.task)
-    // опечатку исправил поиск по базе («вызаать скрую» → «Вызвать скорую») — тогда беда видна по названию из базы
-    const found = hit?.typo ? careOf(hit.title) : null
+    // поиск по базе узнаёт и опечатки, и другие слова («вызаать скрую» → «Вызвать скорую»): беда — и по его названию тоже
+    const found = hit ? careOf(hit.title) : null
     if (found) return { kind: 'care', reply: found.line, care: found.key }
     // название из базы — только если человек ошибся в написании; написал иначе — дело остаётся его словами (22.11)
     if (hit) return { kind: 'steps', ...hit.value, steps: [...hit.value.steps], source: 'library', title: hit.typo ? hit.title : ownWords(input.task) }
