@@ -1,3 +1,4 @@
+import { backStackSize, closeTop, onBackStack } from './back-stack'
 import { loadManifest, restore, shouldRestore, sync, syncable, type Cloud, type Manifest } from './tg-cloud'
 import { tgBridge, tgInvoke, tgOpenLink } from './tg-webapp'
 import type { TgBridge } from './tg-webapp-boot'
@@ -25,7 +26,7 @@ function startBack(tg: TgBridge) {
   let idx = idxOf(h.state) ?? 0
   let shown: boolean | null = null
   const show = () => {
-    const v = idx > 0
+    const v = idx > 0 || backStackSize() > 0
     if (v === shown) return
     shown = v
     tg.post('web_app_setup_back_button', { is_visible: v })
@@ -48,8 +49,11 @@ function startBack(tg: TgBridge) {
     show()
   })
   tg.on('back_button_pressed', () => {
+    // сначала закрыть то, что открыто поверх (лист, правку, «Мысль»), и только потом уходить с экрана
+    if (closeTop()) return
     if (idx > 0) h.back()
   })
+  onBackStack(show)
   show()
 }
 

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { X } from 'lucide-react'
+import { useBackClose } from '@/lib/back-stack'
 
 /**
  * Нижний лист. Появление снизу за 0,32 с (кривая как у остальных въездов), уход быстрее (0,2 с): вход ведёт взгляд,
@@ -32,8 +33,10 @@ export function Sheet({
   const panel = useRef<HTMLDivElement>(null)
   const [mounted, setMounted] = useState(false)
   useEffect(() => setMounted(true), [])
+  useBackClose(open, onClose)
   useEffect(() => {
-    if (!open) return
+    // лист, загруженный сразу открытым, на первом проходе ещё не нарисован: фокус оставался под ним
+    if (!open || !mounted) return
     const opener = document.activeElement as HTMLElement | null
     panel.current?.focus()
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
@@ -45,7 +48,7 @@ export function Sheet({
       document.body.style.overflow = prev
       opener?.focus?.()
     }
-  }, [open, onClose])
+  }, [open, mounted, onClose])
 
   if (!mounted) return null
   return createPortal(

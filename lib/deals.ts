@@ -1,3 +1,4 @@
+import { plural } from './plural'
 /**
  * «Дела» (прототип этапа 2, research/24-product-teardown/PLAN.md): куда уходят шаги после дробления и мысли, которые
  * пришли во время сессии. Только на устройстве (localStorage), как вся память Напарника. Ничего не сгорает и не
@@ -273,11 +274,6 @@ export function dealTotalMinutes(deal: Deal): number {
   return Math.max(0, deal.steps.reduce((a, s) => a + (s.minutes ?? 0), 0) - (deal.wait ?? 0))
 }
 
-const plural = (n: number, one: string, few: string, many: string) => {
-  const m10 = n % 10
-  const m100 = n % 100
-  return m10 === 1 && m100 !== 11 ? one : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? few : many
-}
 /** «1 шаг», «3 шага», «7 шагов» */
 export const stepsCount = (n: number) => `${n} ${plural(n, 'шаг', 'шага', 'шагов')}`
 
