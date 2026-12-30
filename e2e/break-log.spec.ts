@@ -128,6 +128,76 @@ for (const [w, h] of [[393, 664], [360, 640], [390, 844]] as const) {
   })
 }
 
+/**
+ * 30.12, CI: квитанция «Разломал на 6 шагов…» на узком телефоне вставала в три строки, записка съезжала на 24 px прямо под
+ * пальцем, и «Ещё мельче», нажатое посреди сцены, пропадало. Буквы здесь шире нарочно: сколько строк выйдет, решает
+ * браузер (в одном Chrome две, в другом три), а записка обязана стоять при любом числе.
+ */
+for (const [w, h] of [[360, 640], [375, 812], [390, 844]] as const) {
+  test(`полено ${w}×${h}: длинная реплика кота не двигает записку, и нажатие посреди сцены не пропадает`, async ({ page }) => {
+    await page.setViewportSize({ width: w, height: h })
+    let asked = 0
+    await page.route('**/api/breakdown', async (r) => {
+      asked++
+      await r.fulfill({ json: { steps: asked === 1 ? steps6 : ['Вспомнить, что ел вчера', 'Выбрать одно блюдо'], source: 'model' } })
+    })
+    await page.addInitScript(() => {
+      const css = document.createElement('style')
+      css.textContent = '[data-cat-block] p { letter-spacing: 4px }'
+      const put = () => (document.head ? document.head.append(css) : requestAnimationFrame(put))
+      put()
+    })
+    await page.goto('/app/session?step=' + encodeURIComponent('Покушать') + '&break=1')
+    await page.waitForSelector('[data-rv="playing"] [data-rv-card]')
+    // место в раскладке, без движения самой сцены
+    const top = () => page.locator('[data-rv-card]').evaluate((el) => {
+      let y = 0
+      for (let e: HTMLElement | null = el as HTMLElement; e; e = e.offsetParent as HTMLElement | null) y += e.offsetTop
+      return y
+    })
+    const was = await top()
+    const finer = (await page.getByRole('button', { name: 'Ещё мельче' }).boundingBox())!
+    await page.mouse.move(finer.x + finer.width / 2, finer.y + finer.height / 2)
+    // палец лёг — сцена сразу кончилась, пришла квитанция; палец поднялся — кнопка должна сработать
+    await page.mouse.down()
+    await expect(page.getByText(/Разломал на 6 шагов/).and(page.locator(':visible'))).toBeVisible()
+    expect(await top()).toBe(was)
+    await page.mouse.up()
+    await expect.poll(() => asked).toBe(2)
+    await expect(page.locator('[data-rv-step]').first()).toHaveText('Вспомнить, что ел вчера')
+  })
+
+  test(`разбивка ${w}×${h}: что бы кот ни сказал, записка стоит на месте`, async ({ page }) => {
+    await page.setViewportSize({ width: w, height: h })
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    let asked = 0
+    await page.route('**/api/breakdown', async (r) => {
+      asked++
+      if (asked === 1) return r.fulfill({ json: { steps: steps6, source: 'library', title: 'Покушать' } })
+      if (asked === 2) return r.fulfill({ json: { steps: ['Вспомнить, что ел вчера', 'Выбрать одно блюдо'], source: 'model' } })
+      return r.fulfill({ json: { unclear: true } })
+    })
+    await page.goto('/app/session?step=' + encodeURIComponent('Покушать') + '&break=1')
+    const top = () => page.locator('[data-rv-card]').evaluate((el) => Math.round(el.getBoundingClientRect().top))
+    await expect(page.getByText(/Разломал на 6 шагов/)).toBeVisible()
+    const was = await top()
+    await page.getByRole('button', { name: 'Не то' }).click()
+    await expect(page.getByText(/Убрал «/)).toBeVisible()
+    expect(await top()).toBe(was)
+    const back = page.getByRole('button', { name: 'Вернуть' })
+    expect((await back.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+    await back.click()
+    await expect(page.locator('[data-rv-step]').first()).toHaveText('Решить, что хочется поесть')
+    expect(await top()).toBe(was)
+    await page.getByRole('button', { name: 'Ещё мельче' }).click()
+    await expect(page.getByText(/Остальное я положил в Дела/)).toBeVisible()
+    expect(await top()).toBe(was)
+    await page.getByRole('button', { name: 'Ещё мельче' }).click()
+    await expect(page.getByText(/Сейчас не вышло разломать мельче/)).toBeVisible()
+    expect(await top()).toBe(was)
+  })
+}
+
 test('полено: квитанция в конце ничего не сдвигает; у каждого куска свой рисунок коры (не чёрный кусок)', async ({ page }) => {
   await page.setViewportSize({ width: 393, height: 664 })
   await slow(page, 600)

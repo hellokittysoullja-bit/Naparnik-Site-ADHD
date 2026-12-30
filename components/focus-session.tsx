@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { useFirstFrameReady } from '@/lib/first-frame'
 import { clearFocusPlan, readFocusPlan, saveFocusPlan, type FocusPlan } from '@/lib/focus-plan'
@@ -307,18 +307,55 @@ const PAUSE_BACK = 'Я тут. *Продолжим* с того же места?
 const PAUSE_REMIND_MS = 10 * 60_000
 
 /** Реплика в пузыре: первая стоит сразу (первый видимый кадр — готовый экран), проявляются только смены */
-function BubbleLine({ text, still }: { text: string; still: boolean }) {
+function BubbleLine({ text, still, inline = false }: { text: string; still: boolean; inline?: boolean }) {
   const [first] = useState(text)
   return (
     <motion.span
       key={text}
-      className="block whitespace-pre-line"
+      className={`${inline ? 'inline' : 'block'} whitespace-pre-line`}
       initial={still || text === first ? false : { opacity: 0.35 }}
       animate={{ opacity: 1 }}
       transition={{ duration: 0.18, ease: [0.05, 0.7, 0.1, 1] }}
     >
       <EmphasisText text={text} />
     </motion.span>
+  )
+}
+
+/** кегль реплики над запиской: обычный и ступени мельче — для фраз, которые в две строки не встают (последняя нужна только
+ *  экрану 360×640) */
+const ROOM_SIZES = ['0.95rem', '0.9rem', '0.85rem', '0.8rem', '0.75rem']
+
+/**
+ * Место реплики над запиской (30.12, CI и iPhone шириной 375). Записка не двигается, что бы кот ни сказал: сколько строк
+ * займёт фраза, решают браузер и ширина экрана, и третья строка сдвигала записку прямо под пальцем — нажатие на «Ещё
+ * мельче» пропадало. Поэтому фраза длиннее двух строк берёт шрифт мельче, а под ту, что придёт сама (`soon` — квитанция
+ * после полена), место занято заранее её невидимой копией. Вверх, под часы и кнопки Telegram, пузырь не растёт (№58).
+ */
+function BubbleRoom({ deal, text, soon, box, className, children }: { deal: boolean; text: string; soon: string | null; box: string; className: string; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    el.style.fontSize = ''
+    if (!deal) return
+    const room = parseFloat(getComputedStyle(el).minHeight) + 1
+    for (const size of ROOM_SIZES) {
+      el.style.fontSize = size
+      if (el.offsetHeight <= room) return
+    }
+  }, [deal, text, soon])
+  return (
+    <div ref={ref} className={className}>
+      {soon && (
+        <p aria-hidden="true" className={`${box} invisible [backdrop-filter:none]`}>
+          <span className="block whitespace-pre-line">
+            <EmphasisText text={soon} />
+          </span>
+        </p>
+      )}
+      {children}
+    </div>
   )
 }
 
@@ -1901,6 +1938,15 @@ function FocusScreens() {
       : busy
         ? 'Секунду, *разламываю*…'
         : buildSetupLine(preset ? preset.step : prefilledStep, priorSessions, companionName)
+    const inDeal = Boolean(deal && !stage)
+    // в деле кегль задаёт BubbleRoom: реплика длиннее двух строк берёт шрифт мельче
+    const bubbleBox = `glass text-balance rounded-2xl px-4 py-2 text-center font-sans leading-relaxed ${
+      stage
+        ? 'absolute inset-x-0 bottom-1 mx-auto w-fit max-w-[min(20rem,calc(100%-2rem))] text-[0.95rem]'
+        : deal
+          ? 'w-fit max-w-[max(calc(100%-9rem),min(15rem,calc(100%-7.5rem)))] [grid-area:1/1] [@media(max-width:380px)]:px-3 [@media(max-height:699px)]:mr-[3.25rem] [@media(max-height:699px)]:max-w-none [@media(max-height:699px)]:px-2.5 [@media(max-height:699px)]:text-left'
+          : 'max-w-80 text-[0.95rem]'
+    }`
     return (
       <div ref={setupRef} data-rv={reveal ? 'playing' : undefined} data-stage={stage ? '' : undefined} data-leaving={leaving ? '' : undefined} data-vt-arrived="focus" className={`relative z-10 mx-auto flex w-full max-w-md flex-1 flex-col px-4 pb-5 ${deal ? 'pt-[max(0.5rem,var(--sat))]' : 'pt-[max(1.25rem,var(--sat))]'} ${deal && !stage ? 'max-h-[calc(100dvh-4.5rem-var(--sab))] min-h-0' : ''}`}>
         <h1 className="sr-only">{help ? 'Помощь рядом' : 'Фокус-сессия: выбери первый шаг'}</h1>
@@ -1912,20 +1958,25 @@ function FocusScreens() {
         <div data-cat-block className={stage ? 'flex flex-1 flex-col items-center justify-center pb-[117px]' : deal ? 'flex flex-none flex-col items-center justify-end gap-1 [@media(max-height:699px)]:flex-row-reverse [@media(max-height:699px)]:items-end [@media(max-height:699px)]:gap-2' : 'flex flex-1 flex-col items-center justify-end gap-1'}>
           {/* Пузырь стоит на месте, меняется только реплика в нём (16.11, покадровая съёмка): раньше он целиком уходил и
               приходил заново (AnimatePresence mode="wait"), и между репликами ~0,25 с кот был без пузыря */}
-          {/* в деле у пузыря своё место на две строки: смена реплики ничего не сдвигает. Реплика длиннее (узкий телефон) —
-              место растёт вниз; раньше лишняя строка уходила вверх, под часы и кнопки Telegram (№58) */}
-          <div className={stage ? 'relative h-[4.25rem] w-full shrink-0' : deal ? 'relative flex min-h-[4.25rem] w-full items-end justify-center [@media(max-height:699px)]:min-w-0 [@media(max-height:699px)]:flex-1 [@media(max-height:699px)]:justify-start' : 'contents'}>
-          <p data-rv-bubble className={`glass text-balance rounded-2xl px-4 py-2 text-center font-sans text-[0.95rem] leading-relaxed ${stage ? 'absolute inset-x-0 bottom-1 mx-auto w-fit max-w-[min(20rem,calc(100%-2rem))]' : deal ? 'w-fit max-w-[min(20rem,calc(100%-9rem))] [@media(max-height:699px)]:mr-[3.25rem] [@media(max-height:699px)]:max-w-none [@media(max-height:699px)]:px-2.5 [@media(max-height:699px)]:text-left' : 'max-w-80'}`}>
+          <BubbleRoom
+            deal={inDeal}
+            text={line}
+            soon={inDeal && receipt && line !== receipt ? receipt : null}
+            box={bubbleBox}
+            className={stage ? 'relative h-[4.25rem] w-full shrink-0' : deal ? 'relative grid min-h-[4.25rem] w-full content-end items-end justify-items-center [@media(max-height:699px)]:min-w-0 [@media(max-height:699px)]:flex-1 [@media(max-height:699px)]:justify-items-start' : 'contents'}
+          >
+          <p data-rv-bubble className={bubbleBox}>
             {/* реплика сменяется на месте: новая сразу вместо старой и коротко проявляется. Раньше старая уходила через
                 AnimatePresence и на миг стояла вместе с новой — в пузыре было две реплики сразу (скриншот владельца 17.11) */}
-            <BubbleLine text={line} still={!!reducedMotion} />
+            {/* «Вернуть» — той же строкой, что и слова: отдельной она была бы третьей */}
+            <BubbleLine text={line} still={!!reducedMotion} inline={!!dropped && !help} />
             {dropped && !help && (
-              <button type="button" onClick={undoDrop} className="press ml-2 inline-flex min-h-11 items-center px-1 font-semibold text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <button type="button" onClick={undoDrop} className="press -my-2.5 ml-2 inline-flex min-h-11 items-center px-1 font-semibold text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                 Вернуть
               </button>
             )}
           </p>
-          </div>
+          </BubbleRoom>
           {/* обёртка — для прыжка-праздника после разбивки (сам кот — общий компонент, его не трогаем). Между Домом и Фокусом
               кот перелетает (vt-cat) */}
           <div
