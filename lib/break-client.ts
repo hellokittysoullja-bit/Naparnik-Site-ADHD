@@ -1,7 +1,8 @@
 import { startOf } from '@/lib/break-task'
 import { CARE, callsIn, careByKey, type Care } from '@/lib/care-lines'
+import { post } from '@/lib/post'
 import { loadSimplePlan } from '@/lib/simple-plan-load'
-import { soonWords, words } from '@/lib/words'
+import { soon, soonWords, words } from '@/lib/words'
 
 /**
  * Разломать дело с экрана — одна дверь для Фокуса, знакомства и «Подскажи» (29.12, №164). Раньше каждый экран сам ходил
@@ -41,7 +42,7 @@ const zip = (p: { steps: string[]; minutes?: (number | null | undefined)[]; wait
 
 /** План без сервера */
 async function here(ask: BreakAsk): Promise<BreakAnswer> {
-  const mod = await loadSimplePlan().catch(() => null)
+  const mod = await soon(loadSimplePlan)
   if (ask.finer) {
     const p = mod?.simpleFiner(ask.task, ask.finer.minutes)
     return p ? { kind: 'steps', steps: zip(p), source: 'simple' } : { kind: 'lost' }
@@ -53,53 +54,36 @@ async function here(ask: BreakAsk): Promise<BreakAnswer> {
   return p ? { kind: 'steps', steps: zip(p), source: 'simple' } : { kind: 'unclear' }
 }
 
+type Said = {
+  steps?: string[] | null
+  minutes?: (number | null)[]
+  wait?: boolean[]
+  reply?: string
+  care?: string
+  source?: string
+  unclear?: boolean
+  title?: string
+}
+
 export async function askBreak(ask: BreakAsk): Promise<BreakAnswer> {
-  const stop = new AbortController()
-  const abort = () => stop.abort()
-  const timer = setTimeout(abort, ask.waitMs ?? WAIT_MS)
-  ask.signal?.addEventListener('abort', abort, { once: true })
-  // отменили раньше, чем спросили: события уже не будет
-  if (ask.signal?.aborted) abort()
-  try {
-    const care = (await soonWords()).careOf(ask.task)
-    if (care) return { kind: 'care', care }
-    stop.signal.throwIfAborted()
-    const res = await fetch('/api/breakdown', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...ask.extra, task: startOf(ask.task) }),
-      signal: stop.signal,
-    })
-    if (!res.ok) return await here(ask)
-    const data = (await res.json()) as {
-      steps?: string[] | null
-      minutes?: (number | null)[]
-      wait?: boolean[]
-      reply?: string
-      care?: string
-      source?: string
-      unclear?: boolean
-      title?: string
-    }
-    if (data.reply) {
-      const known = careByKey(data.care)
-      const calls = callsIn(data.reply)
-      if (known) return { kind: 'care', care: known }
-      return calls.length ? { kind: 'care', care: { ...CARE.life, line: data.reply, calls } } : { kind: 'mood', reply: data.reply }
-    }
-    if (data.unclear) return { kind: 'unclear' }
-    const steps = (data.steps ?? []).filter((s) => typeof s === 'string' && s.trim())
-    if (!steps.length || data.source === 'fallback') return await here(ask)
-    return {
-      kind: 'steps',
-      steps: zip({ steps, minutes: data.minutes, wait: data.wait }),
-      ...(data.title ? { title: data.title } : {}),
-      source: data.source === 'model' || data.source === 'simple' ? data.source : 'library',
-    }
-  } catch {
-    return await here(ask)
-  } finally {
-    clearTimeout(timer)
-    ask.signal?.removeEventListener('abort', abort)
+  const till = Date.now() + (ask.waitMs ?? WAIT_MS)
+  const care = (await soonWords()).careOf(ask.task)
+  if (care) return { kind: 'care', care }
+  const data = await post<Said>('/api/breakdown', { ...ask.extra, task: startOf(ask.task) }, { ms: till - Date.now(), signal: ask.signal })
+  if (!data) return here(ask)
+  if (data.reply) {
+    const known = careByKey(data.care)
+    const calls = callsIn(data.reply)
+    if (known) return { kind: 'care', care: known }
+    return calls.length ? { kind: 'care', care: { ...CARE.life, line: data.reply, calls } } : { kind: 'mood', reply: data.reply }
+  }
+  if (data.unclear) return { kind: 'unclear' }
+  const steps = (Array.isArray(data.steps) ? data.steps : []).filter((s) => typeof s === 'string' && s.trim())
+  if (!steps.length || data.source === 'fallback') return here(ask)
+  return {
+    kind: 'steps',
+    steps: zip({ steps, minutes: data.minutes, wait: data.wait }),
+    ...(data.title ? { title: data.title } : {}),
+    source: data.source === 'model' || data.source === 'simple' ? data.source : 'library',
   }
 }

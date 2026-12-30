@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { CARE, type CareKey } from '@/lib/care-lines'
 import { DUMP_MAX, type Dump } from '@/lib/dump-lines'
+import { post } from '@/lib/post'
 import { useWords } from '@/lib/words'
 
 /** человек дописал: раньше этого слова кота под полем мигали бы на каждой букве */
@@ -23,15 +24,12 @@ export function useCompiled(raw: string): Dump & { settled: boolean } {
     const ctrl = new AbortController()
     const t = setTimeout(() => {
       setAnswer({ text, dump: null })
-      fetch('/api/compile', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }), signal: ctrl.signal })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((d: { items?: unknown; reply?: unknown; care?: unknown; left?: unknown } | null) => {
-          if (!d || !texts(d.items)) return
-          const care = typeof d.care === 'string' && Object.hasOwn(CARE, d.care) ? (d.care as CareKey) : undefined
-          const said = (v: unknown) => (typeof v === 'string' && v ? v : undefined)
-          setAnswer({ text, dump: { items: d.items, reply: said(d.reply), care, left: said(d.left) } })
-        })
-        .catch(() => {})
+      void post<{ items?: unknown; reply?: unknown; care?: unknown; left?: unknown }>('/api/compile', { text }, { signal: ctrl.signal }).then((d) => {
+        if (ctrl.signal.aborted || !d || !texts(d.items)) return
+        const care = typeof d.care === 'string' && Object.hasOwn(CARE, d.care) ? (d.care as CareKey) : undefined
+        const said = (v: unknown) => (typeof v === 'string' && v ? v : undefined)
+        setAnswer({ text, dump: { items: d.items, reply: said(d.reply), care, left: said(d.left) } })
+      })
     }, PAUSE_MS)
     return () => {
       clearTimeout(t)

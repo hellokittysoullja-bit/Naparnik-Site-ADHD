@@ -113,6 +113,7 @@ import { takeLine } from '@/lib/dump-lines'
 import type { Care } from '@/lib/care-lines'
 import { pasteInto, usePress, useWords, useWordsFor } from '@/lib/words'
 import { askBreak } from '@/lib/break-client'
+import { post } from '@/lib/post'
 import { goBack, useBackClose } from '@/lib/back-stack'
 import { clearDraft, readDraft, saveDraft } from '@/lib/draft'
 import { plural } from '@/lib/plural'
@@ -252,18 +253,8 @@ const fallbackVoice: Record<Moment, string> = {
 }
 
 async function fetchVoice(moment: Moment, task: string): Promise<string> {
-  try {
-    const res = await fetch('/api/session-voice', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ moment, task: startOf(task), memory: memoryForRequest() }),
-    })
-    if (!res.ok) return fallbackVoice[moment]
-    const data = (await res.json()) as { text: string | null }
-    return data.text || fallbackVoice[moment]
-  } catch {
-    return fallbackVoice[moment]
-  }
+  const data = await post<{ text: string | null }>('/api/session-voice', { moment, task: startOf(task), memory: memoryForRequest() })
+  return data?.text || fallbackVoice[moment]
 }
 
 type Phase = 'setup' | 'starting' | 'running' | 'done' | 'later' | 'break'

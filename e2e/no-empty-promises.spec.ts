@@ -33,7 +33,7 @@ for (const said of ['напомни завтра в 10 позвонить вра
     const field = page.getByLabel('Сообщение напарнику')
     await field.fill(said)
     await page.getByRole('button', { name: 'Отправить' }).click()
-    await expect(page.getByText(/Поставь будильник/)).toBeVisible({ timeout: 15_000 })
+    await expect(page.locator('.chat-bubble-cat', { hasText: 'Поставь будильник' })).toBeVisible({ timeout: 15_000 })
     await expect(page.getByText(/[Пп]ринял|Начинаю/)).toHaveCount(0)
     expect(await page.evaluate(() => [localStorage.getItem('naparnik:deals'), localStorage.getItem('naparnik:plan')])).toEqual([null, null])
   })

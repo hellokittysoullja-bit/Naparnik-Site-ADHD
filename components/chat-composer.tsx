@@ -22,6 +22,7 @@ export const ChatComposer = memo(function ChatComposer({
   textareaRef,
   placeholder,
   canSend,
+  always,
   replyTo,
   onCancelReply,
   onSend,
@@ -30,6 +31,8 @@ export const ChatComposer = memo(function ChatComposer({
   textareaRef: RefObject<HTMLTextAreaElement | null>
   placeholder?: string
   canSend: boolean
+  /** слова, которые уходят и тогда, когда кот ещё отвечает на прошлые: беда не ждёт очереди */
+  always: (text: string) => boolean
   replyTo: ReplyTarget | null
   onCancelReply: () => void
   onSend: (text: string) => void
@@ -76,11 +79,12 @@ export const ChatComposer = memo(function ChatComposer({
   // Микрофона нет (владелец 19.11: диктовка была заглушкой) — справа в поле только стрелка, и только когда есть текст,
   // как в Telegram. Её появление анимируется лишь после ввода: в первом кадре поле пустое и ничего не «выпрыгивает»
   const hasText = input.trim() !== ''
+  const open = hasText && (canSend || always(input))
   const swapIn = reduceMotion ? false : { scale: 0.6, opacity: 0 }
   const swapOut = reduceMotion ? { opacity: 0 } : { scale: 0.6, opacity: 0 }
 
   function submit() {
-    if (!input.trim() || !canSend) return
+    if (!open) return
     // Подтверждение телом в момент отправки: действие получает отклик
     // раньше, чем придёт ответ по сети.
     hapticStart()
@@ -217,7 +221,7 @@ export const ChatComposer = memo(function ChatComposer({
               <Button
                 type="submit"
                 size="icon"
-                disabled={!canSend}
+                disabled={!open}
                 aria-label="Отправить"
                 className="size-8 shrink-0 rounded-full"
               >

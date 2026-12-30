@@ -40,7 +40,8 @@ test('ИИ недоступен и человек пишет о кризисе: 
   const box = page.getByRole('textbox').last()
   await box.fill('не хочу жить')
   await box.press('Enter')
-  await expect(page.getByText('позвони 112')).toBeVisible({ timeout: 15_000 })
+  // те же слова читает и экранный диктор (aria-live), поэтому ищем пузырь
+  await expect(page.locator('.chat-bubble-cat', { hasText: 'позвони 112' })).toBeVisible({ timeout: 15_000 })
   await expect(page.getByRole('button', { name: /Начинаю/ })).toHaveCount(0)
 })
 

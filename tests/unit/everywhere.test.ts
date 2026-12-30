@@ -84,7 +84,13 @@ describe('одно правило — одно место в коде', () => {
     expect(HEAVY.filter((f) => talk.has(f) && !f.startsWith('lib/ai/guards/')).map((f) => talk.get(f))).toEqual([])
   })
   it('разбить дело просит только askBreak: у него срок ответа, помощь в беде и простой план без сети', () => {
-    expect(having(client, /fetch\([^)]*\/api\/breakdown/)).toEqual(['lib/break-client.ts'])
+    expect(having(client, /['"`]\/api\/breakdown['"`]/)).toEqual(['lib/break-client.ts'])
+  })
+  it('экран ждёт сервер только со сроком (lib/post.ts): голый fetch висит минутами, когда сеть есть, но молчит', () => {
+    // не ждут ответа: отметка визита и «я дома» (lib/memory.ts); файлы кота — статика, пока их нет, стоит постер; у сейфа свой срок
+    expect(having(client, /(?<![\w.])fetch\(/)).toEqual(['components/mascot-doll.tsx', 'components/visit-beacon.tsx', 'lib/memory.ts', 'lib/post.ts', 'lib/rig/renderer.ts', 'lib/vault-sync.ts'])
+    expect(code('lib/memory.ts').match(/(?<![\w.])fetch\(/g)).toHaveLength(1)
+    expect(code('lib/vault-sync.ts')).toMatch(/AbortSignal\.timeout/)
   })
   it('дела пишет только lib/deals.ts; копия и облако Telegram переносят память целиком', () => {
     expect(having(client, /naparnik:deals/)).toEqual(['lib/backup.ts', 'lib/deals.ts', 'lib/tg-cloud.ts'])

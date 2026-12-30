@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { collectErrors, seedStarts } from './helpers'
 
 /**
  * Без сети таймер открывается: страницы /app «сначала сеть», а без сети — последняя копия (public/sw.js).
@@ -25,6 +26,47 @@ test('без сети Фокус открывается из сохранённ�
   await page.getByRole('button', { name: /Начали/ }).click()
   await expect(page.getByRole('timer')).toBeVisible({ timeout: 10_000 })
   await ctx.close()
+})
+
+/** Экран, открытый нажатием, страницу у сервера не запрашивал: копии не было, и обновление без сети показывало ошибку браузера
+ *  вместо идущего таймера (30.12, нашла случайная проверка). Теперь экраны сохраняются заранее, в простое */
+test.describe('сеть пропала после первого же захода на Дом', () => {
+  const visit = async (browser: import('@playwright/test').Browser) => {
+    const ctx = await browser.newContext({ serviceWorkers: 'allow', viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' })
+    const page = await ctx.newPage()
+    await seedStarts(page, 5)
+    await page.goto('/app')
+    await expect.poll(() => page.evaluate(async () => (await Promise.all(['/app/session', '/app', '/app/deals', '/app/world'].map((p) => caches.match(p)))).every(Boolean)), { timeout: 20_000 }).toBe(true)
+    return { ctx, page }
+  }
+  test('открыл Фокус нажатием, начал, обновил — таймер идёт дальше', async ({ browser }) => {
+    const { ctx, page } = await visit(browser)
+    await page.getByRole('link', { name: 'Фокус' }).click()
+    await page.getByRole('textbox', { name: 'Первый шаг' }).fill('Открыть файл')
+    await page.getByRole('button', { name: /^Начали/ }).click()
+    await expect(page.getByRole('timer')).toBeVisible()
+    await ctx.setOffline(true)
+    await page.reload()
+    await expect(page.getByRole('timer')).toBeVisible({ timeout: 10_000 })
+    await expect(page.getByText('Открыть файл').first()).toBeVisible()
+    await page.getByRole('button', { name: 'Сделать паузу' }).click()
+    await expect(page.getByRole('button', { name: 'Продолжить' })).toBeVisible()
+    await ctx.close()
+  })
+  test('каждая вкладка открывается по адресу, а незнакомый экран ведёт домой', async ({ browser }) => {
+    const { ctx, page } = await visit(browser)
+    await ctx.setOffline(true)
+    const errors = collectErrors(page)
+    for (const [path, see] of [['/app/deals', '#dump'], ['/app/world', 'h1'], ['/app/session', '[aria-label="Первый шаг"]'], ['/app', '#home-task']] as const) {
+      await page.goto(path)
+      await expect(page.locator(see).first(), path).toBeVisible({ timeout: 10_000 })
+    }
+    await page.goto('/app/start/after')
+    await expect(page).toHaveURL(/\/app$/)
+    await expect(page.locator('#home-task')).toBeVisible()
+    expect(errors.filter((e) => !/net::ERR|Failed to load|RSC payload/.test(e))).toEqual([])
+    await ctx.close()
+  })
 })
 
 test('две вкладки: шаг, отмеченный в одной, сразу отмечен в другой', async ({ browser }) => {

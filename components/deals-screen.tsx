@@ -49,6 +49,7 @@ import {
   type WinCard,
 } from "@/lib/deals";
 import { peekStarts, todayKey } from "@/lib/memory";
+import { post } from "@/lib/post";
 
 /**
  * «Дела» — лента дня.
@@ -167,19 +168,15 @@ function DealCard({ deal, i, current, onRemove }: { deal: Deal; i: number; curre
     const hold = new Promise((r) => setTimeout(r, 1000 + Math.random() * 500));
     try {
       // дело без шагов оценивается по названию, с шагами — по шагам; ожидание (сохнет ночь, ждать решения) — отдельно
-      const r = await fetch("/api/estimate", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ task: startOf(deal.title), steps: deal.steps.map((st) => startOf(st.text)) }),
+      const data = await post<{ minutes?: number[] | null; total?: { work: number; wait: number } }>("/api/estimate", {
+        task: startOf(deal.title),
+        steps: deal.steps.map((st) => startOf(st.text)),
       });
-      const data = (await r.json().catch(() => null)) as { minutes?: number[] | null; total?: { work: number; wait: number } } | null;
-      if (!r.ok || !data?.minutes) throw new Error("no estimate");
       await hold;
-      setDealEstimate(deal.id, data.minutes, data.total);
-      setTools(false);
-    } catch {
-      await hold;
-      setToolNote("Не вышло оценить. Нажми ещё раз.");
+      if (data?.minutes) {
+        setDealEstimate(deal.id, data.minutes, data.total);
+        setTools(false);
+      } else setToolNote("Не вышло оценить. Нажми ещё раз.");
     } finally {
       setBusy(false);
     }

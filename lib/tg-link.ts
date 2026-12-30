@@ -6,6 +6,7 @@
  * Файл попадает в общий код страниц (его зовёт lib/memory.ts при сохранении плана), поэтому почти без зависимостей.
  */
 import { startOf } from '@/lib/break-task'
+import { post } from '@/lib/post'
 import { inTelegram } from '@/lib/tg-webapp'
 
 const KEY = 'naparnik:tg'
@@ -61,15 +62,6 @@ export const warmTgState = () => void ((inTelegram() || read().token) && refresh
 
 /** смещение от UTC в минутах, как у бота (Москва = 180) */
 const tz = () => -new Date().getTimezoneOffset()
-
-export async function post<T>(path: string, body: unknown): Promise<T | null> {
-  try {
-    const res = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify(body) })
-    return res.ok ? ((await res.json()) as T) : null
-  } catch {
-    return null
-  }
-}
 
 /** Спросить сервер, есть ли бот и связан ли этот браузер. force — не смотреть на давность прошлого ответа */
 let inFlight: Promise<TgState> | null = null

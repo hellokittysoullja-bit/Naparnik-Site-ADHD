@@ -6,6 +6,7 @@ import { toFactOp } from '@/lib/ai/memory/policy'
 import { memoryInput, TOOL_REFUSED } from '@/lib/ai/tools/catalog'
 import { applyMemoryOps, applySkillMemoryOps, forgetTopics, peekChatTimestamps, peekFacts, peekSkills, todayKey } from '@/lib/memory'
 import { isForgotten, peekForgotten, type Tomb } from '@/lib/forgotten'
+import { post } from '@/lib/post'
 import type { SkillOp } from '@/lib/ai/memory/skills'
 import { factRejection } from '@/lib/ai/memory/write-guard'
 
@@ -151,21 +152,18 @@ export async function syncMemory(messages: readonly UIMessage[], opts: { keepali
       const refs = facts.map((f) => f.id)
       const skills = peekSkills()
       const skillRefs = skills.map((s) => s.id)
-      const res = await fetch('/api/memory', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        credentials: 'same-origin',
-        keepalive: opts.keepalive,
-        body: JSON.stringify({
+      const data = await post<{ ops?: unknown }>(
+        '/api/memory',
+        {
           facts: facts.map((f) => ({ category: f.category, text: f.text })),
           skills: skills.map((s) => ({ name: s.name, when: s.when })),
           lines,
           today: todayKey(),
-        }),
-      })
-      // 503 — модели не ответили; 429 — лимит; сеть — исключение: курсор стоит, кусок уйдёт в следующий раз
-      if (!res.ok) break
-      const data = (await res.json()) as { ops?: unknown }
+        },
+        { ms: 20_000, keepalive: opts.keepalive },
+      )
+      // 503 — модели не ответили; 429 — лимит; нет сети: курсор стоит, кусок уйдёт в следующий раз
+      if (!data) break
       const ops = (Array.isArray(data.ops) ? (data.ops as ExtractOp[]) : [])
         .map((op) => toDeviceOp(op, refs))
         .filter((op): op is FactOp => op !== null)

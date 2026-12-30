@@ -2,6 +2,7 @@ import type { UIMessage } from 'ai'
 import { isSummaryLines, SUMMARY_LIMITS, type SummaryLine, type SummarizeLine } from '@/lib/ai/memory/summary-shape'
 import { aboutAny, contentWords } from '@/lib/ai/memory/stems'
 import { isForgotten, peekForgotten, type Tomb } from '@/lib/forgotten'
+import { post } from '@/lib/post'
 
 /**
  * Конспект прошлой части разговора на устройстве (lib/ai/agents/summarize.ts; Hermes: сжатие контекста сводкой).
@@ -132,24 +133,16 @@ export async function syncSummary(
   inFlight = true
   lastTry = now
   try {
-    const res = await fetch('/api/summary', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      credentials: 'same-origin',
-      keepalive: opts.keepalive,
-      body: JSON.stringify({ previous: current?.lines, lines: plan.lines, today: opts.today }),
-    })
-    // 503 — модели не ответили; 429 — лимит: курсор стоит, кусок уйдёт в следующий раз
-    if (!res.ok) return false
-    const data = (await res.json()) as { summary?: unknown }
-    if (!isSummaryLines(data.summary)) return false
+    const data = await post<{ summary?: unknown }>('/api/summary', { previous: current?.lines, lines: plan.lines, today: opts.today }, { ms: 20_000, keepalive: opts.keepalive })
+    // 503 — модели не ответили; 429 — лимит; нет сети: курсор стоит, кусок уйдёт в следующий раз
+    if (!data || !isSummaryLines(data.summary)) return false
     // сервер вернул обновлённый конспект, прошлый как был (кризис в куске) или пустой: курсор сдвигается в любом случае
     const saved = store({ lines: data.summary, upTo: plan.upTo, at })
     // запись не удалась (хранилище переполнено или закрыто): пауза остаётся, иначе каждый ход слал бы платный запрос заново
     if (saved) lastTry = NEVER
     return saved
   } catch {
-    return false // нет сети — курсор не сдвинут
+    return false
   } finally {
     inFlight = false
   }

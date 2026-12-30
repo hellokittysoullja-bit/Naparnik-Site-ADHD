@@ -7,6 +7,8 @@ import { collectErrors, seedStarts } from './helpers'
  * уходит дважды и ни одно слово не теряется. Нейросеть и сервер в этих сценариях молчат
  */
 test.use({ serviceWorkers: 'block' })
+// куски, которые ещё едут, когда проверка уже закончилась, — не ошибка
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }))
 /** есть только в правилах (lib/care-rules.ts): по этому слову узнаём их кусок */
 const MARK = 'захлебывается'
 

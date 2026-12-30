@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { usePathname } from 'next/navigation'
 import { asset } from '@/lib/asset-versions'
 import { hapticThreshold } from '@/lib/haptics'
+import { whenIdle } from '@/lib/idle'
 import { preloadSimplePlan } from '@/lib/simple-plan-load'
 
 /**
@@ -23,6 +24,8 @@ import { preloadSimplePlan } from '@/lib/simple-plan-load'
 const THRESHOLD = 72
 const MAX = 120
 const RESIST = 0.5
+/** открываются без сети всегда, даже если на них ещё не были: вкладки меню */
+const TABS = ['/app/session', '/app', '/app/deals', '/app/world']
 
 function scrolledAncestor(el: Element | null, stop: Element): boolean {
   for (let n = el; n && n !== stop; n = n.parentElement) {
@@ -147,6 +150,15 @@ export function AppScroll({ children }: { children: React.ReactNode }) {
       window.removeEventListener('load', offline)
     }
   }, [])
+
+  // Страницы экранов — в копии для работы без сети (public/sw.js): обновил в метро — таймер на месте. Воркер сам решает, что
+  // уже есть и свежее; экономия трафика — просьба не качать впрок
+  useEffect(() => {
+    const thrifty = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData
+    if (!('serviceWorker' in navigator)) return
+    const keep = [pathname, ...(thrifty ? [] : TABS)]
+    void navigator.serviceWorker.ready.then((r) => whenIdle(() => r.active?.postMessage({ keep }))).catch(() => {})
+  }, [pathname])
 
   // клавиатура iPhone сдвигает видимую часть документа; после неё возвращаем на место — документ не прокручивается
   useEffect(() => {
