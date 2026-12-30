@@ -47,7 +47,7 @@ import { buildSuggestions } from '@/lib/chat-chips'
 import { fitMessages } from '@/lib/chat-fit'
 import { plainText } from '@/lib/emphasis'
 import { CARE, callsIn } from '@/lib/care-lines'
-import { lazyCode } from '@/lib/lazy-part'
+import { keepTrying, lazyCode } from '@/lib/lazy-part'
 import { post, streamed } from '@/lib/post'
 import { plain, soon } from '@/lib/words'
 import { CallButtons } from '@/components/call-buttons'
@@ -385,8 +385,11 @@ export function CompanionChat({
   const goneRef = useRef(false)
   useEffect(() => {
     goneRef.current = false
-    void getTalk().catch(() => {})
-    return () => void (goneRef.current = true)
+    const stop = keepTrying(() => getTalk().then(() => true))
+    return () => {
+      stop()
+      goneRef.current = true
+    }
   }, [])
   /** правила приехали, или ждать их больше незачем; false — человек ушёл с экрана */
   async function rulesHere(): Promise<boolean> {

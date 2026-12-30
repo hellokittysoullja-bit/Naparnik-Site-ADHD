@@ -208,8 +208,8 @@ function DealCard({ deal, i, current, onRemove }: { deal: Deal; i: number; curre
           aria-expanded={open}
           className="min-w-0 flex-1 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-          {/* закрытая карточка — до трёх строк: в одну строку час, телефон и адрес из дела уходили в многоточие (№65, 68) */}
-          <span className={`${open ? "block" : "line-clamp-3"} text-[16px] font-bold leading-snug [overflow-wrap:anywhere] ${all ? "text-muted-foreground line-through decoration-reward/70" : ""}`}>{deal.title}</span>
+          {/* закрытая карточка — до пяти строк: в одну строку час, телефон и адрес из дела уходили в многоточие (№65, 68) */}
+          <span className={`${open ? "block" : "line-clamp-5"} text-[16px] font-bold leading-snug [overflow-wrap:anywhere] ${all ? "text-muted-foreground line-through decoration-reward/70" : ""}`}>{deal.title}</span>
           <span className="mt-0.5 flex flex-wrap items-center gap-1.5 font-mono text-[10.5px] uppercase tracking-widest text-muted-foreground">
             {whole ? (all ? "сделано" : "ещё не разломано") : all ? "все шаги сделаны" : `${done} из ${deal.steps.length}`}
             <ChevronDown className={`size-3 transition-transform duration-200 ${open ? "rotate-180" : ""}`} aria-hidden="true" />

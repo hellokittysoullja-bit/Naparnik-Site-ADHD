@@ -1104,8 +1104,8 @@ function FocusScreens() {
   const dayKey = day?.key
   // листы, итог и напоминание — заранее: сеть может пропасть посреди сессии (lib/lazy-part.ts)
   useEffect(() => {
-    warm()
     warmTgState()
+    return warm()
   }, [])
   useEffect(() => {
     if (phase !== 'setup') return

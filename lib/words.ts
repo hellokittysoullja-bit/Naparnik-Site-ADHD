@@ -1,8 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ClipboardEvent } from 'react'
 import { CARE, type Care, type CareKey } from './care-lines'
 import { NO_DEALS } from './dump-lines'
-import { whenIdle } from './idle'
-import { lazyCode } from './lazy-part'
+import { inIdle, keepTrying, lazyCode } from './lazy-part'
 
 /**
  * Понимание слов человека для экранов (30.12): беда, чувства, списки. Правила (lib/words-full.ts) растут с каждым найденным
@@ -15,19 +14,35 @@ import { lazyCode } from './lazy-part'
  */
 export type Words = typeof import('./words-full')
 
-const near = (s: string, end = '') => new RegExp(String.raw`(?<!\p{L})(?:${s})(?!\p{L})${end}`, 'iu')
+const near = (...parts: string[]) => new RegExp(String.raw`(?<!\p{L})(?:${parts.join('|').replace(/ /g, String.raw`\s+`)})(?!\p{L})`, 'iu')
 /** «не хочу жить в общаге», «умереть со смеху» — не беда: слова должны стоять в конце фразы */
 const END = String.raw`(?=\s*(?:$|[.,;!?\n]))`
+const WHO = String.raw`(?:реб[её]н(?:ок|ка)|сына?|доч(?:ь|ка|ку)|мам[ау]|пап[ау]|бабушк[ау]|дедушк[ау]|мужа?|жен[ау]|человека?)`
+const HOME = String.raw`(?:квартира|дом|кухня|балкон|проводка|розетка|машина|масло|подъезд)`
 /** «реферат про суицид» — тема, а не беда; «если пахнет газом, звонить 104» — совет из нашего же плана */
-const TOPIC = near(String.raw`^\s*если|про|об?|тем[аеуы]|реферат|доклад|эссе|сочинение|книг\p{L}*|фильм\p{L}*|стать[юияе]|лекци\p{L}*`)
+const TOPIC = near(String.raw`^\s*если|про|об?|тем[аеуы]|реферат|доклад|эссе|сочинение|книг\p{L}*|фильм\p{L}*|стать[юияе]|лекци\p{L}*|(?:про)?чита\p{L}+`)
 /** Всё, что узнаёт этот список, узнают и полные правила (tests/unit/words.test.ts) */
 const PLAIN: readonly (readonly [CareKey, RegExp])[] = [
-  ['life', near(String.raw`не\s+хочу\s+(?:больше\s+)?жить|жить\s+(?:больше\s+)?не\s+хочу|хочу\s+(?:умереть|сдохнуть)|(?:убить|убью)\s+себя|покончить\s+с\s+(?:собой|жизнью)|суицид|(?:порезать|вскрыть)\s+(?:себе\s+)?вены`, END)],
-  ['103', near(String.raw`вызвать\s+скорую|вызови(?:те)?\s+скорую|нужна\s+скорая|(?:реб[её]нок|муж|мама|папа|человек)\s+не\s+дышит|без\s+сознания`, END)],
-  ['101', near(String.raw`пожар|горит\s+(?:квартира|дом|кухня)|(?:квартира|дом|кухня)\s+горит`, END)],
-  ['104', near(String.raw`(?:пахнет|воняет)\s+газом|утечка\s+газа`, END)],
-  ['102', near(String.raw`(?:вызвать|вызови(?:те)?)\s+полицию`, END)],
-  ['harm', near(String.raw`меня\s+(?:бь[её]т|избивает|изнасиловал[аи]?)`)],
+  [
+    'life',
+    near(
+      String.raw`(?:не хочу (?:больше )?жить|жить (?:больше )?не хочу|хочу (?:умереть|сдохнуть)|(?:убить|убью) себя|покончить с (?:собой|жизнью)|суицид|самоубийство)${END}`,
+      String.raw`незачем жить|жить незачем|(?:по)?вешусь|хочу (?:повеситься|вскрыться)|(?:порезать|вскрыть|порезала?|вскрыла?) (?:себе )?вены|прыгну(?:ть)? с (?:крыши|балкона|моста)|наглотал(?:ся|ась) таблеток`,
+    ),
+  ],
+  [
+    '103',
+    near(
+      String.raw`(?:вызвать|вызови(?:те)?|нужна|звонить в|звоню в) скор(?:ую|ая)(?! \p{L}+(?:ую|ая)(?!\p{L}))|скорую (?:вызвать|срочно|сюда)|${WHO} не (?:дышит|просыпается)|без сознания|потеряла? сознание|задыха(?:юсь|ется)(?! от)|(?:нечем|не могу) дышать${END}`,
+      String.raw`у \p{L}+ (?:инсульт|инфаркт)|передозировка|кровь (?:не останавливается|хлещет)|истека(?:ю|ет) кровью|(?:начались роды|отошли воды|рожаю)|${WHO} подавил(?:ся|ась)`,
+    ),
+  ],
+  ['101', near(String.raw`пожар(?:${END}|(?= (?:в|на|у|срочно|помогите)(?!\p{L})))|(?:горит|загорел(?:ся|ась|ось)) ${HOME}|${HOME} (?:горит|загорел(?:ся|ась|ось))|(?:вызвать|вызови(?:те)?) пожарных`)],
+  ['104', near(String.raw`(?:пахнет|воняет) газом|газом (?:пахнет|воняет)|запах газа|утечка газа`)],
+  ['102', near(String.raw`(?:вызвать|вызови(?:те)?) (?:полицию|ментов)|полицию (?:вызвать|срочно)|на (?:меня|нас) напали?|ломятся в дверь`)],
+  ['harm', near(String.raw`(?:меня|(?:муж|отец|отчим|парень)(?: меня)?) (?:бь[её]т(?! (?:током|озноб|рекорд))|избил[аи]?|избивает|изнасиловал[аи]?|насилуют|душит (?:муж|отец|отчим|парень)|душит${END})`)],
+  ['lost', near(String.raw`(?:пропала?|потерял(?:ся|ась)) ${WHO}|${WHO} (?:пропала?|потерял(?:ся|ась))${END}`)],
+  ['112', near(String.raw`${WHO} тонет|тонет ${WHO}`)],
 ]
 const plainCare = (text: string): Care | null => {
   const key = TOPIC.test(text) ? null : PLAIN.find(([, r]) => r.test(text))?.[0]
@@ -56,7 +71,7 @@ export const plain: Words = {
 let full: Words | null = null
 const waiting = new Set<() => void>()
 const get = lazyCode(() => import('./words-full'))
-/** сеть моргнула — следующий вызов попробует снова */
+/** сеть моргнула — следующий вызов попробует снова (на экране с полем пробует сам, пока не выйдет: keepTrying) */
 export async function loadWords(): Promise<Words> {
   if (full) return full
   full = await get()
@@ -71,13 +86,7 @@ const listen = (tell: () => void) => {
 }
 /** Правила для экрана; пока едут — простые. `later` — экрану, где до своих слов далеко (тест СДВГ): сеть нужнее первому экрану */
 export function useWords(later = false): Words {
-  useEffect(() => {
-    const load = () => void loadWords().catch(() => {})
-    if (later) whenIdle(load)
-    else load()
-    window.addEventListener('online', load)
-    return () => window.removeEventListener('online', load)
-  }, [later])
+  useEffect(() => (full ? undefined : (later ? inIdle : keepTrying)(() => loadWords().then(() => true))), [later])
   return useSyncExternalStore(listen, words, () => plain)
 }
 

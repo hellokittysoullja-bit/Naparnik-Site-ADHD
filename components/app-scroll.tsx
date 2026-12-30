@@ -138,9 +138,10 @@ export function AppScroll({ children }: { children: React.ReactNode }) {
     window.addEventListener('storage', onStorage)
     window.addEventListener('pageshow', onShow)
     // всё для работы без сети — после загрузки, чтобы не спорить с экраном: сервис-воркер и простые планы
+    let stop = () => {}
     const offline = () => {
       if ('serviceWorker' in navigator) void navigator.serviceWorker.register('/sw.js').catch(() => {})
-      preloadSimplePlan()
+      stop = preloadSimplePlan()
     }
     if (document.readyState === 'complete') offline()
     else window.addEventListener('load', offline, { once: true })
@@ -148,6 +149,7 @@ export function AppScroll({ children }: { children: React.ReactNode }) {
       window.removeEventListener('storage', onStorage)
       window.removeEventListener('pageshow', onShow)
       window.removeEventListener('load', offline)
+      stop()
     }
   }, [])
 

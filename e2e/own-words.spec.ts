@@ -107,8 +107,8 @@ test('в закрытой карточке дела видны и час, и т�
   await expect(title('неврологу')).toHaveText(long)
   const box = (text: string) => title(text).evaluate((el) => ({ cut: el.scrollHeight > el.clientHeight + 1, wide: el.scrollWidth > el.clientWidth + 1, lines: Math.round(el.clientHeight / parseFloat(getComputedStyle(el).lineHeight)) }))
   expect(await box('неврологу')).toMatchObject({ cut: false, wide: false })
-  // очень длинное — не выше трёх строк, целиком видно в раскрытой карточке; короткое — одна строка, как было
-  expect(await box('Согласовать')).toMatchObject({ cut: true, wide: false, lines: 3 })
+  // очень длинное — не выше пяти строк, целиком видно в раскрытой карточке; короткое — одна строка, как было
+  expect(await box('Согласовать')).toMatchObject({ cut: true, wide: false, lines: 5 })
   expect(await box('посуду')).toMatchObject({ cut: false, lines: 1 })
   await title('Согласовать').click()
   expect(await box('Согласовать')).toMatchObject({ cut: false, wide: false })

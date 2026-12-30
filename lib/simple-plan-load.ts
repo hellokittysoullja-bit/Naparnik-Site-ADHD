@@ -1,4 +1,4 @@
-import { whenIdle } from '@/lib/idle'
+import { inIdle } from '@/lib/lazy-part'
 
 /**
  * Простые планы — отдельный кусок кода: нужен он, только когда сервер молчит, и в общий пакет страниц не входит. Зато
@@ -6,4 +6,4 @@ import { whenIdle } from '@/lib/idle'
  */
 export const loadSimplePlan = () => import('@/lib/simple-plan')
 
-export const preloadSimplePlan = (): void => whenIdle(() => void loadSimplePlan().catch(() => {}))
+export const preloadSimplePlan = (): (() => void) => inIdle(() => loadSimplePlan().then(() => true))

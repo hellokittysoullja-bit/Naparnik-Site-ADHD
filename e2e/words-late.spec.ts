@@ -160,9 +160,9 @@ test.describe('сеть пропала раньше, чем правила пр�
     await expect(help(page)).toBeVisible()
     await page.getByRole('button', { name: 'Назад' }).click()
     await expect(page.getByRole('textbox', { name: 'Что сейчас висит' })).toHaveValue('не хочу жить')
+    // телефон не всегда говорит «сеть вернулась»: правила пробуют приехать сами
     rules.wait = 0
-    await page.evaluate(() => window.dispatchEvent(new Event('online')))
-    await expect.poll(() => rules.here).toBe(true)
+    await expect.poll(() => rules.here, { timeout: 15_000 }).toBe(true)
     await type(page, 'Что сейчас висит', 'у бабули прихватило сердце')
     await page.getByRole('link', { name: 'Разломать на шаг' }).click()
     await expect(help(page)).toBeVisible()

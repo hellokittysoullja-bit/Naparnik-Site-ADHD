@@ -334,3 +334,20 @@ test('сеть пропала раньше, чем итог успел скач�
   await expect(button(page, 'Тяжело')).toBeVisible()
   expect(await stepsOf(page)).toEqual(['+Собрать данные', 'Сдать'])
 })
+
+test('сеть «есть», но карточки не доехали: через несколько секунд они встают сами (№11, 63)', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.requestIdleCallback = () => 0
+  })
+  await open(page, { deals: [deal('a', 'Отчёт', [step('Собрать данные', 25), step('Сдать', 10)])], task: 'Собрать данные', deal: 'a' })
+  await expect(page.getByRole('timer')).toBeVisible()
+  let broken = true
+  await page.route('**/_next/static/chunks/**', (route) => (broken ? route.abort() : route.continue()))
+  await button(page, 'Сделал').click()
+  await expect(button(page, /Следующий шаг · 10 мин.*Сдать/)).toBeVisible()
+  await page.waitForTimeout(1500)
+  await expect(button(page, 'Тяжело')).toHaveCount(0)
+  // события «сеть вернулась» не будет: телефон и не замечал, что она пропадала
+  broken = false
+  await expect(button(page, 'Тяжело')).toBeVisible({ timeout: 10_000 })
+})
