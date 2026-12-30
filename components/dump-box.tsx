@@ -4,10 +4,11 @@ import { useEffect, useState } from "react";
 import { LayoutList, Plus } from "lucide-react";
 import { CatAnswer } from "@/components/cat-answer";
 import { useCompiled } from "@/hooks/use-compiled";
-import { CARE } from "@/lib/care";
+import { CARE } from "@/lib/care-lines";
 import { readDraft, saveDraft } from "@/lib/draft";
-import { cutDump } from "@/lib/dump";
+import { cutDump } from "@/lib/dump-lines";
 import { dealsCount, upsertDeals } from "@/lib/deals";
+import { usePress } from "@/lib/words";
 
 /** Убранство записки «вывали всё» — как у карточки первого шага в Фокусе: петельки по углам, печать-звезда «×N» (сколько
  *  дел найдено в строке; пока ни одного — четвёртая петелька), красные лапки и звёздочки справа от кнопок */
@@ -62,11 +63,12 @@ export function DumpBox({ clientMount, onTemplates }: { clientMount: boolean; on
   const found = useCompiled(part);
   const items = found.items;
   const [unkept, setUnkept] = useState(false);
-  const addDump = () => {
+  const addDump = usePress(() => {
+    if (!items.length) return;
     // новые дела встают сверху, порядок ввода сохраняется. Слова о беде делом не становятся, но и не стираются
     setUnkept(!upsertDeals(items));
     setDump([found.left, rest].filter(Boolean).join("\n"));
-  };
+  });
   return (
     <div className="flex flex-col gap-3">
       <label htmlFor="dump" className="text-[16px] font-extrabold leading-[22px] text-[oklch(0.93_0.04_90)]">
@@ -76,7 +78,7 @@ export function DumpBox({ clientMount, onTemplates }: { clientMount: boolean; on
         className="note-card relative flex flex-col gap-3 p-4"
         onSubmit={(e) => {
           e.preventDefault();
-          if (items.length) addDump();
+          addDump();
         }}
       >
         <DumpDeco count={items.length} />

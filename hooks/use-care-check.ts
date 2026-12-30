@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { Care } from '@/lib/care'
+import type { Care } from '@/lib/care-lines'
 import { whenIdle } from '@/lib/idle'
 import { lazyCode } from '@/lib/lazy-part'
 
@@ -13,7 +13,7 @@ const load = lazyCode(async () => {
 
 /**
  * Проверка беды (lib/care.ts) для лёгких экранов, где слов кота по делу нет: тест СДВГ. Правила весят 30 КБ, поэтому едут
- * отдельно, в простое. Дома, в Фокусе, «Делах», переписке и знакомстве careOf зовут напрямую: он там с первого кадра
+ * отдельно и в простое. На экранах, где пишут о делах, правила приходят раньше и целиком: lib/words.ts
  */
 export function useCareCheck(): Check {
   const [ready, setReady] = useState(check !== null)

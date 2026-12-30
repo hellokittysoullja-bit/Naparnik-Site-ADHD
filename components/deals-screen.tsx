@@ -18,8 +18,9 @@ import { useBackClose } from "@/lib/back-stack";
 import { breakHref } from "@/lib/home-step";
 import { startOf, stepHref } from "@/lib/break-task";
 import { readDraft } from "@/lib/draft";
-import { CARE } from "@/lib/care";
-import { asWritten, NO_DEALS, readDump, type Dump } from "@/lib/dump";
+import { CARE } from "@/lib/care-lines";
+import { NO_DEALS, type Dump } from "@/lib/dump-lines";
+import { usePress, words } from "@/lib/words";
 import {
   DAY_PARTS,
   dealIcon,
@@ -382,18 +383,20 @@ const CARD_HUE = [88, 205, 320];
 /** Мысль, записанная посреди сессии. «В дела» кладёт её целиком, как записана; чувство или беда делом не становится (№53) */
 function ThoughtRow({ thought }: { thought: Thought }) {
   const [answer, setAnswer] = useState<Dump | null>(null);
+  const toDeals = usePress(() => {
+    const { readDump, asWritten } = words();
+    const d = readDump(thought.text, (t) => [asWritten(t)]);
+    if (d.items.length) upsertDeals(d.items);
+    if (d.items.length && !d.care) removeThought(thought.id);
+    else setAnswer(d);
+  });
   return (
     <div className="deal-card flex flex-col rounded-2xl px-3 py-1.5">
       <div className="flex items-center gap-2">
         <span className="min-w-0 flex-1 text-[14.5px] [overflow-wrap:anywhere]">{thought.text}</span>
         <button
           type="button"
-          onClick={() => {
-            const d = readDump(thought.text, (t) => [asWritten(t)]);
-            if (d.items.length) upsertDeals(d.items);
-            if (d.items.length && !d.care) removeThought(thought.id);
-            else setAnswer(d);
-          }}
+          onClick={toDeals}
           className="press inline-flex h-11 shrink-0 items-center rounded-full border border-white/10 px-3 text-[12.5px] font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           В дела

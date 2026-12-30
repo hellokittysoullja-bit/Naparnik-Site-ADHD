@@ -318,6 +318,8 @@ for (const c of CASES) {
         await page.getByRole('button', { name: how }).click()
         await helped(page, c)
         await expect.poll(async () => (await memory(page)).active).toBeNull()
+        // экран под пальцем сменился: полсекунды нажатия не считаются (muteTaps)
+        await page.waitForTimeout(700)
         await back(page).click()
         await expect(page.getByRole('heading', { name: how === 'Сделал' ? 'Сделано.' : 'Отложили.' })).toBeVisible()
         // слова не пропали — но это записка, а не дело

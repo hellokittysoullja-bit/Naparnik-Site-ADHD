@@ -27,11 +27,12 @@ import {
   type Plan,
 } from "@/lib/memory";
 import { nameless } from "@/lib/break-task";
-import { careOf, type Care } from "@/lib/care";
+import type { Care } from "@/lib/care-lines";
 import { clearDraft, readDraft, saveDraft } from "@/lib/draft";
 import { focusHref, stillOpen } from "@/lib/deals";
 import { onDay } from "@/lib/plan-when";
 import { whenToday } from "@/lib/when";
+import { usePress, words } from "@/lib/words";
 import { botCalls, peekTgState } from "@/lib/tg-link";
 import {
   ISLAND_ELEMENT_NAMES,
@@ -389,11 +390,11 @@ export function HomeScreen() {
   // (canSend), здесь его не было.
   const [nameBusy, setNameBusy] = useState(false);
   const [nameCare, setNameCare] = useState<Care | null>(null);
-  async function giveName(name: string) {
-    const trimmed = name.trim();
+  const giveName = usePress(async () => {
+    const trimmed = nameDraft.trim();
     if (!trimmed || nameBusy) return;
     // беда вместо имени — помощь под полем, именем кота эти слова не становятся (№50)
-    const care = careOf(trimmed);
+    const care = words().careOf(trimmed);
     setNameCare(care);
     if (care) return;
     setNameBusy(true);
@@ -406,7 +407,7 @@ export function HomeScreen() {
     } finally {
       setNameBusy(false);
     }
-  }
+  });
 
   // Проактивные весточки: «он пишет первым», когда приложение закрыто.
   // Работает только там, где браузер это умеет (установленная PWA на Chrome).
@@ -1224,7 +1225,7 @@ export function HomeScreen() {
                 className="glass flex flex-col gap-2 rounded-2xl p-3"
                 onSubmit={(e) => {
                   e.preventDefault();
-                  giveName(nameDraft);
+                  giveName();
                 }}
               >
                 <p className="font-sans text-[0.95rem] leading-relaxed">

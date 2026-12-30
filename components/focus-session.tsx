@@ -110,8 +110,9 @@ import {
   upsertDeals,
   type LivePlan,
 } from '@/lib/deals'
-import { listOf, pasteInto, takeLine } from '@/lib/dump'
-import { careOf, feelingOf, type Care } from '@/lib/care'
+import { takeLine } from '@/lib/dump-lines'
+import type { Care } from '@/lib/care-lines'
+import { pasteInto, usePress, useWords, useWordsFor } from '@/lib/words'
 import { askBreak } from '@/lib/break-client'
 import { goBack, useBackClose } from '@/lib/back-stack'
 import { clearDraft, readDraft, saveDraft } from '@/lib/draft'
@@ -332,6 +333,8 @@ function BubbleLine({ text, still }: { text: string; still: boolean }) {
 }
 
 export function FocusSession() {
+  // чем открыться, решает и сам шаг из адреса (в нём может быть беда): правила ещё едут — рисовать рано
+  if (!useWordsFor(useSearchParams().get('step') ?? '')) return null
   return (
     <FocusCatStage>
       <FocusScreens />
@@ -345,6 +348,7 @@ function FocusScreens() {
   // экран рисуется только на устройстве: первый показанный кадр — уже он (lib/first-frame.ts)
   useFirstFrameReady(true)
   useOwnTaps()
+  const { careOf, feelingOf, listOf } = useWords()
   const searchParams = useSearchParams()
   // шаг из адреса — с потолком: ссылка не должна приносить простыню на экран сессии и в память. Длинное дело едет своим
   // началом и номером, целиком оно лежит в «Делах»
@@ -1513,6 +1517,16 @@ function FocusScreens() {
     else await begin(task_, mins)
   }
 
+  /** «Начали»: правка шага заканчивается сама, разрешение на звук браузер даёт только в самом касании */
+  const pressStart = usePress(
+    () => {
+      const cur = commitEdit()
+      if (cur) void start(cur.text, cur.minutes)
+    },
+    () => sound !== 'off' && wakeAmbient(),
+  )
+  const pressBreak = usePress(() => requestBreak())
+
   /** «Поехали»: время пошло с полного числа минут */
   function go() {
     if (!waitingRef.current || finishingRef.current) return
@@ -1806,7 +1820,7 @@ function FocusScreens() {
     if (pausedAtRef.current) void pauseNoteRef.current.then((note) => keepSession(note ?? undefined))
     else void keepSession()
   }
-  function saveThought() {
+  const saveThought = usePress(() => {
     // беда — не мысль на потом: сначала помощь, слова на месте, время сессии идёт. Ещё раз то же самое — значит, записать
     const text = thought.trim()
     if (thoughtHeard.current !== text && trouble(text)) {
@@ -1816,7 +1830,7 @@ function FocusScreens() {
     keepThought()
     setThoughtSaved(true)
     window.setTimeout(() => setThoughtSaved(false), 5000)
-  }
+  })
   function answerHowWas(v: string) {
     setHowWas(v)
     if (cardIdRef.current) updateCard(cardIdRef.current, { insight: v })
@@ -2137,9 +2151,7 @@ function FocusScreens() {
               // вставленный список: поле в одну строку склеило бы его строки в одно дело
               onPaste={(e) => pasteInto(e, typeTask)}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229 && task.trim()) {
-                  void start()
-                }
+                if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229 && task.trim()) pressStart()
               }}
               aria-label="Первый шаг"
               enterKeyHint="go"
@@ -2157,7 +2169,7 @@ function FocusScreens() {
                   обводка, бортик, нажатие (владелец 17.11); размер прежний */}
               <button
                 type="button"
-                onClick={() => requestBreak()}
+                onClick={pressBreak}
                 disabled={busy}
                 className="note-btn note-btn-go focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring !px-4 !text-sm"
               >
@@ -2187,7 +2199,7 @@ function FocusScreens() {
               Сейчас не вышло раздробить.
               <button
                 type="button"
-                onClick={() => requestBreak()}
+                onClick={pressBreak}
                 className="press inline-flex min-h-11 items-center font-semibold text-primary underline-offset-4 hover:underline"
               >
                 Ещё раз
@@ -2241,10 +2253,7 @@ function FocusScreens() {
             <motion.div className="min-w-0 flex-1" whileTap={reducedMotion ? undefined : { scale: 0.96 }}>
               <Button
                 size="lg"
-                onClick={() => {
-                  const cur = commitEdit()
-                  if (cur) void start(cur.text, cur.minutes)
-                }}
+                onClick={pressStart}
                 disabled={!task.trim() || busy || staging}
                 className="h-14 w-full text-[17px]"
               >

@@ -1,9 +1,9 @@
-import { CRISIS_REPLY } from './ai/crisis'
 import { dangerOf } from './ai/guards/input'
 import { careVariants, mend } from './ai/guards/mend'
 import { matchVariants } from './ai/guards/normalize'
 import { once, rule, word } from './ai/guards/rule'
-import { troubleIn, type TroubleKey } from './care-rules'
+import { CARE, type Care, type CareKey } from './care-lines'
+import { troubleIn } from './care-rules'
 import { whenIdle } from './idle'
 
 /**
@@ -16,26 +16,7 @@ import { whenIdle } from './idle'
  * срабатывание закрыло бы человеку «Позвонить на горячую линию банка», поэтому прогон — по всей базе дел, синонимам и шагам
  * (tests/unit/care.test.ts), а беда сотнями способов — tests/fixtures/trouble.ts.
  */
-export type CareKey = 'life' | TroubleKey
-export type Care = {
-  key: CareKey
-  /** слова кота; *слово* — акцент. Номер всегда в самих словах: в боте и в переписке кнопки может не быть */
-  line: string
-  /** куда звонить, первый номер — главный */
-  calls: readonly string[]
-}
-
-export const CARE: Readonly<Record<CareKey, Care>> = {
-  life: { key: 'life', line: CRISIS_REPLY, calls: ['112'] },
-  '103': { key: '103', line: 'Звони *103* или *112* прямо сейчас. Скажи адрес и что случилось. Не клади трубку, пока не разрешат.', calls: ['103', '112'] },
-  '101': { key: '101', line: 'Выйди в безопасное место и звони *101* или *112*. Скажи адрес и что горит.', calls: ['101', '112'] },
-  '102': { key: '102', line: 'Звони *102* или *112* прямо сейчас. Скажи адрес и что происходит.', calls: ['102', '112'] },
-  '104': { key: '104', line: 'Не включай свет и огонь. Открой окна, выйди и звони *104* или *112* уже с улицы.', calls: ['104', '112'] },
-  '112': { key: '112', line: 'Звони *112* прямо сейчас. Скажи, где ты и что случилось. Не клади трубку, пока не разрешат.', calls: ['112'] },
-  harm: { key: 'harm', line: 'Это не твоя вина. Если опасно прямо сейчас, уйди туда, где безопасно, и звони *102* или *112*. Скажи адрес и что происходит.', calls: ['102', '112'] },
-  lost: { key: 'lost', line: 'Звони *112* прямо сейчас. Скажи, кого, где и когда видели в последний раз и во что человек одет.', calls: ['112', '102'] },
-  rage: { key: 'rage', line: 'Слышу, как *накипело*. Отойди туда, где никого нет, и сделай длинный выдох. Если боишься сорваться, звони *112*.', calls: ['112'] },
-}
+export { CARE, careByKey, careText, callsIn, type Care, type CareKey } from './care-lines'
 
 const B = String.raw`(?<!\p{L})`
 const E = String.raw`(?!\p{L})`
@@ -73,22 +54,6 @@ export function careOf(text: string): Care | null {
     if (key) return CARE[key]
   }
   return danger === 'heavy' ? CARE.life : null
-}
-
-export function careByKey(key: string | null | undefined): Care | null {
-  return key && Object.hasOwn(CARE, key) ? CARE[key as CareKey] : null
-}
-
-/** те же слова без разметки: бот и другие места, где *акцента* нет */
-export const careText = (c: Care) => c.line.replace(/\*/g, '')
-
-/** по реплике кота — куда звонить: кнопки под проверенным ответом в переписке, и у старых сообщений тоже */
-export function callsIn(reply: string): readonly string[] {
-  const t = reply.replace(/\*/g, '')
-  const known = Object.values(CARE).find((c) => t.includes(careText(c)))
-  if (known) return known.calls
-  // текст ответа когда-нибудь поправят, а старые сообщения в переписке останутся: номер берём из самих слов
-  return /(?<!\p{L})(?:по|на)?(?:звон|звонк|набер|набра)/iu.test(t) ? [...new Set(t.match(/(?<!\d)(?:112|10[1-4])(?!\d)/g) ?? [])].slice(0, 2) : []
 }
 
 // ——— Чувства: не беда, но и не дело ———

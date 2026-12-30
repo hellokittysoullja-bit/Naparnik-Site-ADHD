@@ -6,10 +6,10 @@ import { useRouter } from "next/navigation";
 import { PawPrint, Sprout, Zap } from "lucide-react";
 import { focusHref, inField, keepWhole, upsertDeals } from "@/lib/deals";
 import { BREAK_TOO_SHORT, breakable, startOf } from "@/lib/break-task";
-import { careOf, isFeeling, type Care } from "@/lib/care";
+import type { Care } from "@/lib/care-lines";
 import { useBackClose } from "@/lib/back-stack";
 import { clearDraft, readDraft, saveDraft } from "@/lib/draft";
-import { pasteInto, splitDump } from "@/lib/dump";
+import { pasteInto, usePress, useWords } from "@/lib/words";
 import { NightScene } from "@/components/landing/night-scene";
 import { Knoll, Moon } from "@/components/hero-scene";
 import { MascotDoll } from "@/components/mascot-doll";
@@ -107,9 +107,10 @@ export function HomeCamp() {
   const hint = data ? homeHint(profile) : null;
   // пустое поле — дробится дело из ответов знакомства (сфера + помеха), чтобы кнопка никогда не вела в никуда
   // Этап 2 (research/24 A №5): можно вывалить несколько дел через запятую — кот берёт первое сейчас, остальные кладёт в «Дела»
-  const parts = useMemo(() => inField(text, splitDump), [text]);
+  const words = useWords();
+  const parts = useMemo(() => inField(text, words.splitDump), [text, words]);
   // «курсовая, устал как собака»: чувство — не дело, в «Дела» не ложится и не считается
-  const dump = useMemo(() => parts.filter((d) => !isFeeling(d)), [parts]);
+  const dump = useMemo(() => parts.filter((d) => !words.isFeeling(d)), [parts, words]);
   const many = dump.length > 1;
   const target = (parts.length > 1 && dump[0]) || text.trim() || homeFallbackTask(sphere, profile);
   const href = target ? breakHref(target) : "/app/session";
@@ -125,7 +126,7 @@ export function HomeCamp() {
     if (el instanceof HTMLElement) el.blur();
   };
   const trouble = () => {
-    const care = careOf(text);
+    const care = words.careOf(text);
     if (!care) return false;
     leaveField();
     setHelp(care);
@@ -133,14 +134,20 @@ export function HomeCamp() {
   };
   // «Разломать на шаг»: клавиатура закрывается сразу, и следующий кадр — уже Фокус с поленом, без промежуточных кадров
   // и наплывов (17.11, владелец: «сразу без доп кадров должен быть кадр с бревном»)
-  const go = () => {
+  const go = usePress(() => {
     if (trouble()) return;
     if (!canBreak) return setTooShort(true);
     if (many) upsertDeals(dump.slice(1));
     clearDraft("home");
     leaveField();
     router.push(focusHref(target, { break: 1 }));
-  };
+  });
+  // беда — помощь, а не вопросы мастера (№50); длинное дело ложится в «Дела» целиком, как у «Разломать»
+  const goStuck = usePress(() => {
+    if (trouble()) return;
+    if (text.trim()) keepWhole(target);
+    router.push(stuckHref);
+  });
 
   return (
     <main className="relative h-dvh overflow-hidden">
@@ -303,11 +310,8 @@ export function HomeCamp() {
             <Link
               href={stuckHref}
               onClick={(e) => {
-                // беда — помощь, а не вопросы мастера (№50); длинное дело ложится в «Дела» целиком, как у «Разломать»
                 e.preventDefault();
-                if (trouble()) return;
-                if (text.trim()) keepWhole(target);
-                router.push(stuckHref);
+                goStuck();
               }}
               onTouchStart={() => {}}
               className="btn-paper block w-full select-none rounded-[14px] outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"

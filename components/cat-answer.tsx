@@ -3,7 +3,7 @@
 import { useEffect, useRef } from 'react'
 import { CallButtons } from '@/components/call-buttons'
 import { EmphasisText } from '@/components/emphasis-text'
-import type { Care } from '@/lib/care'
+import type { Care } from '@/lib/care-lines'
 import { useReducedMotion } from '@/lib/reduced-motion'
 import { cn } from '@/lib/utils'
 

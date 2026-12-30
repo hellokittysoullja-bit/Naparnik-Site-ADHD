@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
-import { CARE, type CareKey } from '@/lib/care'
-import { DUMP_MAX, readDump, type Dump } from '@/lib/dump'
+import { CARE, type CareKey } from '@/lib/care-lines'
+import { DUMP_MAX, type Dump } from '@/lib/dump-lines'
+import { useWords } from '@/lib/words'
 
 /** человек дописал: раньше этого слова кота под полем мигали бы на каждой букве */
 const PAUSE_MS = 350
@@ -14,7 +15,8 @@ const texts = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => 
  */
 export function useCompiled(raw: string): Dump & { settled: boolean } {
   const text = raw.slice(0, DUMP_MAX).trim()
-  const local = useMemo(() => readDump(text), [text])
+  const { readDump } = useWords()
+  const local = useMemo(() => readDump(text), [text, readDump])
   const [answer, setAnswer] = useState<{ text: string; dump: Dump | null } | null>(null)
   useEffect(() => {
     if (!text) return

@@ -1,6 +1,7 @@
 import { startOf } from '@/lib/break-task'
-import { CARE, callsIn, careByKey, careOf, feelingOf, type Care } from '@/lib/care'
+import { CARE, callsIn, careByKey, type Care } from '@/lib/care-lines'
 import { loadSimplePlan } from '@/lib/simple-plan-load'
+import { soonWords, words } from '@/lib/words'
 
 /**
  * Разломать дело с экрана — одна дверь для Фокуса, знакомства и «Подскажи» (29.12, №164). Раньше каждый экран сам ходил
@@ -45,7 +46,7 @@ async function here(ask: BreakAsk): Promise<BreakAnswer> {
     const p = mod?.simpleFiner(ask.task, ask.finer.minutes)
     return p ? { kind: 'steps', steps: zip(p), source: 'simple' } : { kind: 'lost' }
   }
-  const mood = feelingOf(ask.task)
+  const mood = words().feelingOf(ask.task)
   if (mood) return { kind: 'mood', reply: mood }
   if (!mod) return { kind: 'lost' }
   const p = mod.simplePlan(ask.task)
@@ -53,8 +54,6 @@ async function here(ask: BreakAsk): Promise<BreakAnswer> {
 }
 
 export async function askBreak(ask: BreakAsk): Promise<BreakAnswer> {
-  const care = careOf(ask.task)
-  if (care) return { kind: 'care', care }
   const stop = new AbortController()
   const abort = () => stop.abort()
   const timer = setTimeout(abort, ask.waitMs ?? WAIT_MS)
@@ -62,6 +61,9 @@ export async function askBreak(ask: BreakAsk): Promise<BreakAnswer> {
   // отменили раньше, чем спросили: события уже не будет
   if (ask.signal?.aborted) abort()
   try {
+    const care = (await soonWords()).careOf(ask.task)
+    if (care) return { kind: 'care', care }
+    stop.signal.throwIfAborted()
     const res = await fetch('/api/breakdown', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

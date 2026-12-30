@@ -11,12 +11,13 @@ import { Campfire } from "@/components/campfire";
 import { CareHelp } from "@/components/care-help";
 import { FocusScene } from "@/components/focus-scene";
 import { hapticThreshold } from "@/lib/haptics";
-import { careOf, feelingOf, isFeeling, type Care } from "@/lib/care";
+import type { Care } from "@/lib/care-lines";
 import { goBack, useBackClose } from "@/lib/back-stack";
 import { focusHref, inFull } from "@/lib/deals";
 import { clearDraft, readDraft, saveDraft } from "@/lib/draft";
 import { stuckStep, type StuckKind as Kind } from "@/lib/stuck-steps";
 import { trimLabel } from "@/lib/utils";
+import { usePress, useWords, useWordsFor } from "@/lib/words";
 
 /**
  * «Не могу начать» — мастер старта.
@@ -144,17 +145,22 @@ const DRAFT = "stuck";
 const EASE = [0.05, 0.7, 0.1, 1] as const;
 
 export function StuckWizard() {
-  const params = useSearchParams();
+  const linked = useSearchParams().get("task") ?? "";
+  // чем открыться, решает само дело из адреса (в нём может быть беда): правила ещё едут — рисовать рано
+  return useWordsFor(linked) && <Wizard linked={linked} />;
+}
+
+function Wizard({ linked }: { linked: string }) {
+  const { careOf, feelingOf, isFeeling } = useWords();
   const router = useRouter();
   const reduce = useReducedMotion();
   // дело приходит с Дома (?task=); поля «дело» на экране нет (владелец 22.11) — без дела шаг общий. Длинное дело едет
   // своим началом, целиком оно лежит в «Делах» (focusHref в lib/deals.ts)
-  const linked = params.get("task") ?? "";
   const task = useMemo(() => {
     const t = inFull(linked.trim());
     // «устал» — не дело: шага «Устал: 5 минут нарочно криво» не бывает (№53)
     return isFeeling(t) ? "" : t;
-  }, [linked]);
+  }, [linked, isFeeling]);
   // экран рисуется только на устройстве: первый показанный кадр — уже он (lib/first-frame.ts)
   useFirstFrameReady(true);
   // Беда вместо дела или вместо ответа — вместо вопросов мастера сразу помощь со звонком (№50, 51). Пришли с ней по ссылке —
@@ -244,7 +250,10 @@ export function StuckWizard() {
     if (care) setHelp(care);
     return care !== null;
   };
-  const start = () => {
+  const tell = usePress(() => {
+    if (!trouble(word)) setStage(2);
+  });
+  const start = usePress(() => {
     if (!step || !kind || trouble(step.text)) return;
     if (kind === "bored" && picked) {
       try {
@@ -265,7 +274,7 @@ export function StuckWizard() {
       /* без пропуска Фокус покажет шаг и кнопку старта */
     }
     router.push(focusHref(step.text, { d: step.minutes, auto: 1 }));
-  };
+  });
 
   let line = OPENERS[opener].ask;
   let face: MascotExpression = "listening";
@@ -370,7 +379,7 @@ export function StuckWizard() {
               className="flex flex-1 flex-col gap-3"
               onSubmit={(e) => {
                 e.preventDefault();
-                if (!trouble(word)) setStage(2);
+                tell();
               }}
             >
               <input

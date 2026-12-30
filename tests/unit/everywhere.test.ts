@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
@@ -60,6 +60,29 @@ describe('одно правило — одно место в коде', () => {
     // три загрузки без сети просто не случаются: мост Telegram, копия в сейф и простой план (его берёт askBreak с запасом)
     expect(bare.map((l) => l.split(':')[0]).sort()).toEqual(['components/memory-vault.tsx', 'components/tg-webapp.tsx', 'hooks/use-care-check.ts', 'lib/simple-plan-load.ts'])
     expect(code('hooks/use-care-check.ts')).toMatch(/lazyCode\(async \(\) => \{\s*check \?\?= \(await import\(/)
+  })
+  it('правила понимания слов не едут в первой загрузке экрана: их берут через lib/words.ts и lazyCode', () => {
+    // правила растут с каждым найденным случаем: в общем пакете каждый новый открывал бы Фокус и «Дела» позже
+    const HEAVY = ['care', 'care-rules', 'dump', 'lines', 'hangs', 'has-deal', 'remind-ask', 'scripted-companion', 'urgent', 'verb-plans', 'simple-plan', 'talk', 'words-full', 'ai/guards/said', 'ai/guards/life', 'ai/guards/mend', 'ai/guards/input'].map((f) => `lib/${f}.ts`)
+    const file = (from: string, to: string) => {
+      const base = to.startsWith('@/') ? to.slice(2) : to.startsWith('.') ? join(from, '..', to) : ''
+      return base && ['', '.ts', '.tsx', '/index.ts'].map((x) => base + x).find((p) => /\.tsx?$/.test(p) && existsSync(join(root, p)))
+    }
+    /** что файл тянет сразу: import и export … from; типы и import() не в счёт */
+    const next = (f: string) => [...code(f).matchAll(/^(?:import|export)\s+(?!type\b)(?:[^'"`;]*?\sfrom\s+)?['"]([^'"]+)['"]/gm)].map((m) => file(f, m[1])).filter((p): p is string => Boolean(p))
+    const reach = (from: string[]) => {
+      const way = new Map(from.map((f) => [f, f]))
+      for (const [f, path] of way) for (const to of next(f)) if (!way.has(to)) way.set(to, `${path} → ${to}`)
+      return way
+    }
+    // переписка сама решает, что коту можно запомнить (lib/ai/memory/write-guard.ts), и проверка ввода ей нужна сразу
+    const chat = (f: string) => /companion-chat|home-screen|app\/chat/.test(f)
+    const rest = reach(screens.filter((f) => !chat(f)))
+    const talk = reach(screens.filter(chat))
+    expect(rest.size).toBeGreaterThan(150)
+    expect(HEAVY.filter((f) => !existsSync(join(root, f)))).toEqual([])
+    expect(HEAVY.filter((f) => rest.has(f)).map((f) => rest.get(f))).toEqual([])
+    expect(HEAVY.filter((f) => talk.has(f) && !f.startsWith('lib/ai/guards/')).map((f) => talk.get(f))).toEqual([])
   })
   it('разбить дело просит только askBreak: у него срок ответа, помощь в беде и простой план без сети', () => {
     expect(having(client, /fetch\([^)]*\/api\/breakdown/)).toEqual(['lib/break-client.ts'])

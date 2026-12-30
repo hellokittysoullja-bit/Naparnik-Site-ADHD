@@ -5,9 +5,10 @@ import { useReducedMotion } from "motion/react";
 import { Check, Plus, X } from "lucide-react";
 import { CatAnswer } from "@/components/cat-answer";
 import { useBackClose } from "@/lib/back-stack";
-import { careOf, type Care } from "@/lib/care";
+import type { Care } from "@/lib/care-lines";
 import { editDeal, type Deal } from "@/lib/deals";
 import { clearDraft, readDraft, saveDraft } from "@/lib/draft";
+import { usePress, words } from "@/lib/words";
 
 /** Какое дело сейчас правят. Ушёл с экрана, не закрыв форму, — вернулся в неё же */
 export const EDITING = "edit";
@@ -85,10 +86,16 @@ export function DealEditor({ deal, onClose }: { deal: Deal; onClose: () => void 
   const [care, setCare] = useState<Care | null>(null);
   const trouble = () => {
     const wrote = [title !== deal.title ? title : "", ...steps.map((s) => (s.text === was(s)?.text ? "" : s.text))].filter(Boolean);
-    const found = wrote.map((t) => careOf(t)).find(Boolean) ?? null;
+    const found = wrote.map((t) => words().careOf(t)).find(Boolean) ?? null;
     setCare(found);
     return found !== null;
   };
+  const save = usePress(() => {
+    if (trouble()) return;
+    const r = editDeal(deal.id, title, steps.map((s) => ({ text: s.text, was: was(s) })));
+    if (r === "ok") close();
+    else setTaken(r === "taken");
+  });
   // форма выше карточки: «Готово» оказывалась под нижней панелью — подводим её в кадр целиком (не влезает — от названия)
   const formRef = useRef<HTMLFormElement>(null);
   const reduce = useReducedMotion();
@@ -104,10 +111,7 @@ export function DealEditor({ deal, onClose }: { deal: Deal; onClose: () => void 
       onKeyDown={(e) => e.key === "Escape" && close(true)}
       onSubmit={(e) => {
         e.preventDefault();
-        if (trouble()) return;
-        const r = editDeal(deal.id, title, steps.map((s) => ({ text: s.text, was: was(s) })));
-        if (r === "ok") close();
-        else setTaken(r === "taken");
+        save();
       }}
     >
       <GrowField

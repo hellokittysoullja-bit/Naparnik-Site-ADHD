@@ -116,13 +116,9 @@ describe('запрос', () => {
     stop.abort()
     await expect(p).resolves.toMatchObject({ kind: 'steps', source: 'simple' })
   })
-  it('отменили раньше, чем спросили: запрос не висит 8 секунд', async () => {
-    const seen: boolean[] = []
-    vi.stubGlobal('fetch', async (_u: string, init: RequestInit) => {
-      seen.push(init.signal!.aborted)
-      throw new DOMException('aborted', 'AbortError')
-    })
+  it('отменили раньше, чем спросили: на сервер ничего не уходит, и ждать 8 секунд нечего', async () => {
+    const spy = server(() => new Promise(() => {}))
     await expect(askBreak({ task: 'Купить хлеб', signal: AbortSignal.abort() })).resolves.toMatchObject({ kind: 'steps', source: 'simple' })
-    expect(seen).toEqual([true])
+    expect(spy).not.toHaveBeenCalled()
   })
 })

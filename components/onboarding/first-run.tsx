@@ -38,11 +38,12 @@ import { CatAsks, OPTION_HUES, Option } from '@/components/onboarding/cat-asks'
 import { HoldToStart } from '@/components/onboarding/hold-to-start'
 import { OnbBreak } from '@/components/onboarding/onb-break'
 import { focusHref, getDeals, sameIdea, upsertDeal, upsertDeals } from '@/lib/deals'
-import { listOf, pasteInto, takeLine } from '@/lib/dump'
+import { takeLine } from '@/lib/dump-lines'
 import { useBackClose } from '@/lib/back-stack'
 import { breakable } from '@/lib/break-task'
 import { askBreak, type Broken } from '@/lib/break-client'
-import { careOf, feelingOf, type Care } from '@/lib/care'
+import type { Care } from '@/lib/care-lines'
+import { pasteInto, usePress, useWords } from '@/lib/words'
 import { clearDraft, readDraft, saveDraft } from '@/lib/draft'
 import { trimLabel } from '@/lib/utils'
 import { NightScene } from '@/components/landing/night-scene'
@@ -169,6 +170,7 @@ const clock = () => performance.now()
 
 export function FirstRun() {
   const router = useRouter()
+  const { careOf, feelingOf, listOf } = useWords()
   const reduceMotion = useReducedMotion()
   // Переход внутри сайта (встроенный скрипт страницы тут не срабатывает): у кого уже есть старты, первый вопрос
   // не рисуем даже на кадр — эффект ниже сразу уводит домой
@@ -250,7 +252,7 @@ export function FirstRun() {
     setNote(null)
     setHelp(null)
   }, [state.step])
-  async function suggest() {
+  const suggest = usePress(async () => {
     if (thinking) return // кнопка остаётся доступной (фокус клавиатуры не теряется), повторное нажатие не шлёт запрос
     hapticThreshold()
     setNudge(false)
@@ -284,7 +286,7 @@ export function FirstRun() {
     catReact('happy', 'wave', 700)
     hinted.current = { title: got.title ?? typed, steps: got.steps }
     setCustom(got.steps[0].text)
-  }
+  })
 
   const buildTimer = useRef(0)
   useEffect(() => () => window.clearTimeout(buildTimer.current), [])
@@ -440,7 +442,7 @@ export function FirstRun() {
   const wantsBreak = breakMode && step === STEP_FIRST && !brk && dealText.trim() !== '' && !state.firstStep
   // в поле несколько дел (вставленный список): возьмём первое, остальные ждут в «Делах» (№67)
   const dealList = step !== STEP_FIRST || brk ? 1 : wantsBreak ? listOf(dealText).length : customOpen ? listOf(custom).length : 1
-  async function startBreak() {
+  const startBreak = usePress(async () => {
     if (trouble(dealText)) return
     // вставленный список: первое дело разламываем, остальные ждут в «Делах» (№67)
     const [t = '', ...rest] = listOf(dealText)
@@ -468,7 +470,7 @@ export function FirstRun() {
     } catch {
       /* приватный режим — после перезагрузки дело придётся вписать снова */
     }
-  }
+  })
   const chosenStep = customOpen ? custom.trim() : state.firstStep
   const sphere = SPHERES.find((x) => x.key === state.sphere)
   const hanging = HANGING.find((h) => h.key === state.hanging)
@@ -544,6 +546,10 @@ export function FirstRun() {
     go(step + 1)
   }
 
+  // правила нужны только своим словам: вопросы с вариантами их не ждут
+  const nextOwn = usePress(next)
+  const goOn = () => (step === STEP_FIRST && customOpen ? nextOwn() : next())
+
   // Модель клавиатуры radiogroup (ARIA APG): стрелки двигают фокус И выбор,
   // Tab входит в группу одной точкой (roving tabindex ниже, в Option)
   function onRadioKeys(e: React.KeyboardEvent<HTMLDivElement>) {
@@ -561,7 +567,7 @@ export function FirstRun() {
     next.click()
   }
 
-  function begin() {
+  const begin = usePress(() => {
     const label = chosenStep || steps[0]
     if (leavingRef.current || trouble(label)) return
     leavingRef.current = true
@@ -588,7 +594,7 @@ export function FirstRun() {
       () => router.push(withAttribution(href, window.location.search)),
       'session',
     )
-  }
+  })
 
   // Что говорит кот и с каким лицом — реакция на выбор, а не статичный текст. Тексты — документ владельца 10.11
   let line = ''
@@ -965,7 +971,7 @@ export function FirstRun() {
                       // вернулись в поле со своими словами — снова выбраны они, а не вариант ниже
                       onFocus={() => dealText.trim() && state.firstStep && typeDeal(dealText)}
                       onKeyDown={(e) => {
-                        if (e.key === 'Enter' && !e.nativeEvent.isComposing && dealText.trim()) void startBreak()
+                        if (e.key === 'Enter' && !e.nativeEvent.isComposing && dealText.trim()) startBreak()
                       }}
                       enterKeyHint="go"
                       aria-label="Своё дело"
@@ -1037,7 +1043,7 @@ export function FirstRun() {
                           })
                         }
                         onKeyDown={(e) => {
-                          if (e.key === 'Enter' && !e.nativeEvent.isComposing && custom.trim()) next()
+                          if (e.key === 'Enter' && !e.nativeEvent.isComposing && custom.trim()) goOn()
                         }}
                         enterKeyHint="next"
                         aria-label="Свой первый шаг"
@@ -1101,9 +1107,9 @@ export function FirstRun() {
           <button
             type="button"
             onClick={() => {
-              if (wantsBreak) void startBreak()
+              if (wantsBreak) startBreak()
               else if (breakMode && step === STEP_FIRST && brk && !brk.done) return
-              else next()
+              else goOn()
             }}
             onTouchStart={() => {}}
             data-idle={(canContinue || wantsBreak) && !building && !(breakMode && step === STEP_FIRST && brk && !brk.done) ? undefined : ''}

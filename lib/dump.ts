@@ -1,6 +1,6 @@
-import type { ClipboardEvent } from 'react'
-import { nameless, startOf } from './break-task'
-import { careOf, feelingOf, isFeeling, type CareKey } from './care'
+import { nameless } from './break-task'
+import { careOf, feelingOf, isFeeling } from './care'
+import { DUMP_MAX, NO_DEALS, type Dump } from './dump-lines'
 import { goesOn, hangs, leads } from './hangs'
 import { startsWithVerb } from './infinitive'
 import { DOT, LIST_MARK, MORE, dress, goesWith, hideGroups, isMarked, markMessages, partsOf } from './lines'
@@ -10,11 +10,10 @@ import { DOT, LIST_MARK, MORE, dress, goesWith, hideGroups, isMarked, markMessag
  * либо становится делом, либо ложится как написана; не ложатся только чувства, приветствия и беда — на них отвечает кот.
  *
  * Здесь — то, что работает прямо в телефоне, без сети: деление по знакам (`splitDump`) и общий вход (`readDump`), который
- * держит правило для любого разбора. Точнее делит сервер (lib/ai/agents/compile.ts), вход у него тот же.
+ * держит правило для любого разбора. Точнее делит сервер (lib/ai/agents/compile.ts), вход у него тот же. Экраны берут его
+ * через lib/words.ts: правила едут следом за первым кадром.
  */
-
-/** Сколько знаков разбираем за раз. Длиннее — хвост остаётся в поле (`cutDump`), а не обрезается молча */
-export const DUMP_MAX = 4000
+export { DUMP_MAX, NO_DEALS, cutDump, takeLine, type Dump } from './dump-lines'
 
 /** приветствия и благодарности: ни дело, ни его часть */
 export const HELLO =
@@ -47,23 +46,12 @@ export function pastedList(said: string, value: string, from: number | null, to:
   if (!/\S\s*\n\s*\S/.test(markMessages(said))) return null
   return value.slice(0, from ?? value.length) + inOneLine(said) + value.slice(to ?? value.length)
 }
-/** Обработчик вставки для полей «одно дело»: Дом, Фокус, знакомство */
-export function pasteInto(e: ClipboardEvent<HTMLInputElement>, set: (v: string) => void): void {
-  const { value, selectionStart, selectionEnd } = e.currentTarget
-  const list = pastedList(e.clipboardData.getData('text'), value, selectionStart, selectionEnd)
-  if (list === null) return
-  e.preventDefault()
-  set(list)
-}
 /** Что лежит в таком поле: первое дело — сейчас, остальные ждут в «Делах» (№67) */
 export const listOf = (text: string): string[] => {
   const all = fromChat(text).split(/;\s+/).map((t) => t.trim()).filter(Boolean)
   const deals = all.filter((t) => !isFeeling(t))
   return deals.length ? deals : all.slice(0, 1)
 }
-/** Реплика кота, когда в поле несколько дел */
-export const takeLine = (n: number) => `Возьму *первое*. Остальное (${n - 1}) положу в *Дела*.`
-
 /** Деталь дела, а не новое дело: срок, день, количество, номер, адрес — «презентация, 10 слайдов, до завтра» */
 const DAY = '(?:сегодня|завтра|послезавтра|утром|днём|днем|вечером|ночью|(?:в|во|до|к|ко)\\s+(?:завтра|послезавтра|сегодня|конц[аеу]|понедельник|вторник|сред|четверг|пятниц|суббот|воскресень)[а-яё]*)'
 const DETAIL = new RegExp(
@@ -156,18 +144,6 @@ export function splitDump(text: string): string[] {
   return out
 }
 
-export type Dump = {
-  items: string[]
-  /** слова кота: текст — чувство, беда или приветствие, класть нечего (или рядом с делами стоит беда) */
-  reply?: string
-  /** беда: рядом с ответом — кнопки звонка */
-  care?: CareKey
-  /** слова о беде: делом они не станут, но и не пропадут — остаются в поле */
-  left?: string
-}
-/** Класть нечего, а текст есть: кот говорит почему, а не прячет кнопку */
-export const NO_DEALS = 'Слышу тебя. Дела тут пока *нет*, и это нормально. Появится, пиши сюда.'
-
 /**
  * Один вход для любого разбора. Беда не становится делом, остальные дела из того же текста рядом остаются; чувство —
  * тёплая строка. Пустой список без слов кота невозможен: либо записи, либо понятно, почему их нет
@@ -191,15 +167,4 @@ export function readDump(text: string, parse: (t: string) => string[] = splitDum
   const mood = feelingOf(t)
   if (mood) return { items, reply: mood }
   return items.length ? { items } : { items: [], reply: NO_DEALS }
-}
-
-/**
- * Длинный текст — по частям: что разбираем сейчас и что останется в поле после «Положить». Граница — конец строки или фразы
- */
-export function cutDump(text: string): [now: string, later: string] {
-  if (text.length <= DUMP_MAX) return [text, '']
-  const head = text.slice(0, DUMP_MAX)
-  const at = Math.max(head.lastIndexOf('\n'), head.search(/[.,;!?]\s[^.,;!?]*$/))
-  const cut = at > DUMP_MAX / 2 ? at + 1 : startOf(text, DUMP_MAX).length
-  return [text.slice(0, cut), text.slice(cut).replace(/^\s+/, '')]
 }

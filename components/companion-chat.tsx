@@ -41,15 +41,14 @@ import {
   type MemoryContext,
 } from '@/lib/memory'
 import { planDate } from '@/lib/when'
-import { saidWhen } from '@/lib/remind-ask'
 import { focusHref } from '@/lib/deals'
-import { aboutReminders, scriptedReply } from '@/lib/scripted-companion'
 import { loadSimplePlan } from '@/lib/simple-plan-load'
 import { buildSuggestions } from '@/lib/chat-chips'
 import { fitMessages } from '@/lib/chat-fit'
 import { plainText } from '@/lib/emphasis'
-import { CARE, callsIn, careOf } from '@/lib/care'
-import { checkInput } from '@/lib/ai/guards/input'
+import { CARE, callsIn } from '@/lib/care-lines'
+import { lazyCode } from '@/lib/lazy-part'
+import { plain, soon } from '@/lib/words'
 import { CallButtons } from '@/components/call-buttons'
 import { archiveMessages, searchArchive } from '@/lib/chat-archive'
 import { RECALL_NONE, rawRecall } from '@/lib/ai/memory/recall-text'
@@ -60,11 +59,17 @@ import { enforceExplicitMemory, hiddenFromModel, pendingUserTurns, purgeForgotte
 import { factKey } from '@/lib/ai/memory/fact-key'
 
 const MEMORY_IDLE_MS = 90_000
+/** ни сети, ни правил: слова человека уже в переписке, терять нечего */
+const NO_LINK = 'Связь пропала. Я рядом, а твои слова уже *здесь*. Напиши ещё раз, когда сеть вернётся.'
 import { TOOL_REFUSED, memoryInput, recallInput, rememberFactInput, savePlanInput, startFocusInput, tools } from '@/lib/ai/tools/catalog'
 import { toFactOp } from '@/lib/ai/memory/policy'
 import { coerceToolInput } from '@/lib/ai/tools/registry'
 import { useClientMount } from '@/hooks/use-client-mount'
 import type { UIMessage } from 'ai'
+
+/** что кот отвечает сам, без модели: правила едут следом за первым кадром (lib/words.ts) */
+let talk: typeof import('@/lib/talk') | null = null
+const getTalk = lazyCode(async () => (talk ??= await import('@/lib/talk')))
 
 type CompanionChatProps = {
   mode: 'companion' | 'focus'
@@ -229,7 +234,7 @@ export function CompanionChat({
     // напарник отвечает скриптовым мозгом из своей памяти. Никогда не молчит.
     async onError() {
       // «меня укусила собака»: шаги на эту минуту лежат в куске простых планов, он уже скачан в простое (lib/simple-plan-load.ts)
-      const urgent = await loadSimplePlan().then((m) => m.urgentPlan, () => undefined)
+      const [, urgent] = await Promise.all([soon(getTalk), loadSimplePlan().then((m) => m.urgentPlan, () => undefined)])
       setMessages((prev) => {
         const lastUser = [...prev].reverse().find((m) => m.role === 'user')
         const userText =
@@ -243,8 +248,8 @@ export function CompanionChat({
           .filter((m) => m.role === 'user')
           .slice(-2)
           .map((m) => m.parts.map((p) => (p.type === 'text' ? p.text : '')).join(' '))
-        const care = careOf(userText) ?? (checkInput(lastTwo).crisis ? CARE.life : null)
-        const reply = care ? { text: care.line } : scriptedReply(userText, memoryRef.current, new Date().getHours(), botCalls(), urgent)
+        const care = (talk ?? plain).careOf(userText) ?? (talk?.checkInput(lastTwo).crisis ? CARE.life : null)
+        const reply = care ? { text: care.line } : talk ? talk.scriptedReply(userText, memoryRef.current, new Date().getHours(), botCalls(), urgent) : { text: NO_LINK }
 
         const parts: (typeof prev)[number]['parts'] = [{ type: 'text', text: reply.text }]
         if ('startStep' in reply && reply.startStep) {
@@ -288,7 +293,9 @@ export function CompanionChat({
         if (!parsed.success) return done(false)
         const { task, firstStep, startTime } = parsed.data
         // «напомни сегодня в шесть» — модель могла оставить от этого только «18:00»: день берём из слов человека (№2)
-        savePlan({ task, firstStep, startTime, forDate: planDate(startTime, new Date(), saidWhen(lastUserTextRef.current)) })
+        const said = lastUserTextRef.current
+        soon(getTalk)
+          .then(() => savePlan({ task, firstStep, startTime, forDate: planDate(startTime, new Date(), talk ? talk.saidWhen(said) : said) }))
           .then(async () => {
             const fresh = await buildMemoryContext()
             memoryRef.current = fresh
@@ -553,13 +560,21 @@ export function CompanionChat({
    * происходит на монтировании, новая реплика — всегда позже.
    */
   const initialPhaseOverRef = useRef(false)
+  // правила едут сразу за первым кадром; первая реплика раньше них ждёт доли секунды, второе нажатие её не повторит
+  const [held, setHeld] = useState(false)
+  useEffect(() => void getTalk().catch(() => {}), [])
   // человек сам нажал «отправить» — это уже разговор, сколько бы ни прошло: набранное ждёт в поле с прошлого раза, и ответ
   // с кнопкой звонка уезжал под поле ввода
   // said — слова самого человека, без цитаты, на которую он отвечает
-  const say = (text: string, said = text) => {
+  const say = async (text: string, said = text) => {
     initialPhaseOverRef.current = true
+    if (!talk) {
+      setHeld(true)
+      await soon(getTalk)
+      setHeld(false)
+    }
     // «напомни завтра в 10»: умеет ли кто-то позвать, знает код, а не модель, поэтому и отвечает он, сразу и без сети (№165)
-    const own = careOf(said) ? null : aboutReminders(said, botCalls())
+    const own = !talk || talk.careOf(said) ? null : talk.aboutReminders(said, botCalls())
     if (!own) return void sendMessage({ text })
     const id = Date.now()
     setMessages((prev) => [
@@ -785,7 +800,7 @@ export function CompanionChat({
   }, [speaking])
 
   // После скриптового ответа статус может быть 'error' — чат должен жить дальше
-  const canSend = status === 'ready' || status === 'error'
+  const canSend = !held && (status === 'ready' || status === 'error')
   // Отправка из ChatComposer. Стабильная ссылка (через ref): поле не перерисовывается от каждого куска ответа.
   // Цитату передаём модели как контекст, а не как украшение в UI: ответ «на это» бессмыслен, если напарник не
   // знает, на что именно.
