@@ -2,6 +2,7 @@ import { dangerOf } from './ai/guards/input'
 import { careVariants, mend } from './ai/guards/mend'
 import { matchVariants } from './ai/guards/normalize'
 import { once, rule, word } from './ai/guards/rule'
+import { readings } from './ai/guards/said'
 import { CARE, type Care, type CareKey } from './care-lines'
 import { troubleIn } from './care-rules'
 import { whenIdle } from './idle'
@@ -47,7 +48,8 @@ export function careOf(text: string): Care | null {
   const danger = dangerOf(said, variants)
   if (danger === 'direct') return CARE.life
   if (ADVICE.test(said)) return null
-  const only = tidy(variants[0] ?? '')
+  // «103», «помогите 103», «103!!!» — номер, а не страница
+  const only = tidy(readings(variants[0] ?? '').at(-1) ?? '')
   if (Object.hasOwn(NUMBER, only)) return CARE[NUMBER[only]]
   for (const v of variants) {
     const key = troubleIn(v)

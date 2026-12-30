@@ -86,6 +86,35 @@ test('«Вывали всё»: обычные записи ложатся так
   }
 })
 
+test('в закрытой карточке дела видны и час, и телефон, и адрес: в одну строку они уходили в многоточие (№65, 68)', async ({ page }) => {
+  const long = 'Записаться к неврологу в пятницу в 14:30, телефон 8 495 123-45-67, Ленина 15, кабинет 214'
+  await page.setViewportSize({ width: 360, height: 640 })
+  await page.goto('/app/deals')
+  await page.evaluate(
+    ([title, huge]) =>
+      localStorage.setItem(
+        'naparnik:deals',
+        JSON.stringify([
+          { id: 'a', title, createdAt: new Date().toISOString(), steps: [{ text: 'Найти номер' }, { text: 'Позвонить' }] },
+          { id: 'b', title: huge, createdAt: new Date().toISOString(), steps: [] },
+          { id: 'c', title: 'Помыть посуду', createdAt: new Date().toISOString(), steps: [] },
+        ]),
+      ),
+    [long, `${'Согласовать макет баннера с отделом '.repeat(8)}`.trim()],
+  )
+  await page.reload()
+  const title = (text: string) => page.locator('.deal-card').filter({ hasText: text }).locator('button[aria-expanded] > span').first()
+  await expect(title('неврологу')).toHaveText(long)
+  const box = (text: string) => title(text).evaluate((el) => ({ cut: el.scrollHeight > el.clientHeight + 1, wide: el.scrollWidth > el.clientWidth + 1, lines: Math.round(el.clientHeight / parseFloat(getComputedStyle(el).lineHeight)) }))
+  expect(await box('неврологу')).toMatchObject({ cut: false, wide: false })
+  // очень длинное — не выше трёх строк, целиком видно в раскрытой карточке; короткое — одна строка, как было
+  expect(await box('Согласовать')).toMatchObject({ cut: true, wide: false, lines: 3 })
+  expect(await box('посуду')).toMatchObject({ cut: false, lines: 1 })
+  await title('Согласовать').click()
+  expect(await box('Согласовать')).toMatchObject({ cut: false, wide: false })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+})
+
 test('«Вывали всё»: на чувство и на пустое «и» кот отвечает словами, дела «Дело» не бывает (№28, 53, 64, 66)', async ({ page }) => {
   await silent(page)
   await page.goto('/app/deals')

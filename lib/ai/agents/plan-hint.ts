@@ -1,6 +1,6 @@
 import { dataBlock } from '../context'
-import { urgentIn, urgentPlan } from '@/lib/urgent'
-import { readyPlan } from './breakdown'
+import { urgentPlan } from '@/lib/urgent'
+import { readyPlan, urgentWins } from './breakdown'
 
 /**
  * Готовый план из базы (7948 дел, research/27-breakdown) — коту в разговоре, без модели и без лишнего хода.
@@ -51,7 +51,7 @@ export function findPlan(text: string): PlanHint | null {
   for (const c of planCandidates(text)) {
     const hit = readyPlan(c)
     // «удалила переписку, что делать» — случилось, а не дело «Удалить переписку»
-    if (!hit || hit.typo || (urgentIn(c) && !urgentIn(hit.title))) continue
+    if (!hit || hit.typo || urgentWins(c, hit.title)) continue
     return { title: hit.title, steps: [...hit.value.steps], minutes: [...(hit.value.minutes ?? [])] }
   }
   // случилось что-то прямо сейчас («меня укусила собака»): коту — выверенный план, а не память модели (lib/urgent.ts)

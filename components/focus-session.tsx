@@ -312,7 +312,7 @@ function BubbleLine({ text, still }: { text: string; still: boolean }) {
   return (
     <motion.span
       key={text}
-      className="block"
+      className="block whitespace-pre-line"
       initial={still || text === first ? false : { opacity: 0.35 }}
       animate={{ opacity: 1 }}
       transition={{ duration: 0.18, ease: [0.05, 0.7, 0.1, 1] }}
@@ -603,7 +603,7 @@ function FocusScreens() {
     const n = list.length
     // квитанция в две строки при любой ширине: «остальное — в Делах» и так видно строкой «ещё N — ждут в Делах»
     // простой план (нейросеть или сеть молчит) — честно: его легко поправить кнопкой «Своими словами» (№164)
-    setReceipt(simple ? 'Разломал *по-простому*. Поправь, что не так.' : `Разломал на ${n} ${plural(n, 'шаг', 'шага', 'шагов')}. Начнём *с первого шага*!`)
+    setReceipt(simple ? 'Разломал *по-простому*.\nПоправь, что не так.' : `Разломал на ${n} ${plural(n, 'шаг', 'шага', 'шагов')}. Начнём *с первого шага*!`)
     if (!reducedMotion) {
       setSplit(false)
       setReveal({ task: source, nth: nextBreakCount(), fromWait })
@@ -2515,10 +2515,10 @@ function FocusScreens() {
         <div className="flex w-full flex-col gap-2">
           <Button
             size="lg"
-            className="h-auto min-h-14 py-3 text-[17px] whitespace-normal"
+            className="h-auto min-h-14 py-3 text-[17px] text-balance whitespace-normal"
             onClick={() => goNext()}
           >
-            {nextUp.step ? `Продолжим: «${trimLabel(nextUp.step, 40)}»${nextUp.split ? '' : ` · ${nextUp.minutes} мин`}` : 'Продолжим'}
+            {nextUp.step ? `Продолжим: «${trimLabel(nextUp.step, 40)}»${nextUp.split ? '' : `\u00a0·\u00a0${nextUp.minutes}\u00a0мин`}` : 'Продолжим'}
           </Button>
           <Button
             variant="ghost"

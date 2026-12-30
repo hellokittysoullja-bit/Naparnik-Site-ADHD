@@ -12,6 +12,7 @@ import { buildMatcher, normalize } from './breakdown-match'
 import { dangerIn, dangerPlan, safePlan } from './breakdown-danger'
 import { lemmas } from './russian-words'
 import { careOf, feelingOf, type CareKey } from '@/lib/care'
+import { startsWithVerb } from '@/lib/infinitive'
 import { coresOf } from '@/lib/lines'
 import { knowsVerb, simpleFiner, simplePlan } from '@/lib/simple-plan'
 import { ALL_TEMPLATES } from '@/lib/templates'
@@ -60,14 +61,18 @@ export function readyPlan(task: string) {
  * План, который известен без модели, — одна дверь для разбивки, «Не могу начать», «Оценить время», переписки и бота (29.12).
  * Случилось что-то («укусила собака») — план на эту минуту (lib/urgent.ts), если сама база не знает именно этот случай
  * («потерял паспорт»): поиск по базе переводит прошедшее время в дело, и «удалила переписку» становилась планом
- * «Удалить переписку». Опасное своими руками — путь к мастеру или врачу
+ * «Удалить переписку». Записано делом («обработать рану») — у базы свой, выверенный план, и он главнее (30.12). Опасное своими
+ * руками — путь к мастеру или врачу
  */
+/** срочный план важнее дела базы: случилось, а не задумано, и сама база не про этот случай */
+export const urgentWins = (task: string, title: string) => !startsWithVerb(task) && urgentIn(task) !== null && urgentIn(title) === null
+
 export type KnownPlan = Ready & { title: string; typo: boolean; from: 'base' | 'urgent' | 'danger' }
 export function knownPlan(task: string): KnownPlan | null {
   const hit = readyPlan(task)
-  const now = urgentPlan(task)
-  if (hit && (!now || urgentIn(hit.title))) return { ...hit.value, title: hit.title, typo: hit.typo, from: 'base' }
+  if (hit && !urgentWins(task, hit.title)) return { ...hit.value, title: hit.title, typo: hit.typo, from: 'base' }
   const own = { title: ownWords(task), typo: false }
+  const now = urgentPlan(task)
   if (now) return { steps: now.steps, minutes: now.minutes, ...own, from: 'urgent' }
   const danger = dangerPlan(task)
   return danger && { steps: danger.steps, minutes: danger.minutes, ...own, from: 'danger' }

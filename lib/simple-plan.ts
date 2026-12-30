@@ -1,4 +1,4 @@
-import { dangerPlan, safePlan, type Danger } from '@/lib/ai/agents/breakdown-danger'
+import { ON_PAPER, dangerPlan, safePlan, type Danger } from '@/lib/ai/agents/breakdown-danger'
 import { nameless } from '@/lib/break-task'
 import { coresOf } from '@/lib/lines'
 import { urgentPlan } from '@/lib/urgent'
@@ -16,7 +16,8 @@ export type SimplePlan = { steps: string[]; minutes: number[] }
 /** Простой план не знает подробностей дела: руками рядом с током, газом и высотой — только мастер, даже когда правило
  * опасного не узнало дело («зашаманить проводку»). Купить провод или позвонить газовщикам это не мешает */
 const NEAR: readonly (readonly [Danger, RegExp])[] = [
-  ['gas', / (?:газ|газов\p{L}*|газом|пропан\p{L}*) /u],
+  ['gas', / (?:газа?|газов\p{L}*|газом|пропан\p{L}*) /u],
+  ['pit', / (?:колод(?:ец|ца|це|цем|цы)|септик\p{L}*|выгребн\p{L}*) /u],
   ['electric', / (?:провод(?:а|ов|ам|ами|к\p{L}*)?|кабел\p{L}*|розет\p{L}*|электр\p{L}*|щит(?:ок|к\p{L}*)|люстр\p{L}*|выключател\p{L}*|220) /u],
   ['device', / (?:бойлер\p{L}*|водонагревател\p{L}*|микроволнов\p{L}*|трансформатор\p{L}*) /u],
   ['height', / (?:крыш\p{L}*|кровл\p{L}*|карниз\p{L}* дома|фасад\p{L}*|дымоход\p{L}*|на высоте) /u],
@@ -24,11 +25,16 @@ const NEAR: readonly (readonly [Danger, RegExp])[] = [
   ['doctor', / (?:болит|болят|(?:за|раз)болел\p{L}*|тошнит|рвет|вырвало|голова кружится|кружится голова|температура|температурит|знобит|кашляю|кашляет|кашель|насморк|перелом|вывих\p{L}*|подвернул\p{L}*|растяжение|ушиб\p{L}*|об[жо]ж?ег\p{L}*|обожг\p{L}*|ожог|порезал(?:ся|ась)?|укусил[аи]?|укус|немеет|немеют|онемел\p{L}*|отравил(?:ся|ась|ись)|отравление|давление (?:скачет|высокое|низкое|упало|поднялось|\p{N}+)|сыпь|понос|диарея|запор|воспалил\p{L}*|гноится|опухл[аио]|опух) /u],
   ['doctor', / сломал[аи]? (?:\p{L}+ )?(?:рук|ног(?!о?т)|пал[еь]ц|ребр|ключиц|нос|зуб|запясть|лодыжк)\p{L}* | (?:перепутал|выпил|принял)[аи]? (?:\p{L}+ )?(?:лекарств|таблет|доз)\p{L}* /u],
 ]
-const BY_HAND = new Set(['general', 'setup', 'fix', 'make', 'sort', 'check', 'finish', 'cancel', 'gather', 'tiny', 'sortout'])
+const BY_HAND = new Set(['general', 'setup', 'fix', 'make', 'sort', 'check', 'finish', 'cancel', 'gather', 'tiny', 'sortout', 'mend', 'batch'])
+/** помыть люстру и газовую плиту можно самому, а чистить дымоход — нет; «пережить отравление» — это врач, а не «побыть без спешки» */
+const ONLY: Readonly<Record<string, readonly Danger[]>> = { clean: ['height', 'pit'], calm: ['doctor'], rest: ['doctor'] }
 const nearDanger = (task: string): Danger | null => {
-  if (!BY_HAND.has(simpleKind(task))) return null
+  const kind = simpleKind(task)
+  const only = ONLY[kind]
+  if (!only && !BY_HAND.has(kind)) return null
   const t = ` ${task.toLowerCase().replace(/ё/g, 'е').replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `
-  return NEAR.find(([, re]) => re.test(t))?.[0] ?? null
+  if (ON_PAPER.test(t)) return null
+  return NEAR.find(([danger, re]) => (!only || only.includes(danger)) && re.test(t))?.[0] ?? null
 }
 
 export function simplePlan(task: string): SimplePlan | null {

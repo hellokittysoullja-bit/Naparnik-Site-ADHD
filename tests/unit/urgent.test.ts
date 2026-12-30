@@ -9,7 +9,7 @@ import { startsWithVerb } from '@/lib/infinitive'
 import { scriptedReply } from '@/lib/scripted-companion'
 import { simplePlan } from '@/lib/simple-plan'
 import { URGENT, urgentIn, urgentPlan } from '@/lib/urgent'
-import { NOT_URGENT, URGENT_PHRASES } from '../fixtures/urgent'
+import { NOT_URGENT, URGENT_DEALS, URGENT_PHRASES } from '../fixtures/urgent'
 
 /**
  * «Меня укусила собака» — не дело, и в базе такого нет: без нейросети человек получал «Записать, что должно получиться в
@@ -30,11 +30,19 @@ describe('что случилось — узнаётся', () => {
   it('дела, рассказы и образные слова — не «случилось»', () => {
     expect(NOT_URGENT.filter((t) => urgentIn(t))).toEqual([])
   })
-  it('дела из базы, которые начинаются с глагола, остаются делами', () => {
-    const own = new Set(Object.values(URGENT).flatMap((c) => (c.whole ? [c.whole] : [])))
-    const taken = Object.keys(GOBLIN_PLANS).filter((t) => startsWithVerb(t) && urgentIn(t))
-    // целиком в списке стоят только «вытащить клеща» и «собрать ртуть»: тут медлить нельзя
-    expect(taken.filter((t) => ![...own].some((w) => new RegExp(`^(${w})$`, 'iu').test(t.toLowerCase().replace(/ё/g, 'е'))))).toEqual([])
+  it('записанное делом — тоже: «снять зубную боль», «вправить палец», «высушить телефон»', () => {
+    const wrong = Object.entries(URGENT_DEALS).flatMap(([key, list]) => list.filter((t) => urgentIn(t) !== key).map((t) => `${key}: ${t} → ${urgentIn(t)}`))
+    expect(wrong).toEqual([])
+    // «надо», «срочно», «пожалуйста» и заглавные буквы ничего не меняют
+    const odd = (t: string) => [`надо ${t}`, `срочно ${t}`, `надо срочно ${t}`, `как ${t}`, `${t}, пожалуйста`, `${t[0].toUpperCase()}${t.slice(1)}!`]
+    expect(Object.entries(URGENT_DEALS).flatMap(([key, list]) => list.flatMap((t) => odd(t).filter((v) => urgentIn(v) !== key)))).toEqual([])
+  })
+  it('помочь тому, с кем это случилось, — план про то, что случилось', () => {
+    for (const [t, key] of [['помочь ребёнку, он упал', 'kidFall'], ['помочь маме, у неё болит спина', 'spine'], ['успокоить дочку, её укусила оса', 'sting'], ['спасти кота, его тошнит', 'petBad']] as const) expect(urgentIn(t), t).toBe(key)
+  })
+  it('у дела из базы на сервере свой, выверенный план: срочный его не подменяет', () => {
+    const wrong = Object.keys(GOBLIN_PLANS).filter((t) => startsWithVerb(t) && urgentIn(t) && (knownPlan(t)?.from !== 'base' || knownPlan(t)?.title !== t))
+    expect(wrong).toEqual([])
   })
 })
 

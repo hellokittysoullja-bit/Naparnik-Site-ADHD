@@ -2,7 +2,7 @@ import { nameless } from '@/lib/break-task'
 import { isFeeling } from '../../care'
 import { HELLO, LINK, asWritten, hideAll, linkTail } from '../../dump'
 import { clauseEnd, goesOn, hangs, isClause, isHow, leads, type Dict } from '../../hangs'
-import { isInfinitive, isPast } from '../../infinitive'
+import { isInfinitive, isPast, startsWithVerb } from '../../infinitive'
 import { DOT, MORE, dress, goesWith, partsOf, takes, type Part } from '../../lines'
 import { urgentIn } from '../../urgent'
 import { exactTitle, readyHit, readyTitle } from './breakdown'
@@ -990,8 +990,9 @@ export function compile(text: string): string[] {
     }
     const complaint = COMPLAINTS.find(([re]) => re.test(s))
     const broken = complaint ? each(s.match(complaint[0])!.slice(1).filter(Boolean).join(' ').replace(/(?:^|\s+)(?:опять|снова|уже|совсем|окончательно|вообще|весь|вся|всё|все)(?=\s|$)/gi, '').trim()) : ''
-    // «опаздываю на поезд», «кончился бензин», «не могу попасть домой» — случилось: к таким словам есть срочный план
-    if (urgentIn(show(s)) && !(complaint?.[1] === 'Починить' && readyHit(`починить ${broken}`)?.exact)) {
+    // «опаздываю на поезд», «кончился бензин», «не могу попасть домой» — случилось: к таким словам есть срочный план.
+    // «Обработать рану» — дело и идёт дальше как дело
+    if (!startsWithVerb(s) && urgentIn(show(s)) && !(complaint?.[1] === 'Починить' && readyHit(`починить ${broken}`)?.exact)) {
       push(written)
       tell(null)
       lastVerb = null
