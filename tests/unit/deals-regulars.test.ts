@@ -63,7 +63,7 @@ describe('дела у постоянных пользователей', () => {
     expect(done()).toEqual([['Отчёт', [true, false]]])
   })
   it('одинаковый шаг в двух делах отмечается только там, где его делали', () => {
-    const a = upsertDeal('Отчёт', STEPS.map((s) => ({ ...s })))
+    const a = upsertDeal('Отчёт', STEPS.map((s) => ({ ...s })))!
     upsertDeal('Курсовая', STEPS.map((s) => ({ ...s })))
     markStepDone('Открыть ноутбук', a.id)
     expect(done()).toEqual([['Курсовая', [false, false]], ['Отчёт', [true, false]]])

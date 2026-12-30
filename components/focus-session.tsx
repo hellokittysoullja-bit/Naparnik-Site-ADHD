@@ -1203,6 +1203,8 @@ function FocusScreens() {
   // финал: «Как было?» по желанию и три пути
   const [howWas, setHowWas] = useState<string | null>(null)
   const [worked, setWorked] = useState(0)
+  /** отложенный шаг лежит в «Делах»; вместо дела стояло пустое слово — класть нечего (№64) */
+  const [waits, setWaits] = useState(true)
   const cardIdRef = useRef<string | null>(null)
   const [dayDone, setDayDone] = useState(false)
   const [nextTime, setNextTime] = useState<string | null>(null)
@@ -1629,7 +1631,8 @@ function FocusScreens() {
     const did = Math.round(workedNow())
     endPause()
     const deal = keepStep(task, dealIdRef.current)
-    void returnQueueStep(deal, task)
+    setWaits(deal !== null)
+    if (deal) void returnQueueStep(deal, task)
     if (startIdRef.current) removeStart(startIdRef.current)
     await clearActiveSession()
     setWorked(did)
@@ -2547,14 +2550,16 @@ function FocusScreens() {
           <h1 className="text-2xl font-bold">Отложили.</h1>
           <p className="text-balance font-sans text-[0.95rem] leading-relaxed text-muted-foreground">
             <EmphasisText
-              text={`${worked ? `${worked} ${plural(worked, 'минута', 'минуты', 'минут')} работы уже есть, я это *помню*. ` : ''}Шаг ждёт тебя в *Делах*. Вернёшься, когда захочешь.`}
+              text={`${worked ? `${worked} ${plural(worked, 'минута', 'минуты', 'минут')} работы уже есть, я это *помню*. ` : ''}${waits ? 'Шаг ждёт тебя в *Делах*. ' : ''}Вернёшься, когда захочешь.`}
             />
           </p>
         </div>
-        <Link href="/app/deals" className="deal-card press flex w-full items-center gap-3 rounded-[20px] p-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-          <span className="line-clamp-3 min-w-0 flex-1 text-[16px] font-bold leading-snug [overflow-wrap:anywhere]">{task}</span>
-          <span className="shrink-0 font-mono text-[11px] uppercase tracking-widest text-muted-foreground">ждёт</span>
-        </Link>
+        {waits && (
+          <Link href="/app/deals" className="deal-card press flex w-full items-center gap-3 rounded-[20px] p-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <span className="line-clamp-3 min-w-0 flex-1 text-[16px] font-bold leading-snug [overflow-wrap:anywhere]">{task}</span>
+            <span className="shrink-0 font-mono text-[11px] uppercase tracking-widest text-muted-foreground">ждёт</span>
+          </Link>
+        )}
         <div className="mt-1 flex w-full flex-col gap-2.5">
           <button
             type="button"

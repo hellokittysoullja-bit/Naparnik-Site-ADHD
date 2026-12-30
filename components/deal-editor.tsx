@@ -15,6 +15,8 @@ export const EDITING = "edit";
 const keyOf = (deal: Deal) => `edit:${deal.id}`;
 const printOf = (deal: Deal) => deal.steps.map((s) => s.text).join("\n");
 
+/** почему с таким названием не сохранить */
+const WHY = { taken: "Такое дело уже есть. Назови чуть иначе.", nameless: "Что это за дело? Назови так, чтобы потом узнать." };
 /** шаг в форме: `n` — каким по счёту он был в деле, у нового шага нет */
 type Row = { text: string; n?: number };
 /** Недописанная правка (№57): живёт до «Готово» или «Отмена». Шаги дела с тех пор сменились — своё остаётся только название */
@@ -80,7 +82,7 @@ export function DealEditor({ deal, onClose }: { deal: Deal; onClose: () => void 
     onClose();
   };
   useBackClose(true, () => close(true));
-  const [taken, setTaken] = useState(false);
+  const [why, setWhy] = useState<keyof typeof WHY | null>(null);
   // беда в названии или шаге — помощь прямо в форме, в дело эти слова не ложатся (№50). Смотрим только то, что человек сейчас
   // написал: старые слова дела правке остального не мешают
   const [care, setCare] = useState<Care | null>(null);
@@ -94,7 +96,7 @@ export function DealEditor({ deal, onClose }: { deal: Deal; onClose: () => void 
     if (trouble()) return;
     const r = editDeal(deal.id, title, steps.map((s) => ({ text: s.text, was: was(s) })));
     if (r === "ok") close();
-    else setTaken(r === "taken");
+    else setWhy(r === "empty" ? null : r);
   });
   // форма выше карточки: «Готово» оказывалась под нижней панелью — подводим её в кадр целиком (не влезает — от названия)
   const formRef = useRef<HTMLFormElement>(null);
@@ -118,15 +120,15 @@ export function DealEditor({ deal, onClose }: { deal: Deal; onClose: () => void 
         value={title}
         onChange={(v) => {
           setTitle(v);
-          setTaken(false);
+          setWhy(null);
           setCare(null);
         }}
         label="Название дела"
         className="deal-edit-title"
       />
-      {taken && (
+      {why && (
         <p role="status" className="px-1 text-[13px] text-muted-foreground">
-          Такое дело уже есть. Назови чуть иначе.
+          {WHY[why]}
         </p>
       )}
       {steps.length > 0 && (

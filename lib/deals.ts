@@ -183,7 +183,7 @@ export function keepWhole(text: string): string | undefined {
   if (t.length <= TASK_MAX) return undefined
   // подпись старта у очень длинного дела обрезана (lib/memory.ts): узнаём его по началу, а не кладём второй раз
   const longer = wordsOf(getDeals()).find((x) => x.startsWith(t))
-  return dealIdOf(t) ?? (longer && dealIdOf(longer)) ?? upsertDeal(t).id
+  return dealIdOf(t) ?? (longer && dealIdOf(longer)) ?? upsertDeal(t)?.id
 }
 /**
  * Открыть Фокус с этим шагом — для всех кнопок «Начинаю», «Повторить», «Разломать»: длинный шаг не теряет ни слова. Пишет в
@@ -202,12 +202,14 @@ export const keptLine = (done: number): string =>
  * сделал или написал сам (29.12, №21; раньше свои шаги молча менялись на готовые, и вернуть их было нельзя). Заменить
  * можно только нетронутый план кота. Менять отдельный шаг — replaceStep.
  * Дело сделано целиком, а человек кладёт его снова (посуда, полы, отчёт) — это новый раз: все шаги с чистого листа и дело
- * сверху. Раньше оно оставалось зачёркнутым и без кнопки старта (29.12)
+ * сверху. Раньше оно оставалось зачёркнутым и без кнопки старта (29.12).
+ * Пустое слово («дело», «что-то ещё») карточкой не становится, откуда бы оно ни пришло (№64): null
  */
-export function upsertDeal(title: string, steps: DealStep[] = []): Deal {
+export function upsertDeal(title: string, steps: DealStep[] = []): Deal | null {
   const deals = getDeals()
   const found = deals.find((d) => same(d.title, title))
   if (!found) {
+    if (nameless(title)) return null
     const deal: Deal = { id: uid(), title: title.trim(), steps, createdAt: Date.now(), ...(steps.length ? { auto: printOf(steps) } : {}) }
     write(DEALS_KEY, [deal, ...deals])
     return deal
@@ -412,12 +414,13 @@ export function markStepDone(step: string, dealId?: string | null): Deal | null 
 
 /**
  * «Сделаю позже» и «Начал, но не закончил»: шаг обязан ждать в «Делах». Есть в деле — просто остаётся не отмеченным
- * (начатый заново сделанный шаг снова ждёт), набрали прямо в Фокусе — кладём отдельным делом. Возвращает название дела
+ * (начатый заново сделанный шаг снова ждёт), набрали прямо в Фокусе — кладём отдельным делом. Возвращает название дела; null —
+ * вместо дела стояло пустое слово, ждать нечему
  */
-export function keepStep(step: string, dealId?: string | null): string {
+export function keepStep(step: string, dealId?: string | null): string | null {
   const deals = getDeals()
   const own = ownerOf(deals, step, { id: dealId })
-  if (!own) return upsertDeal(step, [{ text: step.trim() }]).title
+  if (!own) return upsertDeal(step, [{ text: step.trim() }])?.title ?? null
   if (openSteps(own).some((s) => same(s.text, step))) return own.title
   const redo = own.steps.filter((s) => same(s.text, step))
   if (redo.length) {
@@ -460,13 +463,15 @@ const clean = (t: string) => t.replace(/\s+/g, ' ').trim()
  * Пустые шаги пропадают, отметки «сделано» остаются. Минуты поправленного шага убираем — они считались для других слов;
  * если от правки меняется время дела, «Оценить время» надо нажать снова, а не показывать старую цифру.
  * `taken` — такое дело уже есть: по названию дела узнают друг друга (upsertDeal), два одинаковых путали бы шаги.
+ * `nameless` — вместо названия пустое слово: по «дело» его потом не узнать (№64); старое название такой карточки правке не мешает.
  */
-export function editDeal(id: string, title: string, steps: StepDraft[]): 'ok' | 'empty' | 'taken' {
+export function editDeal(id: string, title: string, steps: StepDraft[]): 'ok' | 'empty' | 'taken' | 'nameless' {
   const deals = getDeals()
   const d = deals.find((x) => x.id === id)
   const name = clean(title)
   if (!d || !name) return 'empty'
   if (deals.some((x) => x.id !== id && same(x.title, name))) return 'taken'
+  if (nameless(name) && !same(name, d.title)) return 'nameless'
   const next = steps
     .map(({ text, was }): DealStep => {
       const t = clean(text)

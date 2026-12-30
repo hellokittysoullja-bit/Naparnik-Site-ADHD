@@ -60,7 +60,7 @@ describe('адрес Фокуса', () => {
     expect(keepWhole(LONG)).toBe(getDeals()[0].id)
   })
   it('длинный шаг внутри дела узнаётся по началу: отметка «сделано» ложится на него', () => {
-    const deal = upsertDeal('Виза', [{ text: 'Открыть сайт' }, { text: LONG }])
+    const deal = upsertDeal('Виза', [{ text: 'Открыть сайт' }, { text: LONG }])!
     const start = stepOf(focusHref(LONG, { deal: deal.id }))
     expect(dealIdOf(inFull(start, deal.id), { id: deal.id })).toBe(deal.id)
     markStepDone(inFull(start, deal.id), deal.id)

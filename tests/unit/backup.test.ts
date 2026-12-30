@@ -146,9 +146,9 @@ describe('на новом телефоне уже что-то есть', () => {
     expect(returnCopy(text)).toEqual({ ok: true, added: false, starts: 2, deals: 2 })
     expect(store.data).toEqual(before)
     markStepDone('Шаг 2')
-    upsertDeal('Новое дело')
+    upsertDeal('Полить цветы')
     returnCopy(text)
-    expect(getDeals().map((d) => [d.title, d.steps.filter((s) => s.done).length])).toEqual([['Новое дело', 0], ['Диплом', 2], ['Помыть посуду', 0]])
+    expect(getDeals().map((d) => [d.title, d.steps.filter((s) => s.done).length])).toEqual([['Полить цветы', 0], ['Диплом', 2], ['Помыть посуду', 0]])
     expect(peekStarts()).toHaveLength(2)
   })
 })
@@ -164,7 +164,7 @@ describe('шаги одного дела с двух телефонов', () => 
     if (!by) return { id: 'x', title: 'Уборка', createdAt: Number(at), steps }
     // план кота: таким его кладёт сам продукт
     installStorage()
-    return { ...upsertDeal('Уборка', steps), id: 'x', createdAt: Number(at) }
+    return { ...upsertDeal('Уборка', steps)!, id: 'x', createdAt: Number(at) }
   }
   const show = (d: Deal) => d.steps.map((s) => `${s.done ? '+' : '-'}${s.text}`).join(' ')
   const mem = (d: Deal) => ({ 'naparnik:deals': JSON.stringify([d]) })

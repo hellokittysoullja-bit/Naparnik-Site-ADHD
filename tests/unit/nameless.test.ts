@@ -8,7 +8,7 @@ import { findPlan } from '@/lib/ai/agents/plan-hint'
 import { askBreak } from '@/lib/break-client'
 import { BLANK_STEPS, type BlankTitle } from '@/lib/blank-plans'
 import { blankTitle, breakable, nameless } from '@/lib/break-task'
-import { getDeals, inField, upsertDeals } from '@/lib/deals'
+import { editDeal, getDeals, inField, keepStep, upsertDeal, upsertDeals } from '@/lib/deals'
 import { listOf, readDump, splitDump } from '@/lib/dump'
 import { NO_DEALS } from '@/lib/dump-lines'
 import { simplePlan } from '@/lib/simple-plan'
@@ -210,6 +210,27 @@ describe('в списке пустая запись не становится к
     installStorage()
     expect(upsertDeals(['Дело', 'Посуда', 'Что-то ещё', 'всё'])).toBe(true)
     expect(getDeals().map((d) => d.title)).toEqual(['Посуда'])
+  })
+  // 30.12, случайная проверка: в «Изменить дело» дело назвали «дело», и карточка-заглушка всё-таки родилась
+  it('ни по одному, ни отложенным шагом, ни новым названием — тоже', () => {
+    installStorage()
+    for (const t of ['дело', 'Что-то ещё', 'остальное', 'задача']) {
+      expect(upsertDeal(t, [{ text: 'Начать' }]), t).toBeNull()
+      expect(keepStep(t), t).toBeNull()
+    }
+    expect(getDeals()).toEqual([])
+    const { id } = upsertDeal('Посуда', [{ text: 'Собрать' }])!
+    expect(editDeal(id, 'дело', [{ text: 'Собрать' }])).toBe('nameless')
+    expect(getDeals().map((d) => d.title)).toEqual(['Посуда'])
+    expect(keepStep('Собрать')).toBe('Посуда')
+  })
+  it('старая карточка «Дело» из прошлой версии живёт как прежде: правится, ждёт отложенный шаг, получает имя', () => {
+    installStorage().data.set('naparnik:deals', JSON.stringify([{ id: 'old', title: 'Дело', createdAt: 1, steps: [{ text: 'Открыть файл' }] }]))
+    expect(editDeal('old', 'дело', [{ text: 'Открыть файл' }, { text: 'Написать' }])).toBe('ok')
+    expect(keepStep('дело')).toBe('дело')
+    expect(upsertDeal('дело')?.id).toBe('old')
+    expect(editDeal('old', 'Отчёт', [{ text: 'Открыть файл' }])).toBe('ok')
+    expect(getDeals().map((d) => d.title)).toEqual(['Отчёт'])
   })
 })
 

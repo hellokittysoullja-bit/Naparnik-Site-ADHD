@@ -52,9 +52,9 @@ describe('дело с опечаткой кот называет правиль�
   const titles = () => getDeals().map((d) => [d.title, d.steps.map((s) => s.text)])
 
   it('план ложится в то же дело, а не рядом с пустым', () => {
-    const { id } = upsertDeal('Помыть пасуду')
+    const { id } = upsertDeal('Помыть пасуду')!
     fixWords('помыть пасуду', 'Помыть посуду')
-    expect(upsertDeal('Помыть посуду', [{ text: 'Собрать' }]).id).toBe(id)
+    expect(upsertDeal('Помыть посуду', [{ text: 'Собрать' }])!.id).toBe(id)
     expect(titles()).toEqual([['Помыть посуду', ['Собрать']]])
   })
   it('правильное дело уже лежит — пустой двойник уходит, шаги целы', () => {
@@ -72,7 +72,7 @@ describe('дело с опечаткой кот называет правиль�
   it('шаг большого дела исправлен вместе с делом: доделал — и там отмечено', () => {
     upsertDeal('Уборка', [{ text: 'Помыть пасуду' }, { text: 'Вынести мусор' }])
     fixWords('Помыть пасуду', 'Помыть посуду')
-    const part = upsertDeal('Помыть посуду', [{ text: 'Собрать' }])
+    const part = upsertDeal('Помыть посуду', [{ text: 'Собрать' }])!
     markStepDone('Собрать', part.id)
     expect(nextAfter('Помыть посуду', getDeals().find((d) => d.title === 'Уборка')?.id)?.step.text).toBe('Вынести мусор')
   })
