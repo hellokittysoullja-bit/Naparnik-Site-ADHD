@@ -520,7 +520,7 @@ export function FirstRun() {
       const plan = hinted.current
       if (plan) {
         const [first, ...later] = plan.steps
-        upsertDeal(plan.title, sameIdea(own, first.text) ? [{ ...first, text: own }, ...later] : plan.steps)
+        upsertDeal(plan.title, sameIdea(first.text, own) ? [{ ...first, text: own }, ...later] : plan.steps)
       }
       update({ firstStep: own })
     }

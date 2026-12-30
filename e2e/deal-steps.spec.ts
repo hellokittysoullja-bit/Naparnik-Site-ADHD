@@ -95,6 +95,59 @@ test('правка шага, которую не подтвердили, не т
   expect((await steps(page))[0]).toBe('Собрать чашки со стола')
 })
 
+// не самый первый старт: у первого в жизни свой финал, без «Следующий шаг»
+const seen = (page: Page) =>
+  page.addInitScript(() => {
+    if (!localStorage.getItem('naparnik:starts')) localStorage.setItem('naparnik:starts', JSON.stringify([{ id: 's0', date: '2026-12-20', startedAt: '2026-12-20T10:00:00.000Z', label: 'x', fromPlan: false, minutes: 5 }]))
+  })
+
+test('в поле вместо шага написали соседний: прежний цел, и после сессии кот ведёт обратно к нему', async ({ page }) => {
+  await prepare(page, [{ id: 'e', title: 'Экзамен', createdAt: 1, steps: [{ text: 'Прочитать главу 1', minutes: 20 }, { text: 'Сделать конспект', minutes: 15 }] }])
+  await seen(page)
+  await page.goto(`/app/session?step=${encodeURIComponent('Прочитать главу 1')}&deal=e`)
+  await expect(field(page)).toHaveValue('Прочитать главу 1')
+  await field(page).fill('Прочитать главу 2')
+  await button(page, /^Начали/).click()
+  await expect.poll(async () => (await session(page))?.task).toBe('Прочитать главу 2')
+  expect(await steps(page)).toEqual(['Прочитать главу 1', 'Сделать конспект'])
+  await page.waitForTimeout(700)
+  await button(page, 'Сделал').click()
+  await expect(button(page, /Следующий шаг · 20 мин.*Прочитать главу 1/)).toBeVisible()
+  expect(await steps(page)).toEqual(['Прочитать главу 1', 'Сделать конспект'])
+})
+
+test('в поле исправили опечатку шага: это тот же шаг — он отмечен, двойника нет (№22)', async ({ page }) => {
+  await prepare(page, [{ id: 'e', title: 'Экзамен', createdAt: 1, steps: [{ text: 'Прочтиать главу 1', minutes: 20 }, { text: 'Сделать конспект', minutes: 15 }] }])
+  await seen(page)
+  await page.goto(`/app/session?step=${encodeURIComponent('Прочтиать главу 1')}&deal=e`)
+  await field(page).fill('Прочитать главу 1')
+  await expect(button(page, /Время на первый шаг: 20 мин/)).toBeVisible()
+  await button(page, /^Начали/).click()
+  await expect.poll(async () => await session(page)).toMatchObject({ task: 'Прочитать главу 1', deal: 'e', minutes: 20 })
+  await page.waitForTimeout(700)
+  await button(page, 'Сделал').click()
+  await expect(button(page, /Следующий шаг · 15 мин.*Сделать конспект/)).toBeVisible()
+  expect(await steps(page)).toEqual(['+Прочитать главу 1', 'Сделать конспект'])
+})
+
+test('дело с опечаткой разломали из «Дел»: оно одно, с правильным названием и шагами', async ({ page }) => {
+  await prepare(page, [{ id: 'p', title: 'Помыть пасуду', createdAt: 1, steps: [] }])
+  await page.goto('/app/deals')
+  await page.getByRole('link', { name: /^Разломать на шаги: Помыть пасуду/ }).click()
+  await expect(plan(page)).toBeVisible()
+  expect(await deals(page)).toMatchObject([{ id: 'p', title: 'Помыть посуду' }])
+  expect(await steps(page)).toEqual(READY.steps)
+})
+
+test('шаг с «;» из «Дел» — один шаг: старт его не делит', async ({ page }) => {
+  await prepare(page, [{ id: 'm', title: 'Магазин', createdAt: 1, steps: [{ text: 'Купить хлеб; молоко; сыр', minutes: 15 }, { text: 'Разложить по полкам' }] }])
+  await page.goto(`/app/session?step=${encodeURIComponent('Купить хлеб; молоко; сыр')}&deal=m`)
+  await expect(field(page)).toHaveValue('Купить хлеб; молоко; сыр')
+  await button(page, /^Начали/).click()
+  await expect.poll(async () => await session(page)).toMatchObject({ task: 'Купить хлеб; молоко; сыр', deal: 'm' })
+  expect(await deals(page)).toHaveLength(1)
+})
+
 test('«Ещё мельче»: шаг заменён кусками на своём месте, сделанное и остальное целы', async ({ page }) => {
   await prepare(page, [{ ...OWN, steps: [{ ...OWN.steps[0], done: true }, OWN.steps[1], OWN.steps[2]] }])
   await page.goto('/app/session')

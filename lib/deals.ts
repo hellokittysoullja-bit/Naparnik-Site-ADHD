@@ -72,10 +72,10 @@ const plain = (t: string) =>
     .replace(/\s+/g, ' ')
     .replace(/^[\s«"„“']+|[\s»"“”'.!?…,;:]+$/g, '') || t.trim()
 export const sameText = (a: string, b: string) => plain(a) === plain(b)
-/** Что стоит в поле: список или одно дело. Название дела, которое уже лежит в «Делах», — одно, сколько бы в нём ни было «;» (№67) */
+/** Что стоит в поле: список или одно дело. То, что уже лежит в «Делах» делом или шагом, — одно, сколько бы в нём ни было «;» (№67) */
 export function inField(text: string, split: (t: string) => string[]): string[] {
   const all = split(text)
-  return all.length > 1 && getDeals().some((d) => same(d.title, text)) ? [text.trim()] : all
+  return all.length > 1 && wordsOf(getDeals()).some((t) => same(t, text)) ? [text.trim()] : all
 }
 const same = sameText
 
@@ -221,29 +221,95 @@ export function upsertDeals(titles: readonly string[]): boolean {
   return !top.length || write(DEALS_KEY, [...top, ...before.filter((d) => !top.includes(d))])
 }
 
-const words = (t: string) => new Set(plain(t).split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 2).map((w) => w.slice(0, 5)))
-/** сколько букв поправить, чтобы вышел другой текст; больше `max` — не считаем дальше */
-function typos(a: string, b: string, max: number): boolean {
-  if (Math.abs(a.length - b.length) > max) return false
-  let row = Array.from({ length: b.length + 1 }, (_, i) => i)
-  for (let i = 1; i <= a.length; i++) {
-    const next = [i]
-    for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1))
-    if (Math.min(...next) > max) return false
-    row = next
-  }
-  return row[b.length] <= max
+/** Связки и «когда»: добавили, убрали или сменили — дело то же */
+const SIDE =
+  /^(?:[аиуя]|но|не|бы|ли|же|мне|это|еще|уже|тоже|просто|сегодня|завтра|послезавтра|сейчас|потом|утром|днем|вечером|ночью|срочно|быстро|понедельник|вторник|сред[ау]|четверг|пятниц[ау]|суббот[ау]|воскресенье)$/
+/** «с друзьями» и «к друзьям» — разное, «на кухне» и «в кухне» — одно */
+const PREPS = /^(?:во?|на|со?|ко?|по|об?|от|до|из|за|для|при|про)$/
+type Word = { w: string; prep: string }
+/** слова, по которым одно дело отличают от другого, вместе с предлогом; буква в конце — номер («вариант А»), а не связка */
+function keyWords(t: string): Word[] {
+  const out: Word[] = []
+  let prep = ''
+  const all = plain(t).match(/[\p{L}\p{N}]+/gu) ?? []
+  all.forEach((w, i) => {
+    const last = i === all.length - 1
+    if (!last && PREPS.test(w)) return void (prep = /^(?:во?|на)$/.test(w) ? 'в' : w[0] === 'с' ? 'с' : w[0] === 'к' ? 'к' : w)
+    if (!SIDE.test(w) || (last && w.length < 2)) out.push({ w, prep })
+    prep = ''
+  })
+  // «Отметить пятницу»: кроме «когда», в деле ничего и нет — тогда это и есть дело
+  return out.length > 1 || all.length < 2 ? out : all.map((w) => ({ w, prep: '' }))
 }
+const ENDING = /^(?:[аяоеиыуюьй]?|[аяуюоеыи][яюей]|[аяоеиы][мхв]|[аяиы]ми|[ое](?:го|му))$/
+const ADJECTIVE = /[а-я]{2}(?:ая|яя|ую|юю|ое|ее|[ыи]й|ые|(?<![нтвлс])ие|[ыи]х|[ыи]м|[ое]го|[ое]му)$/
+/** соседние клавиши и согласные, которые путают на слух */
+const KEYS = 'йцукенгшщзхъ фывапролджэ ячсмитьбю зс дт бп гк жш вф ыи'
 /**
- * Слова поправили, а шаг тот же: дописали («Сходить в магазин» → «…за хлебом»), сократили или исправили опечатку. Другое
- * слово на том же месте («Позвонить маме» → «Позвонить папе») — уже другой шаг
+ * То же слово: другое окончание или явная опечатка. В сомнении — другое: «Саше» и «Маше», «отметить» и «отменить»,
+ * «включить» и «выключить» тоже отличаются одной буквой
  */
-export function sameIdea(a: string, b: string): boolean {
-  if (same(a, b)) return true
-  if (typos(plain(a), plain(b), plain(a).length > 12 ? 2 : 1)) return true
-  const [x, y] = [words(a), words(b)]
-  const common = [...x].filter((w) => y.has(w)).length
-  return common === Math.min(x.size, y.size) && common * 2 > Math.max(x.size, y.size)
+function sameWord(a: string, b: string): boolean {
+  if (a === b) return true
+  if (/[^а-я]/.test(a + b)) return false
+  let i = 0
+  while (i < a.length && a[i] === b[i]) i++
+  const [x, y] = [a.slice(i), b.slice(i)]
+  if ((i > 2 || (i > 1 && x.length < 2 && y.length < 2)) && ENDING.test(x) && ENDING.test(y)) return true
+  const short = Math.min(a.length, b.length)
+  if (short > 3 && x.length > 1 && x[0] === y[1] && x[1] === y[0] && x.slice(2) === y.slice(2)) return true
+  // пропала или лишняя буква; в первых трёх — приставка, там сомневаемся. Слов без гласных не бывает: «хлб» — опечатка
+  if (((i > 2 && short > 4) || (short > 2 && !/[аеиоуыэюя]/.test(a))) && (x.slice(1) === y || x === y.slice(1))) return true
+  if (short < 4 || x.slice(1) !== y.slice(1)) return false
+  const swapped = (pairs: string) => pairs.includes(x[0] + y[0]) || pairs.includes(y[0] + x[0])
+  // «пасуду», «призентация» пишут на слух где угодно в слове; «полку» и «палку» короче — там это разные вещи
+  return swapped('шщ ьъ ий еэ') || (short > 5 && swapped('оа еи')) || (i > 2 && short > 6 && swapped(KEYS))
+}
+/** слова `part` стоят в `whole` в том же порядке, а лишние — только в конце или прилагательные: «(чёрный) хлеб (в ларьке)» */
+function within(part: Word[], whole: Word[]): boolean {
+  let n = 0
+  const extra = whole.filter(({ w, prep }) => {
+    const p = part[n]
+    if (!p || !sameWord(p.w, w) || (p.prep && prep && p.prep !== prep)) return n < part.length
+    n++
+    return false
+  })
+  return n > 0 && n === part.length && extra.every(({ w }) => ADJECTIVE.test(w))
+}
+const joints = (t: string) => t.match(/[,;+\n]|\s(?:и|или)(?=\s)/giu)?.length ?? 0
+const digits = (t: string) => (t.match(/\d+/g) ?? []).join(' ')
+/**
+ * Слова поправили, а шаг тот же: дописали («Сходить в магазин» → «…за хлебом»), убрали подробность, исправили опечатку,
+ * сменили день. Прежний шаг при этом заменяется, поэтому в сомнении — нет: шаг-двойник убирают одним касанием, а стёртый
+ * не вернуть (29.12: «Прочитать главу 1» → «…главу 2» стирало первую главу, «Позвонить маме» → «…папе» — маму). Из списка
+ * или с номером что-то убрали («хлеб и молоко» → «хлеб») — тоже нет: убранное ещё не сделано
+ */
+export function sameIdea(was: string, now: string): boolean {
+  if (same(was, now)) return true
+  const [a, b] = [keyWords(was), keyWords(now)]
+  const solid = (t: string) => plain(t).replace(/[^\p{L}\p{N}]/gu, '')
+  // «накухне» → «на кухне», «по английски» → «по-английски»
+  if (digits(was) === digits(now) && solid(was) === solid(now)) return true
+  if (within(a, b)) return true
+  return b.length * 2 > a.length && within(b, a) && digits(was).length <= digits(now).length && joints(was) <= joints(now)
+}
+
+/**
+ * Кот узнал дело по слову с ошибкой («Помыть пасуду») и назвал его правильно — так оно называется везде, где лежало: и дело,
+ * и шаг другого дела. Раньше рядом вставало второе дело, а прежнее оставалось пустым (29.12)
+ */
+export function fixWords(was: string, right: string): void {
+  if (same(was, right)) return
+  const deals = getDeals()
+  const twin = deals.some((d) => same(d.title, right))
+  // под правильным названием дело уже лежит — пустой двойник с ошибкой не нужен
+  const kept = deals.filter((d) => !(twin && same(d.title, was) && isWhole(d) && !dealDone(d)))
+  let fixed = kept.length < deals.length
+  for (const d of kept) {
+    if (!twin && same(d.title, was)) fixed = Boolean((d.title = right))
+    for (const s of d.steps) if (same(s.text, was)) fixed = Boolean((s.text = right))
+  }
+  if (fixed) write(DEALS_KEY, kept)
 }
 
 /**
@@ -398,7 +464,7 @@ export function editDeal(id: string, title: string, steps: StepDraft[]): 'ok' | 
 
 export function getThoughts(): Thought[] {
   const t = read<Thought[]>(THOUGHTS_KEY, [])
-  return Array.isArray(t) ? t : []
+  return Array.isArray(t) ? t.filter((x) => x && typeof x.text === 'string' && typeof x.id === 'string') : []
 }
 export function addThought(text: string) {
   const said = text.trim()

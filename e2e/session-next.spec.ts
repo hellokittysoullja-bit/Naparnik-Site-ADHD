@@ -54,10 +54,39 @@ test('следующий шаг берёт своё время, а не прош
   await button(page, /Следующий шаг · 12 мин.*Написать главу/).click()
   await expect(page.getByRole('timer')).toHaveText(/1[12]:\d\d/)
   expect(await get(page, 'activeSession')).toMatchObject({ minutes: 12, deal: 'a', task: 'Написать главу' })
-  // у третьего шага своей оценки нет: он берёт то, что выбрали до старта, и опять без «+5»
+  // у третьего шага своей оценки нет: он берёт обычные 25, а не 12 прошлого шага и не «+5»
   await button(page, 'Добавить пять минут').click()
   await button(page, 'Сделал').click()
-  await expect(button(page, /Следующий шаг · 12 мин.*Сдать/)).toBeVisible()
+  await expect(button(page, /Следующий шаг · 25 мин.*Сдать/)).toBeVisible()
+})
+
+test('время выбрал человек: его берут шаги без оценки, даже если страницу обновили посреди сессии (№4)', async ({ page }) => {
+  await open(page, { deals: [deal('a', 'Курсовая', [step('Открыть файл'), step('Написать главу', 12), step('Сдать')])] })
+  await field(page).fill('Открыть файл')
+  await button(page, '45 мин').click()
+  await button(page, /^Начали/).click()
+  await expect.poll(async () => await get(page, 'activeSession')).toMatchObject({ minutes: 45, deal: 'a' })
+  await page.reload()
+  await button(page, 'Сделал').click()
+  await button(page, /Следующий шаг · 12 мин.*Написать главу/).click()
+  await page.waitForTimeout(700)
+  await button(page, 'Сделал').click()
+  await expect(button(page, /Следующий шаг · 45 мин.*Сдать/)).toBeVisible()
+})
+
+test('память сломалась посреди конца сессии — итог всё равно наступает, кнопка не умирает', async ({ page }) => {
+  await open(page, { deals: [deal('a', 'Отчёт', [step('Написать', 25), step('Сдать', 10)])], task: 'Написать', deal: 'a' })
+  await expect(button(page, 'Сделал')).toBeVisible()
+  await page.evaluate(() => {
+    // чужое расширение или старая версия испортили запись, пока шла сессия
+    localStorage.setItem('naparnik:starts', '[{"id":7},null,"x"]')
+    localStorage.setItem('naparnik:finds', '{"не":"список"}')
+    localStorage.setItem('naparnik:cards', '5')
+    localStorage.setItem('naparnik:stepQueue', '{"task":1}')
+  })
+  await button(page, 'Сделал').click()
+  await expect(page.getByText(/Сделано\.|Первое дело сдвинуто\./)).toBeVisible()
+  expect(await get(page, 'activeSession')).toBeNull()
 })
 
 test('последний шаг: дело закончено, и к его началу больше не зовут, даже если помнит старая очередь (№3)', async ({ page }) => {

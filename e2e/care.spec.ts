@@ -305,6 +305,25 @@ for (const c of CASES) {
       await expect(page.getByRole('timer')).toBeVisible()
       expect((await memory(page)).active?.task).toBe('Открыть файл')
     })
+
+    for (const how of ['Сделал', 'Сделаю позже'] as const)
+      test(`мысль с бедой осталась в закрытом поле: «${how}» всё равно заканчивает сессию, помощь — поверх`, async ({ page }) => {
+        await prepare(page, { session: { startedAt: Date.now() - 60_000, minutes: 25, task: 'Открыть файл', startId: 's8' } })
+        await page.goto('/app/session')
+        await page.getByRole('button', { name: 'Отвлёкся: записать мысль на потом' }).click()
+        const field = page.getByLabel(/Что пришло в голову/)
+        await field.fill(c.text)
+        await page.goBack()
+        await expect(field).toHaveCount(0)
+        await page.getByRole('button', { name: how }).click()
+        await helped(page, c)
+        await expect.poll(async () => (await memory(page)).active).toBeNull()
+        await back(page).click()
+        await expect(page.getByRole('heading', { name: how === 'Сделал' ? 'Сделано.' : 'Отложили.' })).toBeVisible()
+        // слова не пропали — но это записка, а не дело
+        expect(await page.evaluate(() => localStorage.getItem('naparnik:thoughts') ?? '')).toContain(c.text)
+        expect((await memory(page)).deals).not.toContain(c.text)
+      })
   })
 }
 

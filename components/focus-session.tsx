@@ -90,6 +90,7 @@ import {
   addCard,
   addThought,
   dealIdOf,
+  fixWords,
   inFull,
   inField,
   insertStep,
@@ -559,7 +560,7 @@ function FocusScreens() {
   // Как только выбор стал осознанным — метка больше не нужна.
   const [durationTouched, setDurationTouched] = useState(Boolean(prefilledDuration))
   /** время, которое человек выбрал сам: оно — у шага без своей оценки, а не время прошлого шага (№4) */
-  const ownMinutes = useRef(durations.includes(initialMinutes) ? initialMinutes : 25)
+  const ownMinutes = useRef(typeof restored?.own === 'number' ? clampMin(restored.own) : durations.includes(initialMinutes) ? initialMinutes : 25)
   /** чувство вместо дела, на которое кот уже ответил: то же самое ещё раз — значит, так и нужно */
   const moodSaid = useRef('')
 
@@ -635,12 +636,14 @@ function FocusScreens() {
     saveDraft('focus', v)
     setBreakNote(null)
     setBreakError(false)
-    // пишут другое дело — время прошлого шага к нему не относится
-    if (preset && !sameIdea(v, preset.step)) setMinutes(ownMinutes.current)
+    // пишут другое дело — время шага к нему не относится; вернулись к тому же шагу — вернулось и время
+    if (preset && !durationTouched) setMinutes(sameIdea(preset.step, v) ? preset.minutes : ownMinutes.current)
   }
+  /** Что в поле: список или одно дело. Шаг, который положил сюда сам Напарник (из «Дел», плана, бота), — один, даже с «;» */
+  const inParts = (text: string) => (sameText(text, prefilledStep) || (preset && sameText(text, preset.step)) ? [text] : inField(text, listOf))
   /** В поле список: берём первое, остальные ложатся в «Дела» — кот сказал об этом ещё до нажатия */
   function takeFirst(text: string): string {
-    const [first, ...rest] = inField(text, listOf)
+    const [first, ...rest] = inParts(text)
     if (!rest.length) return text
     upsertDeals(rest)
     clearDraft('focus')
@@ -650,7 +653,7 @@ function FocusScreens() {
   /** Первое дробление дела: готовое дело — шаги сразу, иначе модель. Одно и то же с Дома, из «Дел», «Не могу начать» и кнопкой здесь */
   function requestBreak(from: string = task) {
     if (trouble(from)) return
-    if (!breakable(inField(from, listOf)[0] ?? '')) return setBreakNote(BREAK_TOO_SHORT)
+    if (!breakable(inParts(from)[0] ?? '')) return setBreakNote(BREAK_TOO_SHORT)
     const text = takeFirst(from)
     const mine = planOf(text)
     if (mine?.own) return showPlan(mine)
@@ -715,6 +718,7 @@ function FocusScreens() {
       // очень длинное дело уезжает на разбивку своим началом, а называется целиком
       const title = target.length > TASK_MAX ? target : (got.title ?? target)
       if (sameText(readDraft('focus'), target)) clearDraft('focus')
+      fixWords(target, title)
       // под правильным названием в «Делах» уже лежит свой план — он, а не готовый (№21, 23)
       const mine = planOf(title)
       if (mine?.own) return showPlan(mine)
@@ -1422,6 +1426,7 @@ function FocusScreens() {
       task: task_,
       startId: entry.id,
       deal: dealIdRef.current,
+      own: ownMinutes.current,
     })
 
     // План исполнен — убираем: и когда старт пришёл из плана, и когда
@@ -1461,7 +1466,8 @@ function FocusScreens() {
     if (origin && !sameText(origin.step, task_) && sameIdea(origin.step, task_)) replaceStep(origin.deal, origin.step, [{ text: task_ }])
     // дело, из которого взят шаг: следующий шаг после сессии — того же дела, кнопка в «Делах» — её номер в адресе,
     // разбивка — по названию
-    dealIdRef.current = dealIdOf(task_, { id: fromDeal ?? origin?.deal ?? linkDeal, title: setup ? dealTitle : null })
+    // Написали другое, хотя открыли шаг дела: прежний шаг ждёт на месте, и после сессии кот ведёт обратно к нему
+    dealIdRef.current = dealIdOf(task_, { id: fromDeal ?? origin?.deal ?? linkDeal, title: setup ? dealTitle : null }) ?? origin?.deal
     planRef.current = setup && searchParams.get('plan') === '1'
     askedRef.current = true
     hapticStart()
@@ -1501,6 +1507,7 @@ function FocusScreens() {
         startId: '',
         waiting: true,
         deal: dealIdRef.current,
+        own: ownMinutes.current,
         ...(planRef.current ? { plan: true } : {}),
       })
     else await begin(task_, mins)
@@ -1566,14 +1573,19 @@ function FocusScreens() {
     dropParams(...REQUEST)
   }, [phase])
 
-  /** Недописанная мысль на финале не пропадает: ложится в «Мысли на потом» (№57). В ней беда — сначала помощь, false */
-  function keepThought(): boolean {
+  /** беда в мысли: помощь на одни и те же слова — один раз */
+  const thoughtHeard = useRef('')
+  /**
+   * Недописанная мысль на финале не пропадает: ложится в «Мысли на потом» (№57). Закончить сессию она не мешает: беда в ней —
+   * помощь поверх итога. Раньше закрытое поле с такой мыслью не давало ни закончить, ни отложить (29.12)
+   */
+  function keepThought() {
     const text = thought.trim()
-    if (text && trouble(text)) return false
+    if (text && thoughtHeard.current !== text) trouble(text)
     if (text) addThought(text)
+    thoughtHeard.current = ''
     setThought('')
     setThoughtOpen(false)
-    return true
   }
   /** сколько минут правда отработано: ожидание «Поехали» и пауза не считаются, больше длины сессии не бывает */
   const workedNow = (at = pausedAtRef.current ?? Date.now()) =>
@@ -1585,13 +1597,28 @@ function FocusScreens() {
     setWanted(null)
     dropParams(...REQUEST)
   }
-  const wantedNext = (w: Wanted): NextUpView => ({ kind: 'wanted', step: w.step, minutes: w.minutes ?? 25, deal: w.deal, split: w.split, queueTask: null })
+  const wantedNext = (w: Wanted): NextUpView => ({ kind: 'wanted', step: w.step, minutes: w.minutes ?? ownMinutes.current, deal: w.deal, split: w.split, queueTask: null })
 
   // «Сделаю позже»: дерево не растёт, старт не засчитан, шаг ждёт в «Делах». Без упрёка (владелец 29.12). Отработанные минуты
   // при этом не пропадают: карточка «Начато» лежит в «Делах», кот их называет (№54)
-  async function later() {
-    if (finishingRef.current || !keepThought()) return
+  const later = () => close('later', postpone)
+  /**
+   * Конец сессии наступает всегда: сломалась запись в памяти — человек всё равно выходит, а не остаётся на экране, где кнопка
+   * уже нажата и больше не отвечает
+   */
+  async function close(to: 'done' | 'later', wrapUp: () => Promise<void>) {
+    if (finishingRef.current) return
     finishingRef.current = true
+    try {
+      keepThought()
+      await wrapUp()
+    } catch {
+      setGrownElement(null)
+      await clearActiveSession()
+      setPhase(to)
+    }
+  }
+  async function postpone() {
     muteTaps()
     const did = Math.round(workedNow())
     endPause()
@@ -1607,9 +1634,8 @@ function FocusScreens() {
   }
 
   /** `answer`: 'done' — шаг сделан; 'part' — время вышло, шаг начат, но не закончен */
-  async function finish(answer: 'done' | 'part') {
-    if (finishingRef.current || !keepThought()) return
-    finishingRef.current = true
+  const finish = (answer: 'done' | 'part') => close('done', () => sumUp(answer))
+  async function sumUp(answer: 'done' | 'part') {
     const full = timeUpRef.current
     // шанс редкой находки честно зависит от отработанного времени
     const early = progress < 0.6
@@ -1673,15 +1699,17 @@ function FocusScreens() {
     // что попросили посреди сессии — главнее; потом тот же шаг, если не закончен; потом следующий шаг того же дела — из
     // «Дел» (там вся цепочка). Старая очередь — только когда дела в «Делах» нет: у законченного дела следующего шага не бывает
     const after = part ? null : nextAfter(task, own?.id ?? dealIdRef.current)
+    // у шага без своей оценки — время, которое выбрал человек, а не время прошлого шага (№4)
+    const timeOf = (m?: number) => (m ? clampMin(m) : ownMinutes.current)
     const queue = own ? null : peekStepQueue()
     const next: NextUpView = wanted
       ? wantedNext(wanted)
       : part
-        ? { kind: 'same', step: task, minutes, deal: dealIdRef.current, queueTask: kept }
+        ? { kind: 'same', step: task, minutes, deal: dealIdOf(task, { id: dealIdRef.current }), queueTask: kept }
         : after
-          ? { kind: 'next', step: after.step.text, minutes: after.step.minutes ? clampMin(after.step.minutes) : minutes, deal: after.deal.id, queueTask: after.deal.title }
+          ? { kind: 'next', step: after.step.text, minutes: timeOf(after.step.minutes), deal: after.deal.id, queueTask: after.deal.title }
           : queue
-            ? { kind: 'next', step: queue.steps[0], minutes, queueTask: queue.task }
+            ? { kind: 'next', step: queue.steps[0], minutes: timeOf(), queueTask: queue.task }
             : NOTHING_NEXT
     aim(next)
     // карточка итога ложится в копилку «Дел» (три строки: получилось, дальше, понял — последнюю человек выберет сам)
@@ -1743,6 +1771,7 @@ function FocusScreens() {
       task,
       startId: startIdRef.current ?? '',
       deal: dealIdRef.current,
+      own: ownMinutes.current,
       ...(pausedAtRef.current ? { pausedAt: pausedAtRef.current } : {}),
       ...(pauseNote ? { pauseNote } : {}),
     })
@@ -1779,8 +1808,13 @@ function FocusScreens() {
     else void keepSession()
   }
   function saveThought() {
-    // беда в «мысли на потом» — не мысль на потом: помощь сейчас, слова на месте, время сессии идёт
-    if (!keepThought()) return
+    // беда — не мысль на потом: сначала помощь, слова на месте, время сессии идёт. Ещё раз то же самое — значит, записать
+    const text = thought.trim()
+    if (thoughtHeard.current !== text && trouble(text)) {
+      thoughtHeard.current = text
+      return
+    }
+    keepThought()
     setThoughtSaved(true)
     window.setTimeout(() => setThoughtSaved(false), 5000)
   }
@@ -1841,7 +1875,7 @@ function FocusScreens() {
     const staging = waiting || !!reveal
     // шаг пришёл со своим временем (из «Дел», с прошлого финала): вместо ряда 5/15/25/45 — его минуты на кнопке у старта (№5)
     const dial = !!preset && !deal
-    const list = deal || preset ? 1 : inField(task, listOf).length
+    const list = deal || preset ? 1 : inParts(task).length
     const line = help
       ? help.line
       : breakNote
