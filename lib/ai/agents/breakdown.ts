@@ -50,10 +50,11 @@ const READY = buildMatcher<Ready>([
  * «Дела», и в списке ложилась карточка «Дело» с планом на завтра (№64). У немногих план есть (blankTitle) — с названием из базы
  */
 function find(task: string): ReturnType<typeof READY.find> {
-  if (!nameless(task)) return READY.find(task)
   const title = blankTitle(task)
-  const hit = title ? READY.find(title) : null
-  return hit && { ...hit, corrected: true, typo: true }
+  if (!title) return nameless(task) ? null : READY.find(task)
+  const hit = READY.find(title)
+  // «не могу начать» — жалоба: карточка зовётся названием из базы. «Сделать хоть что-то» — слова человека, и они остаются
+  return hit && { ...hit, corrected: true, typo: nameless(task) }
 }
 /** готовая разбивка дела, если оно есть в базе (с исправлением написания) */
 export function readyPlan(task: string) {
@@ -107,7 +108,8 @@ let exactMap: Map<string, string> | null = null
 const bagOf = (t: string) => normalize(t).split(' ').sort().join(' ')
 /** дело, если фраза стоит в базе теми же словами (названием или синонимом): мгновенно, без поиска похожих */
 export function exactTitle(task: string): string | null {
-  if (nameless(task)) return blankTitle(task) ?? null
+  const blank = blankTitle(task)
+  if (blank || nameless(task)) return blank ?? null
   if (!exactMap) {
     exactMap = new Map()
     for (const title of [...BY_TITLE.keys(), ...ALIAS_OF.keys()]) {

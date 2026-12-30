@@ -324,9 +324,9 @@ for (const [name, steps] of Object.entries(plans)) {
     await page.setViewportSize({ width: 430, height: 932 })
     await page.route('**/api/breakdown', async (r) => {
       await new Promise((x) => setTimeout(x, 600))
-      await r.fulfill({ json: { steps, source: 'library', title: 'Дело' } })
+      await r.fulfill({ json: { steps, source: 'library', title: 'Отчёт' } })
     })
-    await page.goto('/app/session?step=' + encodeURIComponent('Дело') + '&break=1')
+    await page.goto('/app/session?step=' + encodeURIComponent('Отчёт') + '&break=1')
     await page.waitForSelector('[data-rv="playing"]')
     await page.waitForSelector('[data-rv-card]')
     const res = await page.evaluate(() => {

@@ -1,6 +1,7 @@
 import { dataBlock } from '../context'
 import { urgentPlan } from '@/lib/urgent'
 import { readyPlan, urgentWins } from './breakdown'
+import { CHOOSE, blankTitle } from '@/lib/break-task'
 
 /**
  * Готовый план из базы (7951 дело, research/27-breakdown) — коту в разговоре, без модели и без лишнего хода.
@@ -48,11 +49,16 @@ export type PlanHint = { title: string; steps: string[]; minutes: (number | unde
 
 export function findPlan(text: string): PlanHint | null {
   if (text.length > 400) return null
+  const hint = (hit: NonNullable<ReturnType<typeof readyPlan>>): PlanHint => ({ title: hit.title, steps: [...hit.value.steps], minutes: [...(hit.value.minutes ?? [])] })
+  // вся реплика — «не могу начать»: план у этого есть. «Что делать» и «с чего начать» в разговоре — про то, о чём говорили
+  const blank = blankTitle(text)
+  const whole = blank && blank !== CHOOSE ? readyPlan(blank) : null
+  if (whole) return hint(whole)
   for (const c of planCandidates(text)) {
     const hit = readyPlan(c)
     // «удалила переписку, что делать» — случилось, а не дело «Удалить переписку»; «что делать» посреди разговора — не дело вовсе
     if (!hit || hit.typo || urgentWins(c, hit.title)) continue
-    return { title: hit.title, steps: [...hit.value.steps], minutes: [...(hit.value.minutes ?? [])] }
+    return hint(hit)
   }
   // случилось что-то прямо сейчас («меня укусила собака»): коту — выверенный план, а не память модели (lib/urgent.ts)
   const now = urgentPlan(text)

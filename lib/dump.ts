@@ -1,4 +1,4 @@
-import { nameless } from './break-task'
+import { complains, nameless } from './break-task'
 import { careOf, feelingOf, isFeeling } from './care'
 import { DUMP_MAX, NO_DEALS, type Dump } from './dump-lines'
 import { goesOn, hangs, leads } from './hangs'
@@ -172,7 +172,9 @@ export function readDump(text: string, parse: (t: string) => string[] = splitDum
     const left = whole ? t : parts.filter((p) => careOf(p)).join('').trim().replace(/[,;]$/, '')
     return { items, reply: care.line, care: care.key, left }
   }
-  const items = parse(t).filter((i) => !isFeeling(i) && !nameless(i))
+  // «не могу решить, с чего начать» — одна жалоба, хотя внутри запятая: из неё выходило дело «Решить, с чего начать»
+  const said = t.split(/(?<=[\n;.!?])/).filter((row) => !complains(row)).join('')
+  const items = parse(said).filter((i) => !isFeeling(i) && !nameless(i))
   // чувство: тёплая строка. Для «выгорания» или «ссоры с мамой» в базе есть план — он рядом, если человек захочет
   const mood = feelingOf(t)
   if (mood) return { items, reply: mood }

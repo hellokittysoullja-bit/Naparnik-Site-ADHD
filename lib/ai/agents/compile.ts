@@ -1,4 +1,4 @@
-import { nameless } from '@/lib/break-task'
+import { complains, nameless } from '@/lib/break-task'
 import { isFeeling } from '../../care'
 import { HELLO, LINK, asWritten, hideAll, linkTail } from '../../dump'
 import { clauseEnd, goesOn, hangs, isClause, isHow, leads, type Dict } from '../../hangs'
@@ -937,6 +937,13 @@ export function compile(text: string): string[] {
       if (plan?.exact) push(plan.title)
       return
     }
+    // «завис», «никак не могу начать», «дел по горло» — жалоба, а не запись: из «завис» выходило дело «Зависнуть»
+    if (complains(s)) {
+      free = true
+      return
+    }
+    // «хочу есть» — поесть, а не дело «Есть»
+    if (low(s) === 'есть') return push('Поесть')
     const prev = out[out.length - 1]
     /** запись положена: следующий одинокий глагол — про неё */
     const tell = (thing: string | null) => {

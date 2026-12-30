@@ -160,14 +160,15 @@ test('слово без дела на Доме и в Фокусе: кот про
   await expect(page.getByText(/Возьму/)).toHaveCount(0)
   await page.getByRole('link', { name: 'Разломать на шаг' }).click()
   await expect(page.getByText('Твой первый шаг:')).toBeVisible({ timeout: 15_000 })
-  expect(await titles(page)).toEqual(['Помыть посуду'])
+  // карточка одна и зовётся тем, что человек написал
+  expect(await titles(page)).toEqual(['Помыть посуду, и всё такое'])
 })
 
 for (const net of ['с сервером', 'без него'] as const)
-  test(`«Не могу начать» в поле дела: план есть, и карточка зовётся по-человечески, ${net}`, async ({ page }) => {
+  test(`жалоба в поле дела: план есть, и карточка зовётся по-человечески, ${net}`, async ({ page }) => {
     if (net === 'без него') await silent(page)
     await page.goto('/app/session')
-    await page.getByLabel('Первый шаг').fill('не могу начать')
+    await page.getByLabel('Первый шаг').fill('блин, я никак не могу начать')
     await page.getByRole('button', { name: 'Раздробить' }).click()
     await expect(page.getByText('Твой первый шаг:')).toBeVisible({ timeout: 15_000 })
     expect(await titles(page)).toEqual(['Выйти из ступора'])
