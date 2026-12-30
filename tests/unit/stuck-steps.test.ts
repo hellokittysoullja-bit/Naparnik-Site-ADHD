@@ -15,7 +15,7 @@ describe('шаг «Не могу начать»', () => {
           const s = stuckStep(kind, task, word)
           const about = `${kind} / ${task} / ${word.slice(0, 12)}`
           expect(s.text.trim().length, about).toBeGreaterThan(2)
-          if (word !== 'дело') expect(s.text, about).not.toMatch(/^дело(:|$)/i)
+          expect(s.text, about).not.toMatch(/^дело(:|$)/i)
           expect(s.text, about).not.toMatch(/undefined|null|: $/)
           expect(s.minutes, about).toBeGreaterThanOrEqual(5)
           // разломать можно только то, что правда можно разломать

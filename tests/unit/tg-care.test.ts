@@ -139,6 +139,7 @@ describe('бот без ИИ разбивает любое дело и чест�
     r.deps.breakdown = async (task) => {
       const b = await breakdown({ task })
       if (b.kind === 'care') return { steps: [], fallback: false, care: b.reply }
+      if (b.kind === 'unclear') return { steps: [], fallback: true, care: 'Не понял дело.', unclear: true }
       return b.kind === 'steps' ? { steps: b.steps, fallback: b.source === 'fallback', title: b.title, simple: b.source === 'simple' } : { steps: [], fallback: true }
     }
     return r
@@ -169,6 +170,22 @@ describe('бот без ИИ разбивает любое дело и чест�
     expect((await r.user())?.steps?.length).toBeGreaterThanOrEqual(3)
     expect((await r.user())?.task?.toLowerCase()).toContain('собрать документы на визу')
     for (const s of r.sent) expect(String(s.body.text ?? '').length).toBeLessThanOrEqual(4096)
+  })
+  it('«дело» и «что-то» — просьба назвать дело, и следующее сообщение разбивается, а не уходит в разговор (№64)', async () => {
+    for (const said of [['разбей', 'дело'], ['Разбей что-нибудь'], ['/break это']]) {
+      const r = await real()
+      for (const t of said) await r.msg(t)
+      expect(r.texts().at(-1) ?? r.sent.at(-1)?.body.text, said.join()).toBe('Не понял дело.')
+      expect([(await r.user())?.task, (await r.user())?.steps ?? []], said.join()).toEqual([undefined, []])
+      await r.msg('помыть посуду')
+      expect(await r.user(), said.join()).toMatchObject({ task: 'Помыть посуду', awaiting: null })
+    }
+    // «разбей задачу» — ещё не дело, «задача по химии» — уже оно
+    const r = await real()
+    await r.msg('Разбей задачу')
+    expect(r.texts()).toEqual([T.breakAsk])
+    await r.msg('Разбей задачу по химии')
+    expect((await r.user())?.task).toBe('Задача по химии')
   })
   it('набор букв — просьба, а не план', async () => {
     const r = await real()

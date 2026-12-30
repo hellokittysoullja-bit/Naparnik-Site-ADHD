@@ -1,4 +1,4 @@
-import { startOf, stepHref, TASK_MAX } from './break-task'
+import { nameless, startOf, stepHref, TASK_MAX } from './break-task'
 import { plural } from './plural'
 /**
  * «Дела» (прототип этапа 2, research/24-product-teardown/PLAN.md): куда уходят шаги после дробления и мысли, которые
@@ -72,10 +72,15 @@ const plain = (t: string) =>
     .replace(/\s+/g, ' ')
     .replace(/^[\s«"„“']+|[\s»"“”'.!?…,;:]+$/g, '') || t.trim()
 export const sameText = (a: string, b: string) => plain(a) === plain(b)
-/** Что стоит в поле: список или одно дело. То, что уже лежит в «Делах» делом или шагом, — одно, сколько бы в нём ни было «;» (№67) */
+/**
+ * Что стоит в поле: список или одно дело — оно словами человека, как есть. То, что уже лежит в «Делах» делом или шагом, — одно,
+ * сколько бы в нём ни было «;» (№67). Пустые записи («дело», «и всё такое») в список не входят (№64)
+ */
 export function inField(text: string, split: (t: string) => string[]): string[] {
   const all = split(text)
-  return all.length > 1 && wordsOf(getDeals()).some((t) => same(t, text)) ? [text.trim()] : all
+  if (all.length < 2 || wordsOf(getDeals()).some((t) => same(t, text))) return [text.trim()]
+  const real = all.filter((t) => !nameless(t))
+  return real.length ? real : [text.trim()]
 }
 const same = sameText
 
@@ -222,13 +227,14 @@ export function upsertDeal(title: string, steps: DealStep[] = []): Deal {
 
 /**
  * Положить сразу несколько дел одной записью: порядок — как написано, первое сверху. Уже лежащие встают наверх со своими
- * шагами (upsertDeal), повтор в самом списке — одно дело. false — телефон не дал сохранить
+ * шагами (upsertDeal), повтор в самом списке — одно дело, пустые слова («дело», «что-то ещё») — не дело, откуда бы они ни
+ * пришли (№64). false — телефон не дал сохранить
  */
 export function upsertDeals(titles: readonly string[]): boolean {
   const before = getDeals()
   const top: Deal[] = []
   for (const t of titles) {
-    if (!t.trim() || top.some((d) => same(d.title, t))) continue
+    if (!t.trim() || nameless(t) || top.some((d) => same(d.title, t))) continue
     const found = before.find((d) => same(d.title, t))
     if (found && dealDone(found)) {
       found.steps = anew(found)

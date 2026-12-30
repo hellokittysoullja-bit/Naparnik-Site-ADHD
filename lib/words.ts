@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ClipboardEvent } from 'react'
+import { nameless } from './break-task'
 import { CARE, type Care, type CareKey } from './care-lines'
 import { NO_DEALS } from './dump-lines'
 import { inIdle, keepTrying, lazyCode } from './lazy-part'
@@ -63,7 +64,7 @@ export const plain: Words = {
   readDump(text, parse = rows) {
     const care = plainCare(text)
     if (care) return { items: [], reply: care.line, care: care.key, left: text.trim() }
-    const items = rows(text).length ? parse(text) : []
+    const items = (rows(text).length ? parse(text) : []).filter((i) => !nameless(i))
     return items.length || !text.trim() ? { items } : { items, reply: NO_DEALS }
   },
 }

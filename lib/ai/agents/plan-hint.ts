@@ -50,7 +50,7 @@ export function findPlan(text: string): PlanHint | null {
   if (text.length > 400) return null
   for (const c of planCandidates(text)) {
     const hit = readyPlan(c)
-    // «удалила переписку, что делать» — случилось, а не дело «Удалить переписку»
+    // «удалила переписку, что делать» — случилось, а не дело «Удалить переписку»; «что делать» посреди разговора — не дело вовсе
     if (!hit || hit.typo || urgentWins(c, hit.title)) continue
     return { title: hit.title, steps: [...hit.value.steps], minutes: [...(hit.value.minutes ?? [])] }
   }

@@ -80,6 +80,13 @@ export const hideDots = (t: string) =>
 /** уточнение после точки: «Купить куртку. Тёплую» → «Купить куртку, тёплую» */
 const lowerFirst = (t: string) => (/^[А-ЯЁ](?![А-ЯЁ])/.test(t) ? t.charAt(0).toLowerCase() + t.slice(1) : t)
 
+/** «и т. д.», «и всё такое», «и так далее» — перечисление кончилось: ни дела, ни его части в этих словах нет (№64) */
+const ETC = new RegExp(
+  `[\\s,]+и(?:\\s?т[.${DOT}]?\\s?[дп][.${DOT}]?|\\s+(?:так далее|(?:тому )?подобное|проч(?:ее|ие)|пр[.${DOT}]|вс[её](?: такое(?: прочее)?)?|всякое(?: такое)?))(?=\\s*(?:[,;.!?…\\n]|$))`,
+  'gi',
+)
+/** то же в конце фразы: «посуда, стирка и т. п. Позвонить маме». «Ручки и т. п. мелочи» — нет */
+const ETC_STOP = new RegExp(`[\\s,]+[Ии]\\s?[Тт][.${DOT}]?\\s?[ДдПп][.${DOT}](?=\\s+[А-ЯЁ])`, 'g')
 /** Всё, что резать нельзя: ссылки, точки сокращений, адреса, названия в кавычках и скобки. Одно правило на телефон и сервер */
 export const hideAll = (text: string, hide: (m: string) => string) =>
   hideGroups(
@@ -91,6 +98,9 @@ export const hideAll = (text: string, hide: (m: string) => string) =>
     ),
     hide,
   )
+    // внутри скобок и кавычек «и т. д.» остаётся: это слова человека, а не конец списка дел
+    .replace(ETC, '')
+    .replace(ETC_STOP, '.')
 
 /**
  * Разбор без сети: по запятой, точке с запятой, точке между фразами, новой строке и связкам «ещё», «потом». Между цифрами
@@ -158,11 +168,11 @@ export function readDump(text: string, parse: (t: string) => string[] = splitDum
     const calm = parts.filter((p) => !careOf(p))
     // беда видна только во всём тексте целиком — не делим и ничего не кладём
     const whole = calm.length === parts.length
-    const items = whole ? [] : parse(calm.join('').trim()).filter((i) => !careOf(i) && !isFeeling(i))
+    const items = whole ? [] : parse(calm.join('').trim()).filter((i) => !careOf(i) && !isFeeling(i) && !nameless(i))
     const left = whole ? t : parts.filter((p) => careOf(p)).join('').trim().replace(/[,;]$/, '')
     return { items, reply: care.line, care: care.key, left }
   }
-  const items = nameless(t) ? [] : parse(t).filter((i) => !isFeeling(i))
+  const items = parse(t).filter((i) => !isFeeling(i) && !nameless(i))
   // чувство: тёплая строка. Для «выгорания» или «ссоры с мамой» в базе есть план — он рядом, если человек захочет
   const mood = feelingOf(t)
   if (mood) return { items, reply: mood }

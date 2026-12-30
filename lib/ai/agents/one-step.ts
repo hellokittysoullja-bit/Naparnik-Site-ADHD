@@ -3,6 +3,7 @@ import { newTurn, type TurnContext } from '../core/turn'
 import { runTurn } from '../core/run-turn'
 import { knownPlan } from './breakdown'
 import { dangerIn, dangerPlan } from './breakdown-danger'
+import { blankTitle, nameless } from '@/lib/break-task'
 import { careOf, type CareKey } from '@/lib/care'
 
 /**
@@ -134,8 +135,8 @@ export async function oneStep(input: {
   const task = input.task?.trim()
   const care = task ? careOf(task) : null
   if (care) return { step: null, reply: care.line, care: care.key }
-  // последняя ступень — всегда своя и мгновенная: «Просто открой … Всё.»
-  if (level === 2 || !task) return fromPool(situation, level, avoid)
+  // последняя ступень — всегда своя и мгновенная: «Просто открой … Всё.»; «дело» и «что-то» — как без дела (№64)
+  if (level === 2 || !task || (nameless(task) && !blankTitle(task))) return fromPool(situation, level, avoid)
   // дело есть в базе — первый лёгкий шаг её плана сразу, без модели (база одна везде, владелец 22.11)
   const library = level === 0 ? fromLibrary(task, avoid) : null
   if (library) return library

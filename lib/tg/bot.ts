@@ -52,6 +52,8 @@ export type Breakdown = (task: string) => Promise<{
   title?: string
   /** нейросеть молчит: простой план по глаголу (lib/simple-plan.ts) — кот говорит об этом честно */
   simple?: boolean
+  /** дела в словах нет («дело», «что-то», набор букв): кот попросил назвать его, и следующее сообщение — ответ */
+  unclear?: boolean
 }>
 
 /**
@@ -60,7 +62,8 @@ export type Breakdown = (task: string) => Promise<{
  * «Разложить …» сюда не входит: в базе это настоящие дела («Разложить вещи по местам»).
  */
 const BREAK_VERB = /^(?:\/(?:break|razbit|razbej)(?:@\w+)?|(?:пожалуйста\s+|плиз\s+)?(?:помоги(?:те)?\s+(?:мне\s+)?|можешь\s+|можно\s+)?(?:раз(?:бей|бейте|бить|били|лом(?:ай|айте|ать|и))|раздроб(?:и|ите|ить)|раздели(?:ть)?\s+на\s+шаги|распиши(?:те)?\s+(?:на|по)\s+шаг(?:и|ам)))(?=$|[\s:,.!—-])/iu
-const BREAK_TAIL = /^(?:\s*(?:мне|пожалуйста|плиз|дело|задачу|на\s+(?:шаги|шажки|шажочки|кусочки|кусоч?ки|части|этапы|микрошаги)|по\s+шагам))+/iu
+// «разбей задачу по химии», «дело о разводе»: это само дело, а не слово при просьбе
+const BREAK_TAIL = /^(?:\s*(?:мне|пожалуйста|плиз|(?:дело|задачу)(?!\s+(?:по(?!\s+шагам)|о|об|от|из|для|про|с|со|к|в)\s)|на\s+(?:шаги|шажки|шажочки|кусочки|кусоч?ки|части|этапы|микрошаги)|по\s+шагам))+/iu
 export function breakCommand(text: string): string | null {
   const m = BREAK_VERB.exec(text.trim())
   if (!m) return null
@@ -68,7 +71,7 @@ export function breakCommand(text: string): string | null {
   rest = rest.replace(BREAK_TAIL, '').replace(/^[\s:,.!—-]+/u, '')
   // хвост «… на шаги» после дела и кавычки вокруг дела
   rest = rest.replace(/\s+(?:на\s+(?:шаги|шажки|шажочки|кусочки|части|этапы|микрошаги)|по\s+шагам)\s*[.!?]*$/iu, '')
-  rest = rest.replace(/^[«"'„“]+|[»"'“”]+$/gu, '').replace(/[.!?]+$/u, '').trim()
+  rest = rest.replace(/^[«"'„“]+|[»"'“”]+$/gu, '').replace(/[.!?]+$/u, '').replace(/^задачу\s/iu, 'Задача ').trim()
   return startOf(rest)
 }
 
@@ -1383,9 +1386,11 @@ async function breakAndOffer(d: Deps, u: TgUser, task: string, whole: boolean) {
   // дробление стартует сразу, полоска рисуется параллельно
   const job = d.breakdown(task).catch((): Awaited<ReturnType<Breakdown>> => ({ steps: [], fallback: true }))
   const progress = whole ? await startProgress(d, chat) : null
-  const { steps, care, fallback, title, simple } = progress ? await progress.run(job) : await job
+  const { steps, care, fallback, title, simple, unclear } = progress ? await progress.run(job) : await job
   // заготовка («Открыть то, что нужно для дела») — не план: честно просим ещё раз, а не выдаём её за шаги
   if (care || steps.length === 0 || fallback) {
+    // «Напиши словами, что висит, и разломаю» — значит, следующее сообщение и правда разламываем
+    if (unclear) u.awaiting = 'task'
     await d.store.saveUser(u)
     const text = care ?? T.aiDown
     if (progress && (await progress.become(text))) return

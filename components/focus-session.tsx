@@ -338,7 +338,7 @@ function FocusScreens() {
   // экран рисуется только на устройстве: первый показанный кадр — уже он (lib/first-frame.ts)
   useFirstFrameReady(true)
   useOwnTaps()
-  const { careOf, feelingOf, listOf } = useWords()
+  const { careOf, feelingOf, isFeeling, listOf } = useWords()
   const searchParams = useSearchParams()
   // шаг из адреса — с потолком: ссылка не должна приносить простыню на экран сессии и в память. Длинное дело едет своим
   // началом и номером, целиком оно лежит в «Делах»
@@ -388,7 +388,9 @@ function FocusScreens() {
   // руками человека, поэтому чужая ссылка с break=1 ничего не начинает, а лишь показывает шаги
   // короче 8 знаков не дробим (тот же порог, что у кнопки дробления; сервер не принимает < 3): только подставляем
   const breakAsked = !opened && !autoStart && searchParams.get('break') === '1'
-  const breakOnOpen = breakAsked && breakable(prefilledStep)
+  /** есть что разламывать; на чувство («не могу») кот отвечает сам, вместо плана */
+  const canBreak = (text: string) => breakable(text) || isFeeling(text)
+  const breakOnOpen = breakAsked && canBreak(prefilledStep)
   const initialMinutes =
     durations.includes(prefilledDuration) ||
     (autoStart && prefilledDuration === FIRST_MINUTES)
@@ -521,7 +523,7 @@ function FocusScreens() {
   // «Нет сил даже начать» из знакомства — шаги самые лёгкие и 5 минут, без вопроса перед каждым дроблением
   const [energy] = useState<Energy | null>(() => (typeof window !== 'undefined' && peekProfile()?.blocker === 'tired' ? 'low' : null))
   // кот не понял дело (набор букв) или разламывать нечего: просьба написать словами вместо общих шагов
-  const [breakNote, setBreakNote] = useState<string | null>(() => (breakAsked && !breakable(prefilledStep) ? BREAK_TOO_SHORT : null))
+  const [breakNote, setBreakNote] = useState<string | null>(() => (breakAsked && !canBreak(prefilledStep) ? BREAK_TOO_SHORT : null))
   // размер шагов читаем до первого кадра: дробление с Дома стартует сразу при открытии и должно уже знать настройку
   // (раньше её читал эффект после открытия, и первое дробление шло без неё — ловил e2e «размер шагов уходят в дробление»)
   // настройку меняют в «Делах» (значок «Как дробить» в Фокусе снят владельцем 21.11) — здесь только читаем
@@ -638,7 +640,7 @@ function FocusScreens() {
   /** В поле список: берём первое, остальные ложатся в «Дела» — кот сказал об этом ещё до нажатия */
   function takeFirst(text: string): string {
     const [first, ...rest] = inParts(text)
-    if (!rest.length) return text
+    if (first === text.trim()) return text
     upsertDeals(rest)
     clearDraft('focus')
     setTask(first)
@@ -647,7 +649,7 @@ function FocusScreens() {
   /** Первое дробление дела: готовое дело — шаги сразу, иначе модель. Одно и то же с Дома, из «Дел», «Не могу начать» и кнопкой здесь */
   function requestBreak(from: string = task) {
     if (trouble(from)) return
-    if (!breakable(inParts(from)[0] ?? '')) return setBreakNote(BREAK_TOO_SHORT)
+    if (!canBreak(inParts(from)[0])) return setBreakNote(BREAK_TOO_SHORT)
     const text = takeFirst(from)
     const mine = planOf(text)
     if (mine?.own) return showPlan(mine)

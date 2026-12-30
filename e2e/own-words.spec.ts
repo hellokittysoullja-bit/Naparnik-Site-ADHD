@@ -133,6 +133,46 @@ test('«Вывали всё»: на чувство и на пустое «и» �
   expect(await titles(page)).toEqual([])
 })
 
+test('слово без дела на Доме и в Фокусе: кот просит назвать его, карточки «Дело» нет (№28, 64)', async ({ page }) => {
+  // сервер настоящий: это он принимал «дело» за описку в «Дела» и отдавал план на завтра
+  const asked: string[] = []
+  page.on('request', (r) => r.url().includes('/api/breakdown') && asked.push(r.postData() ?? ''))
+  const ask = 'Напиши хоть пару слов, что висит. Тогда разломаю'
+  await page.goto('/app/session')
+  const step = page.getByLabel('Первый шаг')
+  for (const text of ['дело', 'что-то', 'дело; ещё дело']) {
+    await step.fill(text)
+    await page.getByRole('button', { name: 'Раздробить' }).click()
+    await expect(page.getByText(ask), text).toBeVisible()
+    await expect(step).toHaveValue(text)
+  }
+  await page.goto('/app')
+  for (const text of ['дело', 'моё дело, задача']) {
+    await page.locator('#home-task').fill(text)
+    await page.getByRole('link', { name: 'Разломать на шаг' }).click()
+    await expect(page.locator('#home-hint'), text).toHaveText(ask)
+  }
+  expect(new URL(page.url()).pathname).toBe('/app')
+  expect(asked).toEqual([])
+  expect(await titles(page)).toEqual([])
+  // а с делом рядом пустое слово просто не считается: ни «Возьму первое», ни второй карточки
+  await page.locator('#home-task').fill('помыть посуду, и всё такое')
+  await expect(page.getByText(/Возьму/)).toHaveCount(0)
+  await page.getByRole('link', { name: 'Разломать на шаг' }).click()
+  await expect(page.getByText('Твой первый шаг:')).toBeVisible({ timeout: 15_000 })
+  expect(await titles(page)).toEqual(['Помыть посуду'])
+})
+
+for (const net of ['с сервером', 'без него'] as const)
+  test(`«Не могу начать» в поле дела: план есть, и карточка зовётся по-человечески, ${net}`, async ({ page }) => {
+    if (net === 'без него') await silent(page)
+    await page.goto('/app/session')
+    await page.getByLabel('Первый шаг').fill('не могу начать')
+    await page.getByRole('button', { name: 'Раздробить' }).click()
+    await expect(page.getByText('Твой первый шаг:')).toBeVisible({ timeout: 15_000 })
+    expect(await titles(page)).toEqual(['Выйти из ступора'])
+  })
+
 test('Дом: вставленный список — первое сейчас, об остальных сказано до нажатия, все целы (№67)', async ({ page }) => {
   await silent(page)
   await page.goto('/app')

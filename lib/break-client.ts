@@ -1,4 +1,4 @@
-import { startOf } from '@/lib/break-task'
+import { blankTitle, startOf } from '@/lib/break-task'
 import { CARE, callsIn, careByKey, type Care } from '@/lib/care-lines'
 import { post } from '@/lib/post'
 import { loadSimplePlan } from '@/lib/simple-plan-load'
@@ -50,8 +50,10 @@ async function here(ask: BreakAsk): Promise<BreakAnswer> {
   const mood = words().feelingOf(ask.task)
   if (mood) return { kind: 'mood', reply: mood }
   if (!mod) return { kind: 'lost' }
-  const p = mod.simplePlan(ask.task)
-  return p ? { kind: 'steps', steps: zip(p), source: 'simple' } : { kind: 'unclear' }
+  // «не могу начать», «дела на завтра»: план и название — как у базы, а не карточка «Не могу начать»
+  const title = blankTitle(ask.task)
+  const p = mod.simplePlan(title ?? ask.task)
+  return p ? { kind: 'steps', steps: zip(p), ...(title ? { title } : {}), source: 'simple' } : { kind: 'unclear' }
 }
 
 type Said = {

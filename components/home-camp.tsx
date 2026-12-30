@@ -111,11 +111,12 @@ export function HomeCamp() {
   // «курсовая, устал как собака»: чувство — не дело, в «Дела» не ложится и не считается
   const dump = useMemo(() => parts.filter((d) => !words.isFeeling(d)), [parts, words]);
   const many = dump.length > 1;
-  const target = (parts.length > 1 && dump[0]) || text.trim() || homeFallbackTask(sphere, profile);
+  const target = dump[0] || text.trim() || homeFallbackTask(sphere, profile);
   const href = target ? breakHref(target) : "/app/session";
   const stuckHref = text.trim() ? `/app/stuck?${new URLSearchParams({ task: startOf(target) })}` : "/app/stuck";
   // пустое поле разламывает дело из ответов знакомства; написанное — только если его можно разламывать (lib/break-task.ts)
-  const canBreak = !text.trim() || breakable(target);
+  // «не могу» — чувство: на него кот отвечает в Фокусе
+  const canBreak = !text.trim() || breakable(target) || words.isFeeling(target);
   // беда вместо дела — помощь тут же, на месте поля и кнопок (№50, 51). Смотрим весь текст, а не первое дело из него; слова
   // остаются в поле: «Назад» вернёт к ним
   const [help, setHelp] = useState<Care | null>(null);

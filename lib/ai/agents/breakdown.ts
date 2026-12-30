@@ -11,6 +11,7 @@ import { TASK_ALIASES } from './breakdown-aliases'
 import { buildMatcher, normalize } from './breakdown-match'
 import { dangerIn, dangerPlan, safePlan } from './breakdown-danger'
 import { lemmas } from './russian-words'
+import { blankTitle, nameless } from '@/lib/break-task'
 import { careOf, feelingOf, type CareKey } from '@/lib/care'
 import { startsWithVerb } from '@/lib/infinitive'
 import { coresOf } from '@/lib/lines'
@@ -44,14 +45,24 @@ const READY = buildMatcher<Ready>([
     return plan ? aliases.map((a): [string, Ready] => [a, plan]) : []
   }),
 ], { understand: true })
+/**
+ * Спросить базу — единственная дверь. Слова без дела («дело», «задача», «что-то») она не ищет: поиск принимал их за описку в
+ * «Дела», и в списке ложилась карточка «Дело» с планом на завтра (№64). У немногих план есть (blankTitle) — с названием из базы
+ */
+function find(task: string): ReturnType<typeof READY.find> {
+  if (!nameless(task)) return READY.find(task)
+  const title = blankTitle(task)
+  const hit = title ? READY.find(title) : null
+  return hit && { ...hit, corrected: true, typo: true }
+}
 /** готовая разбивка дела, если оно есть в базе (с исправлением написания) */
 export function readyPlan(task: string) {
-  const hit = READY.find(task)
+  const hit = find(task)
   if (hit) return hit
   // «Кухня: помыть плиту», «Диплом (глава 2)»: план берём по делу внутри, а название остаётся словами человека.
   // Опечатку помечаем, только если под ней беда («Дома: вызаать скрую»)
   for (const t of coresOf(task)) {
-    const own = READY.find(t)
+    const own = find(t)
     if (own) return { ...own, typo: own.typo && careOf(own.title) !== null }
   }
   return null
@@ -88,7 +99,7 @@ export const readyTitle = (task: string): string | null => readyHit(task)?.title
  * теми же словами, названием или выверенным синонимом («лампочка перегорела» → «Поменять лампочку»). `found` — та самая запись базы
  */
 export function readyHit(task: string): { title: string; typo: boolean; exact: boolean; found: string } | null {
-  const hit = READY.find(task)
+  const hit = find(task)
   return hit ? { title: titleOf(hit), typo: hit.typo, exact: !hit.corrected || bagOf(task) === bagOf(hit.title), found: hit.title } : null
 }
 let exactMap: Map<string, string> | null = null
@@ -96,6 +107,7 @@ let exactMap: Map<string, string> | null = null
 const bagOf = (t: string) => normalize(t).split(' ').sort().join(' ')
 /** дело, если фраза стоит в базе теми же словами (названием или синонимом): мгновенно, без поиска похожих */
 export function exactTitle(task: string): string | null {
+  if (nameless(task)) return blankTitle(task) ?? null
   if (!exactMap) {
     exactMap = new Map()
     for (const title of [...BY_TITLE.keys(), ...ALIAS_OF.keys()]) {
@@ -359,6 +371,8 @@ export async function breakdown(input: {
     // «устал», «всё достало» — не дело: тёплая строка, а не план и не «Не понял дело» (№53)
     const feeling = feelingOf(input.task)
     if (feeling) return { kind: 'care', reply: feeling }
+    // «дело», «что-то», «не знаю»: придумывать за человека нечего — ни модели, ни нам
+    if (nameless(input.task)) return { kind: 'unclear' }
   }
   // опасное — через мастера или врача, без модели (№52)
   const danger = dangerPlan(input.task)

@@ -17,6 +17,7 @@ import { focusHref, inFull } from "@/lib/deals";
 import { clearDraft, readDraft, saveDraft } from "@/lib/draft";
 import { stuckStep, type StuckKind as Kind } from "@/lib/stuck-steps";
 import { trimLabel } from "@/lib/utils";
+import { nameless } from "@/lib/break-task";
 import { usePress, useWords, useWordsFor } from "@/lib/words";
 
 /**
@@ -158,8 +159,8 @@ function Wizard({ linked }: { linked: string }) {
   // своим началом, целиком оно лежит в «Делах» (focusHref в lib/deals.ts)
   const task = useMemo(() => {
     const t = inFull(linked.trim());
-    // «устал» — не дело: шага «Устал: 5 минут нарочно криво» не бывает (№53)
-    return isFeeling(t) ? "" : t;
+    // «устал» и «дело» — не дела: шагов «Устал: …», «Дело: 5 минут нарочно криво» не бывает (№53, 64)
+    return isFeeling(t) || nameless(t) ? "" : t;
   }, [linked, isFeeling]);
   // экран рисуется только на устройстве: первый показанный кадр — уже он (lib/first-frame.ts)
   useFirstFrameReady(true);

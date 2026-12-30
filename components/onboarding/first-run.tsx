@@ -37,7 +37,7 @@ import { CareHelp } from '@/components/care-help'
 import { CatAsks, OPTION_HUES, Option } from '@/components/onboarding/cat-asks'
 import { HoldToStart } from '@/components/onboarding/hold-to-start'
 import { OnbBreak } from '@/components/onboarding/onb-break'
-import { focusHref, getDeals, sameIdea, upsertDeal, upsertDeals } from '@/lib/deals'
+import { focusHref, getDeals, inField, sameIdea, upsertDeal, upsertDeals } from '@/lib/deals'
 import { takeLine } from '@/lib/dump-lines'
 import { useBackClose } from '@/lib/back-stack'
 import { breakable } from '@/lib/break-task'
@@ -441,11 +441,11 @@ export function FirstRun() {
   }
   const wantsBreak = breakMode && step === STEP_FIRST && !brk && dealText.trim() !== '' && !state.firstStep
   // в поле несколько дел (вставленный список): возьмём первое, остальные ждут в «Делах» (№67)
-  const dealList = step !== STEP_FIRST || brk ? 1 : wantsBreak ? listOf(dealText).length : customOpen ? listOf(custom).length : 1
+  const dealList = step !== STEP_FIRST || brk ? 1 : wantsBreak ? inField(dealText, listOf).length : customOpen ? inField(custom, listOf).length : 1
   const startBreak = usePress(async () => {
     if (trouble(dealText)) return
     // вставленный список: первое дело разламываем, остальные ждут в «Делах» (№67)
-    const [t = '', ...rest] = listOf(dealText)
+    const [t, ...rest] = inField(dealText, listOf)
     if (!breakable(t)) return setNote('Напиши дело чуть подробнее, хотя бы пару слов.')
     if (rest.length) {
       upsertDeals(rest)
@@ -509,7 +509,7 @@ export function FirstRun() {
     }
     if (step === STEP_FIRST && customOpen) {
       if (trouble(custom)) return
-      const [own = '', ...rest] = brk ? [custom.trim()] : listOf(custom)
+      const [own, ...rest] = brk ? [custom.trim()] : inField(custom, listOf)
       // чувство — не шаг на две минуты: сначала кот отвечает. Ещё раз то же самое — значит, так и нужно (как в Фокусе)
       const mood = brk || moodSaid.current === own ? null : feelingOf(own)
       if (mood) {
