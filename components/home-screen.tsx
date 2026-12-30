@@ -84,6 +84,9 @@ type FirstWord = {
  */
 const NIGHT_UNTIL_HOUR = 5;
 
+/** начертания реплики кота и карточки под ней: от них зависит, сколько строк займёт реплика (lib/first-frame.ts) */
+const LETTERS = ["400 16px Manrope", "500 16px Manrope", "600 16px Manrope"];
+
 /**
  * Дневник отсутствия: напарник жил на острове, пока человека не было.
  * Возврат через любопытство и привязанность, никогда — через вину.
@@ -382,7 +385,7 @@ export function HomeScreen() {
   const [firstWord, setFirstWord] = useState<FirstWord | null>(initial?.firstWord ?? null);
   const [stats, setStats] = useState<Patterns | null>(initial?.stats ?? null);
   // переписка и карточка из памяти устройства: страница видна сразу с ними, без кадра скелетона (lib/first-frame.ts)
-  useFirstFrameReady(stats !== null);
+  useFirstFrameReady(stats !== null, LETTERS);
 
   // Endowment: названное существо становится «моим». Имя спрашиваем
   // после первого старта — когда ценность уже прожита, а не обещана.

@@ -835,6 +835,8 @@ squash) хвоста ветки, и следующий PR из-за этого �
   (6) **План один на оба места:** лист «Готовые шаги» (`lib/templates.ts`) и база совпадают; «дописать, доделать» начинается с того, на чём всё остановилось (`finishText`
   в `lib/verb-plans.ts`), подробную просьбу («дописать раздел про методику») ведёт модель. Правки планов — `research/27-breakdown/tier-b-30-12/`.
   (7) Имя кота правится внизу «Как дробить» (`components/cat-name.tsx`); своё готовое дело убирается крестиком.
+  (8) **Первый кадр переписки ждёт свои буквы** (`useFirstFrameReady(ready, letters)`, до 0,3 с): шрифт приходил через кадр после текста, реплика становилась на строку короче,
+  и карточка под ней прыгала.
   Тесты: `tests/unit/{midway,own-time,waiting-steps,stuck-steps,stuck-one-card,plans-together,ready-plans,time-up-ring}.test.ts`,
   `e2e/{timer-honest,note-step-whole,stuck-fits,cat-name,my-ready,tg-safe-top}.spec.ts`. На настоящем телефоне не проверено.
 - **Проверки:** `pnpm check` (tsc + eslint + vitest), `pnpm test:e2e` (Playwright против прод-сборки, `e2e/`),

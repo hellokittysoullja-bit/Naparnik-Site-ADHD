@@ -13,10 +13,19 @@ import { useLayoutEffect } from 'react'
  */
 export { HOLD_MS, HOLD_ROUTES } from './first-frame-routes'
 
-export function useFirstFrameReady(ready: boolean) {
+/** сколько ждать свои буквы: из памяти браузера они приходят за пару кадров, а на медленной сети экран важнее */
+const LETTERS_MS = 300
+
+/**
+ * `letters` — начертания, от которых зависит высота экрана («500 16px Manrope»). Без них строк бывает больше: шрифт приходил
+ * через кадр после текста, реплика кота становилась на строку короче, и карточка под ней прыгала (30.12, переписка)
+ */
+export function useFirstFrameReady(ready: boolean, letters?: readonly string[]) {
   useLayoutEffect(() => {
     if (!ready) return
-    const w = window as unknown as { __nfReady?: () => void }
-    w.__nfReady?.()
-  }, [ready])
+    const show = () => (window as unknown as { __nfReady?: () => void }).__nfReady?.()
+    if (!letters || !document.documentElement.hasAttribute('data-hold') || !document.fonts?.load) return show()
+    window.setTimeout(show, LETTERS_MS)
+    void Promise.all(letters.map((f) => document.fonts.load(f, 'Привет, 1'))).then(show, show)
+  }, [ready, letters])
 }

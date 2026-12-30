@@ -298,7 +298,8 @@ for (const [when, now, date, morning] of [
     await button(page, 'Сделал').click()
     await button(page, 'На сегодня всё').click()
     await button(page, when).click()
-    await expect.poll(async () => await get(page, 'plan')).toMatchObject({ firstStep: 'Сдать', forDate: date })
+    // договорённостей может быть несколько: у каждого дела своя (30.12)
+    await expect.poll(async () => await get(page, 'plan')).toMatchObject([{ firstStep: 'Сдать', forDate: date }])
     await expect(page.getByText(new RegExp(`Договорились: ${when.toLowerCase()}`))).toBeVisible()
     // в переписке кот зовёт в этот день, без «в Завтра утром» и «в сегодня вечером»
     await page.clock.setFixedTime(new Date(`${date}T10:00:00`))

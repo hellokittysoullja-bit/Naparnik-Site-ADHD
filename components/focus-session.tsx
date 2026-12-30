@@ -1149,11 +1149,16 @@ function FocusScreens() {
   // кот сел, время ещё не пошло: ждём «Поехали»; старт в этот момент ещё не записан
   const [waiting, setWaiting] = useState(() => !!restored?.waiting)
   const [settled, setSettled] = useState(true)
+  const settledRef = useRef(true)
   const settleTimer = useRef(0)
   const settle = () => {
-    setSettled(false)
+    const to = (on: boolean) => {
+      settledRef.current = on
+      setSettled(on)
+    }
+    to(false)
     window.clearTimeout(settleTimer.current)
-    settleTimer.current = window.setTimeout(() => setSettled(true), SETTLE_MS)
+    settleTimer.current = window.setTimeout(() => to(true), SETTLE_MS)
   }
   useEffect(() => () => window.clearTimeout(settleTimer.current), [])
   const waitingRef = useRef(waiting)
@@ -1734,7 +1739,7 @@ function FocusScreens() {
   const finish = (answer: 'done' | 'part') => close('done', () => sumUp(answer))
   /** «Сделал» встаёт туда, где только что были «Поехали» и «Начали»: второе нажатие подряд — ещё не ответ */
   const pressDone = () => {
-    if (nowMs() - startedAtRef.current > SETTLE_MS) void finish('done')
+    if (settledRef.current) void finish('done')
   }
   async function sumUp(answer: 'done' | 'part') {
     const full = timeUpRef.current
