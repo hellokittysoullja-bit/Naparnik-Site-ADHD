@@ -71,35 +71,51 @@ test.describe('сеть пропала после первого же заход
     await expect(page.getByRole('button', { name: 'Ещё мельче' })).toBeVisible({ timeout: 15_000 })
     await ctx.close()
   })
-  test('«Готовые» в «Делах»: лист и его дела на месте, хотя сеть пропала раньше первого нажатия', async ({ browser }) => {
+  // Лист качается отдельно от экрана, и у каждой страницы он лежит в своём файле: открытая нажатием берёт один, а после обновления
+  // просит другой. Поэтому сохраняется всё, что код страницы может подгрузить (keepCode в public/sw.js)
+  test('«Готовые» в «Делах» и в Фокусе: лист открывается и до, и после обновления, хотя сеть пропала раньше первого нажатия', async ({ browser }) => {
     const { ctx, page } = await visit(browser)
     await page.getByRole('link', { name: 'Дела' }).click()
     await expect(page.locator('#dump')).toBeVisible()
-    // лист качается следом за экраном, в простое
     await page.waitForLoadState('networkidle')
     await page.waitForTimeout(1500)
     await ctx.setOffline(true)
-    for (const reload of [false, true]) {
-      if (reload) await page.reload()
+    const sheet = page.getByRole('dialog', { name: 'Готовые шаги' })
+    const pick = async (n: number) => {
       await page.getByRole('button', { name: /^Готовые/ }).click()
-      const sheet = page.getByRole('dialog', { name: 'Готовые шаги' })
       await expect(sheet).toBeVisible({ timeout: 10_000 })
-      const first = sheet.getByRole('listitem').getByRole('button').nth(reload ? 1 : 0)
-      const title = await first.locator('span.truncate').innerText()
-      await first.click()
+      const row = sheet.getByRole('listitem').getByRole('button').nth(n)
+      const title = await row.locator('span.truncate').innerText()
+      await row.click()
       await expect(sheet).toBeHidden()
-      await expect(page.getByRole('button', { name: new RegExp(`^${title}`) }).first()).toBeVisible()
+      return title
     }
+    await expect(page.getByRole('button', { name: new RegExp(`^${await pick(0)}`) }).first()).toBeVisible()
+    await page.reload()
+    await expect(page.getByRole('button', { name: new RegExp(`^${await pick(1)}`) }).first()).toBeVisible()
+    await page.goto('/app/session')
+    await pick(2)
+    await expect(page.getByRole('button', { name: 'Своими словами' })).toBeVisible()
     await ctx.close()
   })
   test('каждая вкладка открывается по адресу, а незнакомый экран ведёт домой', async ({ browser }) => {
     const { ctx, page } = await visit(browser)
     await ctx.setOffline(true)
     const errors = collectErrors(page)
+    // всё, что экран подгружает потом (листы, словарь, простые планы, итог сессии), тоже на телефоне: ни один файл не просится в сеть
+    const missing: string[] = []
+    page.on('requestfailed', (r) => void (r.url().includes('/_next/static/') && missing.push(`${new URL(page.url()).pathname}: ${r.url().split('/').pop()}`)))
     for (const [path, see] of [['/app/deals', '#dump'], ['/app/world', 'h1'], ['/app/session', '[aria-label="Первый шаг"]'], ['/app', '#home-task']] as const) {
       await page.goto(path)
       await expect(page.locator(see).first(), path).toBeVisible({ timeout: 10_000 })
+      const later = () => {
+        const shown = (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming).loadEventEnd
+        return performance.getEntriesByType('resource').filter((e) => e.name.includes('/_next/static/chunks/') && e.startTime > shown).length
+      }
+      await expect.poll(() => page.evaluate(later), { timeout: 10_000, message: `${path}: отложенные файлы так и не попросили` }).toBeGreaterThan(1)
+      await page.waitForTimeout(800)
     }
+    expect(missing).toEqual([])
     await page.goto('/app/start/after')
     await expect(page).toHaveURL(/\/app$/)
     await expect(page.locator('#home-task')).toBeVisible()

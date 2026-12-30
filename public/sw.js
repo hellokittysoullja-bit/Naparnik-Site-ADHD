@@ -93,7 +93,7 @@ self.addEventListener('notificationclick', (event) => {
 //  - предзагрузка навигации: сеть запрашивается параллельно с запуском воркера, страница не ждёт его;
 //  - экран, открытый нажатием, страницу у сервера не запрашивал, и копии у него не было (30.12): обновил в метро или телефон
 //    выгрузил вкладку — и вместо идущего таймера ошибка браузера. Поэтому приложение просит сохранить страницы экранов
-//    заранее (components/app-scroll.tsx): раз в полдня, в простое, вместе с их кодом.
+//    заранее (components/app-scroll.tsx): раз в полдня, в простое, вместе с их кодом и тем, что он подгрузит потом.
 const PAGES = 'naparnik-pages-v1'
 const STATIC = 'naparnik-static-v1'
 const KEEP = [PAGES, STATIC]
@@ -174,6 +174,36 @@ async function sweep(cache) {
   for (const req of await cache.keys()) if (olderThan(await cache.match(req), 60 * 24 * HOUR)) await cache.delete(req)
 }
 
+/** Что код страницы подгрузит потом: листы, итог сессии, словарь. Сохранить уже загруженное мало (30.12): у каждой страницы свой файл
+ *  даже для одного и того же листа, и открытая нажатием берёт один, а после обновления просит другой. Без сети «Готовые»
+ *  не открывались. Имена этих файлов лежат в самом коде страницы */
+const laterIn = (code, from) => [...code.matchAll(/static\/chunks\/[\w.~-]+\.(?:js|css)/g)].map(([file]) => from.replace(/static\/chunks\/[^?]+/, file))
+
+/** Код страницы со всем, что он подгрузит. Нет своего файла — ошибка: такую копию сохранять нельзя; нет отложенного — обойдёмся */
+async function keepCode(own, files) {
+  const seen = new Set(own)
+  let first = true
+  for (let round = [...seen]; round.length; first = false) {
+    const next = await Promise.all(
+      round.map(async (u) => {
+        let res = await files.match(u)
+        if (!res) {
+          res = await fetch(u)
+          if (res.ok) await files.put(u, res.clone())
+          else if (first) throw new Error(u)
+        }
+        return res.ok && /\.js(?:\?|$)/.test(u) ? laterIn(await res.text(), u) : []
+      }),
+    )
+    round = [...new Set(next.flat())].filter((u) => !seen.has(u))
+    round.forEach((u) => seen.add(u))
+  }
+}
+
+/** Копия с этой меткой полная: код и всё, что он подгрузит, на телефоне. Копия, которую человек открыл сам (networkFirst), — без
+ *  метки: он мог уйти раньше, чем скачались листы, и её ещё проверят */
+const WHOLE = 'x-naparnik-whole'
+
 async function keepPages(paths) {
   const pages = await caches.open(PAGES)
   const files = await caches.open(STATIC)
@@ -181,18 +211,21 @@ async function keepPages(paths) {
   for (const path of paths) {
     try {
       const had = await pages.match(path)
-      if (had && !olderThan(had, 12 * HOUR)) continue
-      const res = await fetch(path)
-      if (!res.ok || res.type !== 'basic' || res.redirected || !isPage(res)) continue
+      const fresh = had && !olderThan(had, 12 * HOUR)
+      if (fresh && had.headers.has(WHOLE)) continue
+      const res = fresh ? had : await fetch(path)
+      if (!fresh && (!res.ok || res.type !== 'basic' || res.redirected || !isPage(res))) continue
       if (!swept) await Promise.all([sweep(files), sweep(pages)])
       swept = true
       // страница без своего кода мертва: сначала код, потом она сама
-      const html = await res.clone().text()
-      const own = new Set([...html.matchAll(/(?:src|href)="(\/[^"]+)"/g)].map((m) => m[1].replaceAll('&amp;', '&')).filter((u) => isStatic(new URL(u, self.location.origin))))
-      await Promise.all([...own].map(async (u) => (await files.match(u)) || files.add(u)))
-      await pages.put(path, res)
-    } catch {
-      return // сеть пропала — попросят в следующий раз
+      const html = await res.text()
+      const own = [...html.matchAll(/(?:src|href)="(\/[^"]+)"/g)].map((m) => m[1].replaceAll('&amp;', '&')).filter((u) => isStatic(new URL(u, self.location.origin)))
+      await keepCode(own, files)
+      const headers = new Headers(res.headers)
+      headers.set(WHOLE, '1')
+      await pages.put(path, new Response(html, { headers }))
+    } catch (err) {
+      if (err instanceof TypeError) return // сеть пропала — попросят в следующий раз
     }
   }
 }

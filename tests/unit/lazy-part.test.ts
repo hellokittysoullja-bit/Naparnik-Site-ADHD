@@ -1,7 +1,8 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { keepTrying, lazyCode, lazyPart, warm } from '@/lib/lazy-part'
+import { catFirst } from '@/lib/idle'
+import { atTouch, inIdle, keepTrying, lazyCode, lazyPart, warm } from '@/lib/lazy-part'
 import { inField, upsertDeal } from '@/lib/deals'
 import { listOf, splitDump } from '@/lib/dump'
 import { installStorage } from './storage-stub'
@@ -41,7 +42,7 @@ describe('часть экрана без сети — пустое место, �
     const stop = warm()
     expect(got).toEqual([])
     run.forEach((f) => f())
-    await new Promise((r) => setTimeout(r, 0))
+    await new Promise((r) => setTimeout(r, 150))
     expect(got).toEqual(expect.arrayContaining(['часть', 'код', 'без сети']))
     expect(await code()).toBe(42)
     stop()
@@ -139,6 +140,76 @@ describe('качать, пока не выйдет', () => {
     await vi.advanceTimersByTimeAsync(60_000)
     expect(at).toHaveLength(1)
     expect(done).not.toHaveBeenCalled()
+  })
+})
+
+/** 30.12, замер на медленной сети: словарь и копия экранов качались вместе с котом, и он стоял неподвижно на секунду дольше */
+describe('сеть сначала коту', () => {
+  const page = () => {
+    const win = Object.assign(new EventTarget(), { requestIdleCallback: (f: () => void) => setTimeout(f, 0) })
+    vi.stubGlobal('window', win)
+    vi.stubGlobal('document', new EventTarget())
+    return win
+  }
+  beforeEach(() => void vi.useFakeTimers())
+  afterEach(() => {
+    catFirst(Promise.resolve())
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+  const both = () => {
+    const words = vi.fn(async () => true)
+    const rest = vi.fn(async () => true)
+    const stops = [atTouch(words), inIdle(rest)]
+    return { words, rest, stop: () => stops.forEach((s) => s()) }
+  }
+
+  it('кот едет — всё остальное ждёт; ожил — качается сразу и по одному разу', async () => {
+    page()
+    let alive = () => {}
+    const { words, rest } = both()
+    // кот Фокуса встаёт на экран чуть позже самого экрана
+    await vi.advanceTimersByTimeAsync(40)
+    catFirst(new Promise<void>((go) => (alive = go)))
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(words).not.toHaveBeenCalled()
+    expect(rest).not.toHaveBeenCalled()
+    alive()
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(words).toHaveBeenCalledOnce()
+    expect(rest).toHaveBeenCalledOnce()
+  })
+  it('кота на экране нет — не ждём; едет слишком долго — тоже', async () => {
+    page()
+    const none = both()
+    await vi.advanceTimersByTimeAsync(200)
+    expect(none.words).toHaveBeenCalledOnce()
+    expect(none.rest).toHaveBeenCalledOnce()
+    catFirst(new Promise(() => {}))
+    const stuck = both()
+    await vi.advanceTimersByTimeAsync(5200)
+    expect(stuck.words).toHaveBeenCalledOnce()
+    expect(stuck.rest).toHaveBeenCalledOnce()
+  })
+  it.each(['pointerdown', 'keydown', 'focusin'])('человек коснулся экрана (%s) — слова едут сразу, остальное по-прежнему ждёт', async (touch) => {
+    const win = page()
+    catFirst(new Promise(() => {}))
+    const { words, rest } = both()
+    win.dispatchEvent(new Event(touch))
+    win.dispatchEvent(new Event(touch))
+    expect(words).toHaveBeenCalledOnce()
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(words).toHaveBeenCalledOnce()
+    expect(rest).not.toHaveBeenCalled()
+  })
+  it('ушли с экрана раньше — не качается ничего', async () => {
+    const win = page()
+    const { words, rest, stop } = both()
+    stop()
+    win.dispatchEvent(new Event('pointerdown'))
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(words).not.toHaveBeenCalled()
+    expect(rest).not.toHaveBeenCalled()
   })
 })
 

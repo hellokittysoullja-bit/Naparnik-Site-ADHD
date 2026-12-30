@@ -2,12 +2,13 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, typ
 import { nameless } from './break-task'
 import { CARE, type Care, type CareKey } from './care-lines'
 import { NO_DEALS } from './dump-lines'
-import { inIdle, keepTrying, lazyCode } from './lazy-part'
+import { atTouch, inIdle, lazyCode } from './lazy-part'
 
 /**
  * Понимание слов человека для экранов (30.12): беда, чувства, списки. Правила (lib/words-full.ts) растут с каждым найденным
  * случаем и весят больше половины самого экрана, поэтому в первую загрузку не входят: на медленной сети Фокус и «Дела»
- * открывались на полсекунды позже. Едут они сразу следом за первым кадром и дальше живут в памяти: сеть им больше не нужна.
+ * открывались на полсекунды позже. Едут они следом за экраном и котом, а по первому касанию — сразу, и дальше живут в памяти:
+ * сеть им больше не нужна.
  *  - `useWords()` — на экране с полем: перерисует его сам, когда правила приедут;
  *  - `usePress()` — нажатие, которое без правил решать нельзя: пришло раньше них — подождёт (доли секунды);
  *  - `words()` — то же вне React.
@@ -87,7 +88,7 @@ const listen = (tell: () => void) => {
 }
 /** Правила для экрана; пока едут — простые. `later` — экрану, где до своих слов далеко (тест СДВГ): сеть нужнее первому экрану */
 export function useWords(later = false): Words {
-  useEffect(() => (full ? undefined : (later ? inIdle : keepTrying)(() => loadWords().then(() => true))), [later])
+  useEffect(() => (full ? undefined : (later ? inIdle : atTouch)(() => loadWords().then(() => true))), [later])
   return useSyncExternalStore(listen, words, () => plain)
 }
 

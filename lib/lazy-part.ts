@@ -1,5 +1,5 @@
 import { createElement, useEffect, useState, type ComponentType } from 'react'
-import { whenIdle } from './idle'
+import { afterCat, whenIdle } from './idle'
 
 /**
  * Часть экрана, которая грузится отдельно: листы, карточки итога, напоминание. Отличие от next/dynamic (29.12, №11, 63):
@@ -81,15 +81,37 @@ export function lazyPart<P extends object>(get: () => Promise<ComponentType<P>>)
   return Object.assign(Part, { load })
 }
 
-/** В простое и пока не выйдет: то, что понадобится потом. Возвращает «перестать» */
+/** Качать после кота и пока не выйдет: то, что понадобится потом. Возвращает «перестать» */
 export function inIdle(load: () => Promise<boolean>): () => void {
   let stop = () => {}
   let over = false
-  whenIdle(() => {
+  whenIdle(async () => {
+    await afterCat()
     if (!over) stop = keepTrying(load)
   })
   return () => {
     over = true
+    stop()
+  }
+}
+
+const TOUCH = ['pointerdown', 'keydown', 'focusin'] as const
+/** Следом за котом, а коснулся человек экрана раньше — сразу: сейчас он будет писать. Возвращает «перестать» */
+export function atTouch(load: () => Promise<boolean>): () => void {
+  let stop = () => {}
+  let begun = false
+  const deaf = () => TOUCH.forEach((e) => window.removeEventListener(e, go, true))
+  function go() {
+    if (begun) return
+    begun = true
+    deaf()
+    stop = keepTrying(load)
+  }
+  TOUCH.forEach((e) => window.addEventListener(e, go, true))
+  void afterCat().then(go)
+  return () => {
+    begun = true
+    deaf()
     stop()
   }
 }

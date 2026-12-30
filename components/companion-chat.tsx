@@ -47,7 +47,7 @@ import { buildSuggestions } from '@/lib/chat-chips'
 import { fitMessages } from '@/lib/chat-fit'
 import { plainText } from '@/lib/emphasis'
 import { CARE, callsIn } from '@/lib/care-lines'
-import { keepTrying, lazyCode } from '@/lib/lazy-part'
+import { atTouch, lazyCode } from '@/lib/lazy-part'
 import { post, streamed } from '@/lib/post'
 import { plain, soon } from '@/lib/words'
 import { CallButtons } from '@/components/call-buttons'
@@ -379,13 +379,13 @@ export function CompanionChat({
   const bottomRef = useRef<HTMLDivElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
 
-  // правила едут сразу за первым кадром. Первая реплика раньше них встаёт в ленту сразу и ждёт ответа чуть дольше обычного:
+  // правила едут следом за экраном и котом, а по первому касанию сразу. Первая реплика раньше них встаёт в ленту сразу и ждёт ответа чуть дольше обычного:
   // уйдёт человек, не дождавшись, — она сохранена, и кот ответит при возвращении (answerUnanswered)
   const [held, setHeld] = useState(false)
   const goneRef = useRef(false)
   useEffect(() => {
     goneRef.current = false
-    const stop = keepTrying(() => getTalk().then(() => true))
+    const stop = atTouch(() => getTalk().then(() => true))
     return () => {
       stop()
       goneRef.current = true

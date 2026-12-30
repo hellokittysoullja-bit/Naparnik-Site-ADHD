@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { usePathname } from 'next/navigation'
 import { asset } from '@/lib/asset-versions'
 import { hapticThreshold } from '@/lib/haptics'
-import { whenIdle } from '@/lib/idle'
+import { afterCat, whenIdle } from '@/lib/idle'
 import { preloadSimplePlan } from '@/lib/simple-plan-load'
 
 /**
@@ -159,7 +159,7 @@ export function AppScroll({ children }: { children: React.ReactNode }) {
     const thrifty = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData
     if (!('serviceWorker' in navigator)) return
     const keep = [pathname, ...(thrifty ? [] : TABS)]
-    void navigator.serviceWorker.ready.then((r) => whenIdle(() => r.active?.postMessage({ keep }))).catch(() => {})
+    void navigator.serviceWorker.ready.then((r) => whenIdle(() => void afterCat().then(() => r.active?.postMessage({ keep })))).catch(() => {})
   }, [pathname])
 
   // клавиатура iPhone сдвигает видимую часть документа; после неё возвращаем на место — документ не прокручивается
