@@ -71,6 +71,27 @@ test.describe('сеть пропала после первого же заход
     await expect(page.getByRole('button', { name: 'Ещё мельче' })).toBeVisible({ timeout: 15_000 })
     await ctx.close()
   })
+  test('«Готовые» в «Делах»: лист и его дела на месте, хотя сеть пропала раньше первого нажатия', async ({ browser }) => {
+    const { ctx, page } = await visit(browser)
+    await page.getByRole('link', { name: 'Дела' }).click()
+    await expect(page.locator('#dump')).toBeVisible()
+    // лист качается следом за экраном, в простое
+    await page.waitForLoadState('networkidle')
+    await page.waitForTimeout(1500)
+    await ctx.setOffline(true)
+    for (const reload of [false, true]) {
+      if (reload) await page.reload()
+      await page.getByRole('button', { name: /^Готовые/ }).click()
+      const sheet = page.getByRole('dialog', { name: 'Готовые шаги' })
+      await expect(sheet).toBeVisible({ timeout: 10_000 })
+      const first = sheet.getByRole('listitem').getByRole('button').nth(reload ? 1 : 0)
+      const title = await first.locator('span.truncate').innerText()
+      await first.click()
+      await expect(sheet).toBeHidden()
+      await expect(page.getByRole('button', { name: new RegExp(`^${title}`) }).first()).toBeVisible()
+    }
+    await ctx.close()
+  })
   test('каждая вкладка открывается по адресу, а незнакомый экран ведёт домой', async ({ browser }) => {
     const { ctx, page } = await visit(browser)
     await ctx.setOffline(true)

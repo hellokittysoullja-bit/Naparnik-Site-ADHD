@@ -1,4 +1,5 @@
 import { ON_PAPER, dangerPlan, safePlan, type Danger } from '@/lib/ai/agents/breakdown-danger'
+import { BLANK_STEPS } from '@/lib/blank-plans'
 import { nameless } from '@/lib/break-task'
 import { coresOf } from '@/lib/lines'
 import { urgentPlan } from '@/lib/urgent'
@@ -37,7 +38,12 @@ const nearDanger = (task: string): Danger | null => {
   return NEAR.find(([danger, re]) => (!only || only.includes(danger)) && re.test(t))?.[0] ?? null
 }
 
+/** «не могу начать», «дел по горло» — тот же план, что с сетью */
+const BLANK = new Map<string, readonly (readonly [string, number])[]>(Object.entries(BLANK_STEPS).map(([title, plan]) => [title.toLowerCase(), plan]))
+
 export function simplePlan(task: string): SimplePlan | null {
+  const same = BLANK.get(task.trim().toLowerCase())
+  if (same) return { steps: same.map(([text]) => text), minutes: same.map(([, minutes]) => minutes) }
   // что-то случилось прямо сейчас — свой короткий план: первый шаг сразу, номер службы последней строкой
   const now = urgentPlan(task)
   if (now) return { steps: now.steps, minutes: now.minutes }

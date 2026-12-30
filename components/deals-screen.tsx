@@ -10,7 +10,6 @@ import { MascotDoll } from "@/components/mascot-doll";
 import { DealIcon } from "@/components/deal-icon";
 import { DealEditor, EDITING } from "@/components/deal-editor";
 import { StepCheck } from "@/components/step-check";
-import { TemplatesSheet } from "@/components/templates-sheet";
 import { BreakdownPrefs, readFineness, type Fineness } from "@/components/breakdown-prefs";
 import { CatAnswer } from "@/components/cat-answer";
 import { DumpBox } from "@/components/dump-box";
@@ -19,6 +18,7 @@ import { breakHref, startOf, stepHref } from "@/lib/break-task";
 import { readDraft } from "@/lib/draft";
 import { CARE } from "@/lib/care-lines";
 import { NO_DEALS, type Dump } from "@/lib/dump-lines";
+import { lazyPart, warm } from "@/lib/lazy-part";
 import { usePress, words } from "@/lib/words";
 import {
   DAY_PARTS,
@@ -50,6 +50,9 @@ import {
 } from "@/lib/deals";
 import { peekStarts, todayKey } from "@/lib/memory";
 import { post } from "@/lib/post";
+
+/** Лист с текстами всех готовых дел нужен только по нажатию: качается следом за экраном, как в Фокусе */
+const TemplatesSheet = lazyPart(() => import("@/components/templates-sheet").then((m) => m.TemplatesSheet));
 
 /**
  * «Дела» — лента дня.
@@ -433,6 +436,9 @@ export function DealsScreen() {
     window.addEventListener("naparnik:memory", load);
     return () => window.removeEventListener("naparnik:memory", load);
   }, []);
+
+  // лист «Готовые» — заранее: когда сеть пропадёт, качать его будет поздно
+  useEffect(() => warm(), []);
 
   // «Вернуть»: удалить — одно касание, поэтому место дела ещё 5 секунд занимает строка с возвратом (инлайн, не всплывашка)
   const [removed, setRemoved] = useState<{ deal: Deal; index: number } | null>(null);

@@ -6,6 +6,7 @@ import { compile } from '@/lib/ai/agents/compile'
 import { oneStep } from '@/lib/ai/agents/one-step'
 import { findPlan } from '@/lib/ai/agents/plan-hint'
 import { askBreak } from '@/lib/break-client'
+import { BLANK_STEPS, type BlankTitle } from '@/lib/blank-plans'
 import { blankTitle, breakable, nameless } from '@/lib/break-task'
 import { getDeals, inField, upsertDeals } from '@/lib/deals'
 import { listOf, readDump, splitDump } from '@/lib/dump'
@@ -139,6 +140,23 @@ describe('без сети и без сервера — то же самое', ()
       expect(own, said).toMatchObject({ kind: 'steps', source: 'simple' })
       // названия нет — карточка зовётся словами человека
       expect(own, said).not.toHaveProperty('title')
+    }
+  })
+  it('и план тот же, шаг в шаг и минута в минуту: общего «Записать, что должно получиться в конце» на «дел по горло» нет', async () => {
+    for (const title of Object.keys(BLANK_STEPS)) {
+      const base = knownPlan(title)!
+      expect(simplePlan(title), title).toEqual({ steps: base.steps, minutes: base.minutes })
+    }
+    const said = [...Object.entries(WITH_PLAN), ...Object.entries(OWN), ...Object.entries(SAME).flatMap(([t, all]) => all.map((x) => [x, t] as const))]
+    for (const [text, title] of said) {
+      const plan = await askBreak({ task: text })
+      expect(plan.kind === 'steps' && plan.steps.map((s) => s.text), text).toEqual(BLANK_STEPS[title as BlankTitle].map(([step]) => step))
+    }
+  })
+  it('эти планы — для человека в ступоре: первый шаг не дольше двух минут, без «вы», приказов и тире', () => {
+    for (const [title, plan] of Object.entries(BLANK_STEPS)) {
+      if (!/^Составить|^Поесть/.test(title)) expect(plan[0][1], title).toBeLessThanOrEqual(2)
+      for (const [step] of plan) expect(step, title).not.toMatch(/[—–]|\.$|(?<!\p{L})(?:вы|вас|вам|ваш\p{L}*)(?!\p{L})|(?:ете|ите|йте|ьте)(?:сь)?(?!\p{L})/iu)
     }
   })
 })

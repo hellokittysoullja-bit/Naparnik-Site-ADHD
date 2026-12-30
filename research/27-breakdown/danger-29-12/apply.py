@@ -1,6 +1,7 @@
-"""python3 research/27-breakdown/danger-29-12/apply.py — из корня проекта; повторный запуск ничего не меняет."""
+"""python3 research/27-breakdown/danger-29-12/apply.py [папка с plans.py] — из корня проекта; повторный запуск ничего не меняет."""
 import json, re, sys
-sys.path.insert(0, 'research/27-breakdown/danger-29-12')
+sys.dont_write_bytecode = True
+sys.path.insert(0, sys.argv[1] if len(sys.argv) > 1 else 'research/27-breakdown/danger-29-12')
 from plans import PLANS, STEPS
 GP = 'lib/ai/agents/breakdown-goblin.ts'
 MP = 'research/27-breakdown/minutes/minutes.json'
