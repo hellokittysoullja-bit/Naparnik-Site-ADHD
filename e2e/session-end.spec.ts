@@ -2,6 +2,8 @@ import { expect, test, type Page } from '@playwright/test'
 
 // Честный конец сессии (отзыв человека 29.12): время вышло — кот спрашивает, а не пишет «Сделано» сам; отвлёкся — «Сделаю позже»
 const STEP = 'Убрать одну поверхность'
+/** «Начал, но не закончил» первые 0,8 с не нажимается намеренно: палец тянулся к паузе (PartAnswer в focus-day.tsx) */
+const ANSWERS_LIVE = 1000
 
 async function open(page: Page, agoSec: number, extra: Record<string, unknown> = {}) {
   await page.route('**/api/session-voice', (route) => route.fulfill({ json: { text: null } }))
@@ -43,7 +45,7 @@ test('время вышло само: экран ждёт ответа и нич
 
 test('«Начал, но не закончил»: дерево растёт, шаг не отмечен и предлагается снова', async ({ page }) => {
   await open(page, 600)
-  await page.waitForTimeout(700)
+  await page.waitForTimeout(ANSWERS_LIVE)
   await page.getByRole('button', { name: 'Начал, но не закончил' }).click()
   await expect(page.getByRole('heading', { name: 'Начало положено.' })).toBeVisible()
   await expect(page.getByRole('button', { name: /Продолжить.*Убрать одну поверхность/ })).toBeVisible({ timeout: 10_000 })
@@ -114,7 +116,7 @@ for (const [w, h, sat] of [[360, 560, 0], [362, 730, 52], [390, 664, 0], [390, 8
       expect(g.line, scene).toBeLessThanOrEqual(g.done)
       expect(g.paws, scene).toBeLessThanOrEqual(g.done)
     }
-    await page.waitForTimeout(700)
+    await page.waitForTimeout(ANSWERS_LIVE)
     await page.getByRole('button', { name: 'Начал, но не закончил' }).click()
     const rest = page.getByRole('button', { name: 'На сегодня всё' })
     await expect(rest).toBeVisible({ timeout: 10_000 })
