@@ -1462,9 +1462,18 @@ function FocusScreens() {
   useEffect(() => {
     if (!tabTitle) return
     const page = document.title
-    document.title = tabTitle
-    // ушли на другой экран — у вкладки уже его название
-    return () => void (document.title === tabTitle && (document.title = page))
+    const put = () => {
+      if (window.location.pathname === '/app/session' && document.title !== tabTitle) document.title = tabTitle
+    }
+    put()
+    // страницу обновили посреди сессии: Next ставит своё название уже после нашего — возвращаем наше
+    const seen = new MutationObserver(put)
+    seen.observe(document.head, { childList: true, subtree: true, characterData: true })
+    return () => {
+      seen.disconnect()
+      // ушли на другой экран — у вкладки уже его название
+      if (document.title === tabTitle) document.title = page
+    }
   }, [tabTitle])
 
   // «закончишь к 19:40»: считается от часов в эффекте (чтение времени при рендере — нечистая функция)

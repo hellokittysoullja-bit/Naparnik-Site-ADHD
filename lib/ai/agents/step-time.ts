@@ -85,6 +85,9 @@ function index(): Index {
   return built
 }
 
+/** такой же шаг уже есть в чьём-то плане: его минуты поставлены руками */
+export const isBaseStep = (text: string) => index().exact.has(norm(text))
+
 function median(xs: number[]): number {
   const s = [...xs].sort((a, b) => a - b)
   return s[Math.floor((s.length - 1) / 2)]
@@ -235,7 +238,7 @@ const MACHINE = /^(?:запустить|включить)\s+(?:программ�
 const CAL_K = 0.94
 const CAL_P = 0.93
 const NICE = [1, 2, 3, 4, 5, 7, 10, 12, 15, 20, 25, 30, 40, 45, 60, 75, 90, 120, 150, 180, 240, 300, 360, 480, 600, 720]
-const nice = (m: number) => (m >= 720 ? Math.round(m / 60) * 60 : NICE.reduce((b, x) => (Math.abs(x - m) < Math.abs(b - m) ? x : b), 1))
+export const nice = (m: number) => (m >= 720 ? Math.round(m / 60) * 60 : NICE.reduce((b, x) => (Math.abs(x - m) < Math.abs(b - m) ? x : b), 1))
 
 /** минуты шагов с поправкой суммы: работа сжимается, долгое ожидание как было, каждый шаг — не меньше минуты */
 export function calibratePlan(steps: readonly string[], minutes: readonly number[]): number[] {

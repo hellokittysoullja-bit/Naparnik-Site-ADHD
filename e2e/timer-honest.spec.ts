@@ -239,3 +239,28 @@ test('сколько осталось и что время вышло, видн�
   await page.getByRole('button', { name: 'Сделал' }).click()
   await expect(page).toHaveTitle('Фокус — Напарник')
 })
+
+test('страницу обновили посреди сессии — на вкладке по-прежнему время, а у другого экрана своё название', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await stillCats(page)
+  await session(page, 13, 5)
+  await expect(page.getByRole('timer')).toBeVisible()
+  // Next ставит своё название уже после первого кадра
+  await page.waitForTimeout(2000)
+  expect(await page.title()).toBe('13 мин · Фокус')
+  await page.evaluate(() => {
+    const s = JSON.parse(localStorage.getItem('naparnik:activeSession')!)
+    localStorage.setItem('naparnik:activeSession', JSON.stringify({ ...s, startedAt: Date.now() - 14 * 60_000 }))
+  })
+  await page.reload()
+  await expect(page.getByRole('button', { name: 'Начал, но не закончил' })).toBeVisible()
+  await page.waitForTimeout(2000)
+  expect(await page.title()).toBe('Время вышло · Напарник')
+  await page.getByRole('button', { name: 'Сделал' }).click()
+  await page.getByRole('button', { name: 'Перерыв 5 минут' }).click()
+  await expect(page).toHaveTitle('Перерыв · Напарник')
+  await page.getByRole('link', { name: 'Мир' }).click()
+  await expect(page).toHaveURL(/\/app\/world/)
+  await page.waitForTimeout(1200)
+  expect(await page.title()).toMatch(/^Мир/)
+})

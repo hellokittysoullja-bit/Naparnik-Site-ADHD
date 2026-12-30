@@ -49,7 +49,7 @@ export function WoodWords({ text }: { text: string }) {
 export function fitStep(el: HTMLElement | null) {
   if (!el) return
   const fit = () => {
-    for (const lines of ['2', '3', '4']) {
+    for (const lines of ['2', '3', '3s', '4']) {
       el.dataset.lines = lines
       if (el.scrollHeight <= el.clientHeight + 1) return
     }
