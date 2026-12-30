@@ -215,6 +215,9 @@ const timeUpLine = (m: number, next: Wanted | null) =>
 const WAIT_UP_TO = 5
 const WAIT_LINE = 'Устройся. Я жду, *не тороплю*.'
 
+/** сколько «Сделал» не отвечает после старта: оно встаёт туда, где только что были «Поехали» и «Начали» */
+const SETTLE_MS = 1500
+
 /** Экран под пальцем сменился: второй тап по старой кнопке не должен нажать то, что встало на её место */
 function muteTaps(ms = 500) {
   const stop = (e: Event) => {
@@ -1145,6 +1148,14 @@ function FocusScreens() {
   // Время вышло (владелец 29.12): экран больше не пишет «Сделано» сам, а ждёт честного ответа человека
   // кот сел, время ещё не пошло: ждём «Поехали»; старт в этот момент ещё не записан
   const [waiting, setWaiting] = useState(() => !!restored?.waiting)
+  const [settled, setSettled] = useState(true)
+  const settleTimer = useRef(0)
+  const settle = () => {
+    setSettled(false)
+    window.clearTimeout(settleTimer.current)
+    settleTimer.current = window.setTimeout(() => setSettled(true), SETTLE_MS)
+  }
+  useEffect(() => () => window.clearTimeout(settleTimer.current), [])
   const waitingRef = useRef(waiting)
   const timeUp = phase === 'running' && !waiting && secondsLeft === 0
   const timeUpRef = useRef(false)
@@ -1559,6 +1570,7 @@ function FocusScreens() {
     if (setup && brokenSteps) void spliceQueue(dealTitle ?? task_, brokenSteps.map((b) => b.text).filter((t) => !sameText(t, task_)))
     setVoice(fallbackVoice.start)
     startedAtRef.current = nowMs()
+    settle()
     startIdRef.current = null
     const wait = mins <= WAIT_UP_TO
     waitingRef.current = wait
@@ -1604,6 +1616,7 @@ function FocusScreens() {
     waitingRef.current = false
     setWaiting(false)
     startedAtRef.current = nowMs()
+    settle()
     setBubble({ text: voice, on: true })
     void begin(task, minutes)
   }
@@ -1719,7 +1732,7 @@ function FocusScreens() {
   const finish = (answer: 'done' | 'part') => close('done', () => sumUp(answer))
   /** «Сделал» встаёт туда, где только что были «Поехали» и «Начали»: второе нажатие подряд — ещё не ответ */
   const pressDone = () => {
-    if (nowMs() - startedAtRef.current > 1500) void finish('done')
+    if (nowMs() - startedAtRef.current > SETTLE_MS) void finish('done')
   }
   async function sumUp(answer: 'done' | 'part') {
     const full = timeUpRef.current
@@ -2408,6 +2421,7 @@ function FocusScreens() {
       waiting,
       onGo: go,
       onDone: pressDone,
+      settled,
       onPart: () => finish('part'),
       onLater: () => void later(),
     }
@@ -2592,6 +2606,7 @@ function FocusScreens() {
               <button
                 type="button"
                 onClick={waiting ? go : pressDone}
+                aria-disabled={(!waiting && !settled) || undefined}
                 onTouchStart={() => {}}
                 className="btn-chunky block w-full select-none rounded-[16px] outline-none"
               >

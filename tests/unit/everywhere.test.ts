@@ -34,7 +34,7 @@ const FIELDS: Record<string, Rule> = {
   'components/onboarding/first-run.tsx': { care: /trouble\(/, draft: /saveDraft\(DEAL_DRAFT[\s\S]*saveDraft\(STEP_DRAFT/ },
   // переписка: на беду отвечают companion-chat (careOf) и сервер
   'components/chat-composer.tsx': { care: /onSend|onSubmit/, draft: /saveDraft\(DRAFT/ },
-  'components/home-screen.tsx': { care: /careOf\(trimmed\)/, draft: /saveDraft\("name"/ },
+  'components/cat-name.tsx': { care: /careOf\(name\)/, draft: /saveDraft\('name'/ },
   // свой шаг из теста проверяет Фокус, куда он ведёт
   'components/sdvg/sdvg-test.tsx': { care: /careOf\(name\)/, draft: /saveDraft\(NAME_DRAFT[\s\S]*saveDraft\(STEP_DRAFT/ },
   // «Когда …»: слова сразу ложатся в план на завтра и после обновления берутся из него

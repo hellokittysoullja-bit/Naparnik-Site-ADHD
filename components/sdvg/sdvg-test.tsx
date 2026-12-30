@@ -248,7 +248,7 @@ export function SdvgTest({ article }: { article?: ReactNode } = {}) {
   const cat = <MascotDoll expression={face} action={action} size={64} label="Напарник" />
 
   return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col px-4 pb-8 pt-6 text-foreground">
+    <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col px-4 pb-8 pt-[max(1.5rem,var(--sat))] text-foreground">
       {step !== 'intro' && (
         <TopBar back={canGoBack} at={barAt === null ? null : state.adult === false ? barAt - 6 : barAt} total={state.adult === false ? 6 : 12} />
       )}

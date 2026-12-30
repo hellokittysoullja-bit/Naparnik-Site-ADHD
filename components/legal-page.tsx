@@ -2,10 +2,13 @@ import Link from 'next/link'
 import type { ReactNode } from 'react'
 import { LEGAL_UPDATED, OPERATOR } from '@/content/operator'
 
-/** Простая читаемая страница документа: без сцены и анимаций, на телефоне — 16 px поля, строки до ~70 знаков */
+/**
+ * Простая читаемая страница документа: без сцены и анимаций, на телефоне — 16 px поля, строки до ~70 знаков.
+ * Сверху — место под кнопки Telegram: «На главную» лежало под ними и не нажималось (30.12, №49)
+ */
 export function LegalPage({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <main className="mx-auto w-full max-w-2xl px-4 pb-16 pt-8 text-foreground">
+    <main className="mx-auto w-full max-w-2xl px-4 pb-16 pt-[max(2rem,calc(var(--sat)+0.75rem))] text-foreground">
       <Link href="/" className="text-sm text-muted-foreground underline-offset-4 hover:underline">
         ← На главную
       </Link>

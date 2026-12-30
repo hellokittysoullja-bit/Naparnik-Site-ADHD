@@ -58,6 +58,8 @@ export type FocusDayProps = {
   waiting: boolean
   onGo: () => void
   onDone: () => void
+  /** false — первые полторы секунды после старта: «Сделал» ещё не отвечает */
+  settled: boolean
   onPart: () => void
   onLater: () => void
 }
@@ -177,7 +179,7 @@ export function FocusDay(p: FocusDayProps) {
             </DayControl>
           </div>}
           <SessionAnswers timeUp={p.timeUp} onPart={p.onPart} onLater={p.onLater}>
-            <button type="button" onClick={p.waiting ? p.onGo : p.onDone} onTouchStart={() => {}} className="day-done">
+            <button type="button" onClick={p.waiting ? p.onGo : p.onDone} aria-disabled={(!p.waiting && !p.settled) || undefined} onTouchStart={() => {}} className="day-done">
               {p.waiting ? 'Поехали' : 'Сделал'}
             </button>
           </SessionAnswers>

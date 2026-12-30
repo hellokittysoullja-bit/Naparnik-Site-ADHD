@@ -97,7 +97,7 @@ export function FocusCalm(p: Omit<FocusDayProps, 'scene'> & { secondsLeft: numbe
           </div>}
           <div className="sui">
             <SessionAnswers timeUp={p.timeUp} onPart={p.onPart} onLater={p.onLater}>
-              <button type="button" onClick={p.waiting ? p.onGo : p.onDone} disabled={starting} onTouchStart={() => {}} className="day-done">
+              <button type="button" onClick={p.waiting ? p.onGo : p.onDone} disabled={starting} aria-disabled={(!p.waiting && !p.settled) || undefined} onTouchStart={() => {}} className="day-done">
                 {p.waiting ? 'Поехали' : 'Сделал'}
               </button>
             </SessionAnswers>

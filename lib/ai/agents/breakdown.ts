@@ -89,12 +89,14 @@ export function knownPlan(task: string): KnownPlan | null {
   if (now) return { steps: now.steps, minutes: now.minutes, ...own, from: 'urgent' }
   const danger = dangerPlan(task)
   if (danger) return { steps: danger.steps, minutes: danger.minutes, ...own, from: 'danger' }
-  // «дописать», «доделать», «закончить» — с места остановки: «Дописать диплом» начиналось с «Выбрать тему» (30.12, №34)
+  // «дописать», «доделать», «закончить» — с места остановки: «Дописать диплом» начиналось с «Выбрать тему» (30.12, №34).
+  // Подробности есть («дописать раздел диплома про методику») — сначала модель: она помнит человека; без неё план тот же, по глаголу
   const said = task.trim().replace(/^(.+?)\s+(\S+)$/, (all, what: string, verb: string) => (FINISHING.test(verb) ? `${verb} ${what}` : all))
-  if (!FINISH.test(said) || !/^finish/.test(simpleKind(said))) return null
+  if (!FINISH.test(said) || said.split(/\s+/).filter((w) => !SMALL_WORD.test(w)).length > 3 || !/^finish/.test(simpleKind(said))) return null
   const rest = anyPlan(said)
   return { steps: rest.map((s) => s.text), minutes: rest.map((s) => s.minutes), ...own, from: 'base' }
 }
+const SMALL_WORD = /^(?:в|во|на|по|к|ко|с|со|о|об|про|для|из|у|и)$/i
 const FINISHING = /^(?:дописать|доделать|закончить|завершить|добить|дорисовать|доработать)$/i
 const FINISH = /^(?:дописать|доделать|закончить|завершить|добить|дорисовать|доработать)\s+(?!школ|институт|универ|колледж|звон|разговор|общени|день|спор|встреч|карьер|таракан|мух|комар|пач|бутыл)\S/i
 

@@ -45,7 +45,7 @@ test('«Начал, но не закончил»: дерево растёт, ш�
   await open(page, 600)
   await page.waitForTimeout(700)
   await page.getByRole('button', { name: 'Начал, но не закончил' }).click()
-  await expect(page.getByRole('heading', { name: 'Ты начал.' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Начало есть.' })).toBeVisible()
   await expect(page.getByRole('button', { name: /Продолжить.*Убрать одну поверхность/ })).toBeVisible({ timeout: 10_000 })
   await expect(page.getByLabel('Итог сессии').getByText('Начато')).toBeVisible()
   const m = await memory(page)
@@ -124,7 +124,7 @@ for (const [w, h, sat] of [[360, 560, 0], [362, 730, 52], [390, 664, 0], [390, 8
     const box = (await rest.boundingBox())!
     const nav = await page.evaluate(() => document.querySelector('nav[aria-label="Основная навигация"]')!.getBoundingClientRect().top)
     expect(box.y + box.height).toBeLessThanOrEqual(nav)
-    const title = (await page.getByRole('heading', { name: 'Ты начал.' }).boundingBox())!
+    const title = (await page.getByRole('heading', { name: 'Начало есть.' }).boundingBox())!
     if (h >= 600) expect(title.y).toBeGreaterThanOrEqual(sat)
   })
 

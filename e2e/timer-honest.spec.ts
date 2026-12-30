@@ -69,7 +69,7 @@ test('палец тянулся к паузе, а там появилось «Н
   await page.waitForTimeout(900)
   await expect(part).toBeVisible()
   await part.click()
-  await expect(page.getByRole('heading', { name: 'Ты начал.' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Начало есть.' })).toBeVisible()
 })
 
 test('второе нажатие «Поехали» — ещё не «Сделал»', async ({ page }) => {

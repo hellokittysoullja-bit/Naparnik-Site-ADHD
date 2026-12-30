@@ -1,8 +1,10 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { CatNameForm } from '@/components/cat-name'
 import { Sheet } from '@/components/ui/sheet'
 import { activeAsks, setAsk, type AskKey } from '@/lib/asks'
+import { peekCompanionName } from '@/lib/memory'
 
 const ASKS: { key: AskKey; label: string; hint: string }[] = [
   { key: 'short', label: 'Отвечай короче', hint: 'Одна-две фразы, без вступлений' },
@@ -14,7 +16,7 @@ const ASKS: { key: AskKey; label: string; hint: string }[] = [
 import { hapticThreshold } from '@/lib/haptics'
 
 /**
- * «Как дробить»: размер шагов и просьбы к коту.
+ * «Как дробить»: размер шагов, просьбы к коту и его имя.
  *  - Размер шагов — «уровень остроты» goblin.tools: ползунок рядом с полем, подпись «Насколько подробно разбивать
  *    задачи? Вы можете изменить это в любое время, и настройка применится ко всем элементам»
  *    (research/25-deep-teardowns/img/goblin-todo-spiciness-m.png). У них 5 делений перчиками; у нас 3 деления со словами —
@@ -131,6 +133,11 @@ export function BreakdownPrefs({
           })}
         </ul>
         <p className="mt-3 text-[13px] leading-snug text-muted-foreground">Просьбы лежат только на этом устройстве. Выключил, и я сразу говорю как раньше.</p>
+      </section>
+
+      <section className="mt-6">
+        <h3 className="mb-2.5 font-mono text-[10.5px] font-semibold uppercase tracking-[0.22em] text-primary/90">моё имя</h3>
+        <CatNameForm now={peekCompanionName()} />
       </section>
     </Sheet>
   )

@@ -8,7 +8,7 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Button } from "@/components/ui/button";
 import { ArrowRight, CalendarCheck, Play, Sparkles } from "lucide-react";
 import { CompanionChat } from "@/components/companion-chat";
-import { CatAnswer } from "@/components/cat-answer";
+import { CatNameForm } from "@/components/cat-name";
 import { EmphasisText } from "@/components/emphasis-text";
 import { MascotDoll as MascotSvg } from "@/components/mascot-doll";
 import { type MascotExpression } from "@/components/mascot-doll";
@@ -20,7 +20,6 @@ import {
   peekPlans,
   peekStarts,
   peekStepQueue,
-  saveCompanionName,
   clearPlan,
   savePlan,
   todayKey,
@@ -28,12 +27,9 @@ import {
   type Plan,
 } from "@/lib/memory";
 import { nameless } from "@/lib/break-task";
-import type { Care } from "@/lib/care-lines";
-import { clearDraft, readDraft, saveDraft } from "@/lib/draft";
 import { focusHref, stillOpen } from "@/lib/deals";
 import { onDay } from "@/lib/plan-when";
 import { whenToday } from "@/lib/when";
-import { usePress, words } from "@/lib/words";
 import { botCalls, peekTgState } from "@/lib/tg-link";
 import {
   ISLAND_ELEMENT_NAMES,
@@ -44,7 +40,6 @@ import { landmarkAnchors, landmarkNodes } from "@/lib/island-sprites";
 import {
   enableCheckins,
   getCheckinState,
-  mirrorCompanionName,
   peekCheckinState,
   registerServiceWorker,
   type CheckinState,
@@ -393,33 +388,6 @@ export function HomeScreen() {
   // после первого старта — когда ценность уже прожита, а не обещана.
   const [companionName, setCompanionName] = useState<string | null>(initial?.companionName ?? null);
   const [nameLoaded, setNameLoaded] = useState(initial !== null);
-  // недописанное имя ждёт в поле, как и всё набранное (№34)
-  const [nameDraft, setNameDraft] = useState(() => (clientMount ? readDraft("name") : ""));
-
-  // nameBusy: saveCompanionName асинхронна, а форма до этого позволяла жать
-  // «Так и зовут» сколько угодно раз, пока запись идёт — тот самый «кнопку
-  // можно нажать несколько раз во время запроса». В чате такой гейт уже был
-  // (canSend), здесь его не было.
-  const [nameBusy, setNameBusy] = useState(false);
-  const [nameCare, setNameCare] = useState<Care | null>(null);
-  const giveName = usePress(async () => {
-    const trimmed = nameDraft.trim();
-    if (!trimmed || nameBusy) return;
-    // беда вместо имени — помощь под полем, именем кота эти слова не становятся (№50)
-    const care = words().careOf(trimmed);
-    setNameCare(care);
-    if (care) return;
-    setNameBusy(true);
-    try {
-      await saveCompanionName(trimmed);
-      setCompanionName(trimmed);
-      clearDraft("name");
-      // Дублируем имя в IndexedDB, чтобы весточки от напарника были персональными
-      void mirrorCompanionName(trimmed);
-    } finally {
-      setNameBusy(false);
-    }
-  });
 
   // Проактивные весточки: «он пишет первым», когда приложение закрыто.
   // Работает только там, где браузер это умеет (установленная PWA на Chrome).
@@ -530,7 +498,6 @@ export function HomeScreen() {
       // (асинхронно), сдвигала её вниз при каждом обновлении страницы (16.11). Ответ «выключены» / «можно включить»
       // известен сразу; уточнить, включены ли уже, может только service worker — это и делает строка ниже
       setCheckinState(peekCheckinState());
-      setNameDraft((v) => v || readDraft("name"));
     }
     // Тихо ставим service worker и узнаём, доступны ли весточки
     void registerServiceWorker();
@@ -1233,48 +1200,12 @@ export function HomeScreen() {
               Ночью тоже прячем: ночной экран должен вести в сон, а не
               открывать новую ветку взаимодействия. */}
           {nameOffer && (
-              <form
-                className="glass flex flex-col gap-2 rounded-2xl p-3"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  giveName();
-                }}
-              >
+              <div className="glass flex flex-col gap-2 rounded-2xl p-3">
                 <p className="font-sans text-[0.95rem] leading-relaxed">
                   <EmphasisText text="Слушай… у меня ведь до сих пор нет *имени*. Дашь мне его? Я буду откликаться." />
                 </p>
-                <div className="flex gap-2">
-                  {/* h-11 (44px), не h-10: замерено рендером — оба контрола
-                      были 40px, ниже минимума тач-цели. Прошлый скан их не
-                      поймал: в тестовом стейте имя уже было задано, и форма
-                      просто не рендерилась.
-                      text-base на инпуте: как и в композере чата, шрифт
-                      меньше 16px заставляет Safari на iOS зумить страницу
-                      при фокусе. */}
-                  <input
-                    value={nameDraft}
-                    onChange={(e) => {
-                      setNameDraft(e.target.value);
-                      saveDraft("name", e.target.value);
-                      setNameCare(null);
-                    }}
-                    placeholder="Как меня зовут?"
-                    maxLength={24}
-                    aria-label="Имя для напарника"
-                    disabled={nameBusy}
-                    className="field field-compact flex-1"
-                  />
-                  <Button
-                    type="submit"
-                    size="sm"
-                    className="h-11"
-                    disabled={!nameDraft.trim() || nameBusy}
-                  >
-                    {nameBusy ? "Запоминаю…" : "Так и зовут"}
-                  </Button>
-                </div>
-                {nameCare && <CatAnswer reply={nameCare.line} care={nameCare} />}
-              </form>
+                <CatNameForm onNamed={setCompanionName} />
+              </div>
             )}
     </div>
   );
