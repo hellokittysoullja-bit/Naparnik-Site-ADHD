@@ -9,10 +9,18 @@ const url = '/app/session?step=' + encodeURIComponent('Написать курс
 
 test('полено: сцена идёт поверх Фокуса, тап — сразу итог, потом конфетти и квитанция', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
+  // до раскола меньше секунды: что было на карточке, записывает сама страница — опрос expect на загруженной машине
+  // приходил уже к итогу (30.12)
+  await page.addInitScript(() => {
+    const w = window as unknown as { __source?: string }
+    new MutationObserver(() => {
+      if (w.__source === undefined && document.querySelector('[data-rv="playing"]')) w.__source = document.querySelector('[data-rv-source]')?.textContent ?? ''
+    }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-rv'] })
+  })
   await page.goto(url)
   await page.waitForSelector('[data-rv="playing"]')
   // во время сцены шаги в DOM (диктор читает), но скрыты — их проявляет сцена; дело словами человека на карточке
-  await expect(page.locator('[data-rv-source]')).toHaveText('Написать курсовую')
+  expect(await page.evaluate(() => (window as unknown as { __source?: string }).__source)).toBe('Написать курсовую')
   // строка шага может быть уже видна (раскол), но её таблички — только с посадки своих кусков
   expect(await page.locator('[data-rv-step]').first().evaluate((el) => getComputedStyle(el).opacity === '0' || [...el.querySelectorAll('.wood-word')].every((w) => getComputedStyle(w).opacity === '0'))).toBe(true)
   // тап в любом месте — сразу итог
