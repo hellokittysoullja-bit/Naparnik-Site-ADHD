@@ -80,7 +80,7 @@ import { hushRing, playPauseCall, playStartSigh, playTimeUp, ringIn, wakeSound }
 import { startAmbient, stopAmbient, wakeAmbient } from '@/lib/ambient'
 import { hapticDone, hapticReaction, hapticReward, hapticStart, hapticThreshold } from '@/lib/haptics'
 import { celebrateCat, nextBreakCount, playLogReveal, preloadReveal, wordCount } from '@/components/break-reveal/log-reveal'
-import { NoteDeco, WaitLog, WoodWords } from '@/components/break-reveal/note-parts'
+import { fitStep, NoteDeco, WaitLog, WoodWords } from '@/components/break-reveal/note-parts'
 import { trimLabel } from '@/lib/utils'
 import { trackEvent } from '@/lib/events'
 import { withAttribution } from '@/lib/visitor'
@@ -2177,7 +2177,8 @@ function FocusScreens() {
                       exit={reducedMotion ? { opacity: 0, transition: { duration: 0.1 } } : { opacity: 0, y: -6, transition: { duration: 0.14 } }}
                       transition={{ duration: reducedMotion ? 0.1 : 0.22, ease: [0.05, 0.7, 0.1, 1] }}
                       data-rv-step={busy ? undefined : ''}
-                      className="mt-1.5 max-h-[3.6rem] shrink-0 overflow-hidden text-pretty text-[1.15rem] font-bold leading-[1.8rem]"
+                      ref={fitStep}
+                      className="note-step shrink-0 text-pretty font-bold"
                     >
                       {busy ? 'Разламываю…' : <WoodWords text={task} />}
                     </motion.p>
@@ -2244,8 +2245,8 @@ function FocusScreens() {
                     {(i < sel ? i : i + 1) + 1}
                   </span>
                   {/* без line-clamp: Safari режет им многоточием каждую табличку внутри строки («Сдела…», скриншот владельца 17.11).
-                      Длинный шаг переносится на вторую-третью строку табличек; слово видно целиком или не видно совсем */}
-                  <span data-rv-step className="block max-h-[66px] overflow-hidden font-semibold leading-[22px]">
+                      Длинный шаг переносится на следующие строки табличек (до пяти): слово видно целиком или не видно совсем */}
+                  <span data-rv-step className="block max-h-[110px] overflow-hidden font-semibold leading-[22px]">
                     <WoodWords text={st.text} />
                   </span>
                 </motion.button>
@@ -2709,13 +2710,13 @@ function FocusScreens() {
       <MascotSvg expression="excited" action="celebrate" label="Напарник радуется" size={72} className="size-[clamp(52px,calc((100dvh-var(--sat))*0.2-78px),72px)]" />
       <div className="flex flex-col gap-2 text-center">
         <h1 className="text-2xl font-bold">
-          {firstEver ? 'Первое дело сдвинуто.' : unfinished ? 'Начало есть.' : 'Сделано.'}
+          {firstEver ? 'Первое дело сдвинуто.' : unfinished ? 'Начало положено.' : 'Сделано.'}
         </h1>
         <p className="font-sans text-[0.95rem] leading-relaxed text-muted-foreground">
           <EmphasisText
             text={
               firstEver
-                ? `Начало есть: «${trimLabel(task, 40)}». А начать и есть самое трудное. Смотри, что выросло.`
+                ? `Начало положено: «${trimLabel(task, 40)}». А начать и есть самое трудное. Смотри, что выросло.`
                 : (doneVoice ?? fallbackVoice[unfinished ? 'early-exit' : 'done'])
             }
           />

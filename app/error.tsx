@@ -27,7 +27,7 @@ export default function ErrorPage({
           Попробовать снова
         </Button>
         <span className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
-          техническая ошибка — не твоя вина
+          техническая ошибка, не твоя вина
         </span>
       </div>
     </main>

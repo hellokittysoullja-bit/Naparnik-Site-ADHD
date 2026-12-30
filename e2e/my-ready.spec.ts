@@ -18,10 +18,15 @@ test('сохранил своё готовое дело — тем же пунк
   await menu(page)
   await page.getByRole('button', { name: 'Сохранить как готовое дело' }).click()
   await expect.poll(() => ready(page)).toEqual(['Полить цветы'])
+  await expect(page.getByText('Теперь лежит в «Готовых шагах».')).toBeVisible()
+  // закрыли и открыли меню снова — оно помнит, что дело уже среди готовых
+  await menu(page)
+  await expect(page.getByRole('group', { name: 'Инструменты' })).toHaveCount(0)
   await menu(page)
   await expect(page.getByRole('button', { name: 'Сохранить как готовое дело' })).toHaveCount(0)
   await page.getByRole('button', { name: 'Убрать из готовых' }).click()
   await expect.poll(() => ready(page)).toEqual([])
+  await expect(page.getByRole('button', { name: 'Сохранить как готовое дело' })).toBeVisible()
   // само дело на месте
   await expect(page.getByText('Полить цветы', { exact: true })).toBeVisible()
 })

@@ -20,7 +20,7 @@ export default function NotFound() {
             Хм, я такой страницы не знаю.
           </p>
           <p className="text-sm leading-relaxed text-muted-foreground">
-            Может, её никогда и не было. Пойдём домой — там точно всё на месте.
+            Может, её никогда и не было. Пойдём домой, там точно всё на месте.
           </p>
         </div>
         <Button render={<Link href="/app" />} nativeButton={false} size="lg" className="font-semibold">
