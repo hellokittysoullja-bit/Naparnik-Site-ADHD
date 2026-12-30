@@ -223,6 +223,8 @@ async function keepPages(paths) {
       await keepCode(own, files)
       const headers = new Headers(res.headers)
       headers.set(WHOLE, '1')
+      // текст уже распакован: про сжатие и прежнюю длину в копии ни слова
+      for (const h of ['content-encoding', 'content-length', 'transfer-encoding']) headers.delete(h)
       await pages.put(path, new Response(html, { headers }))
     } catch (err) {
       if (err instanceof TypeError) return // сеть пропала — попросят в следующий раз
