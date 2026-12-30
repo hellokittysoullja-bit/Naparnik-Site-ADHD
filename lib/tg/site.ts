@@ -4,7 +4,7 @@ import { stripInvisible } from '@/lib/ai/guards/normalize'
 import { checkOutput } from '@/lib/ai/guards/output'
 import { factRejection } from '@/lib/ai/memory/write-guard'
 import { randomBytes } from 'node:crypto'
-import { applyPlan, link, newUser, recentHistory, withChatLock, type Deps } from './bot'
+import { applyPlan, link, newUser, touch, withChatLock, type Deps } from './bot'
 import { deviceOf, isToken, LINK_PREFIX, startLink } from './link'
 import type { Store, TgUser } from './store'
 
@@ -64,8 +64,8 @@ export async function userOf(store: Store, token: unknown): Promise<TgUser | nul
 
 export type LinkStatus = { linked: false } | { linked: true; hour: number | null; active: boolean }
 
-/** придёт ли следующее напоминание само: не «Стоп», не пауза, час выбран */
-const isActive = (u: TgUser, now: number) => !u.stopped && !u.quiet && u.hour != null && !(u.pausedUntil && u.pausedUntil > now)
+/** придёт ли следующее напоминание само: не «Стоп», не пауза, а впереди обещанное или свой час «раз в день» */
+const isActive = (u: TgUser, now: number) => !u.stopped && !u.quiet && (u.hour != null || Boolean(u.promised?.length)) && !(u.pausedUntil && u.pausedUntil > now)
 
 export async function linkStatus(store: Store, token: unknown, now = Date.now()): Promise<LinkStatus> {
   const u = await userOf(store, token)
@@ -95,12 +95,8 @@ async function pushPlanNow(store: Store, token: unknown, plan: SitePlan, resched
   const p = cleanPlan(plan)
   if (!p.firstStep) return { ok: false, linked: true, hour: null, active: false }
   if (typeof p.tz === 'number') u.tz = Math.round(p.tz / 30) * 30
-  applyPlan(u, p, { now, resume: false, site: true })
-  u.lastActive = now
-  u.ignored = 0
-  u.quiet = false
-  u.history = recentHistory(u, now)
-  await store.saveUser(u)
+  touch(u, now)
+  applyPlan(u, p, { now, resume: false })
   await reschedule(u)
   return { ok: true, linked: true, hour: u.hour ?? null, active: isActive(u, now) }
 }

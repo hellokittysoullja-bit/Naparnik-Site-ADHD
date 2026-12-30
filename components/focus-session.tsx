@@ -117,7 +117,7 @@ import { goBack, useBackClose } from '@/lib/back-stack'
 import { clearDraft, readDraft, saveDraft } from '@/lib/draft'
 import { plural } from '@/lib/plural'
 import { BREAK_MS, readNextUp, saveNextUp } from '@/lib/next-up'
-import { nextTimes, planDate } from '@/lib/plan-when'
+import { nextTimeDay, nextTimes } from '@/lib/plan-when'
 
 // 5 минут — «просто начать» (этап 1, research/24 C: слепота ко времени, порог старта); оценка шага сама выбирает длительность
 const durations = [5, 15, 25, 45]
@@ -2727,7 +2727,7 @@ function FocusScreens() {
                 onClick={() => {
                   setNextTime(t)
                   if (t !== 'Пока не знаю')
-                    void savePlan({ ...nextPlan, startTime: t, forDate: planDate(t) })
+                    void savePlan({ ...nextPlan, startTime: t, forDate: nextTimeDay(t) })
                 }}
                 className="press h-11 rounded-full border border-white/10 px-3.5 text-[13px] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
@@ -2756,7 +2756,7 @@ function FocusScreens() {
             )}
             {nextTime !== 'Пока не знаю' && (
               <div className="flex justify-center">
-                <TgRemind plan={{ ...nextPlan, startTime: nextTime, forDate: planDate(nextTime) }} current />
+                <TgRemind plan={{ ...nextPlan, startTime: nextTime, forDate: nextTimeDay(nextTime) }} current />
               </div>
             )}
           </div>

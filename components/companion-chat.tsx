@@ -40,9 +40,10 @@ import {
   todayKey,
   type MemoryContext,
 } from '@/lib/memory'
-import { planDate } from '@/lib/plan-when'
+import { planDate } from '@/lib/when'
+import { saidWhen } from '@/lib/remind-ask'
 import { focusHref } from '@/lib/deals'
-import { scriptedReply } from '@/lib/scripted-companion'
+import { aboutReminders, scriptedReply } from '@/lib/scripted-companion'
 import { loadSimplePlan } from '@/lib/simple-plan-load'
 import { buildSuggestions } from '@/lib/chat-chips'
 import { fitMessages } from '@/lib/chat-fit'
@@ -287,7 +288,7 @@ export function CompanionChat({
         if (!parsed.success) return done(false)
         const { task, firstStep, startTime } = parsed.data
         // «напомни сегодня в шесть» — модель могла оставить от этого только «18:00»: день берём из слов человека (№2)
-        savePlan({ task, firstStep, startTime, forDate: planDate(startTime, new Date(), lastUserTextRef.current) })
+        savePlan({ task, firstStep, startTime, forDate: planDate(startTime, new Date(), saidWhen(lastUserTextRef.current)) })
           .then(async () => {
             const fresh = await buildMemoryContext()
             memoryRef.current = fresh
@@ -554,9 +555,18 @@ export function CompanionChat({
   const initialPhaseOverRef = useRef(false)
   // человек сам нажал «отправить» — это уже разговор, сколько бы ни прошло: набранное ждёт в поле с прошлого раза, и ответ
   // с кнопкой звонка уезжал под поле ввода
-  const say = (text: string) => {
+  // said — слова самого человека, без цитаты, на которую он отвечает
+  const say = (text: string, said = text) => {
     initialPhaseOverRef.current = true
-    sendMessage({ text })
+    // «напомни завтра в 10»: умеет ли кто-то позвать, знает код, а не модель, поэтому и отвечает он, сразу и без сети (№165)
+    const own = careOf(said) ? null : aboutReminders(said, botCalls())
+    if (!own) return void sendMessage({ text })
+    const id = Date.now()
+    setMessages((prev) => [
+      ...prev,
+      { id: `own-${id}`, role: 'user', parts: [{ type: 'text', text }] },
+      { id: `scripted-${id}`, role: 'assistant', parts: [{ type: 'text', text: own.text }] },
+    ])
   }
   useEffect(() => {
     const t = window.setTimeout(() => {
@@ -783,7 +793,7 @@ export function CompanionChat({
   useEffect(() => {
     sendRef.current = (input: string) => {
       const text = replyTo ? `> ${replyTo.text.replace(/\n/g, ' ')}\n\n${input}` : input
-      say(text)
+      say(text, input)
       setReplyTo(null)
     }
   })

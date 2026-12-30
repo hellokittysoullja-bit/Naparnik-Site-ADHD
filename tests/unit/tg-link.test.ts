@@ -128,13 +128,19 @@ describe('сайт передаёт боту новый план', () => {
     const u = await r.user()
     expect(u.plan?.firstStep).toBe('Открыть таблицу')
     expect(u.hour).toBe(19)
-    expect(r.store.dueAt.get(CHAT)).toBe(T0 + 10 * HOUR)
+    // минуты не теряются (30.12): раньше «19:30» приходило в 19:00
+    expect(r.store.dueAt.get(CHAT)).toBe(T0 + 10.5 * HOUR)
   })
-  it('время вне разрешённых часов или словами: шаг меняется, час остаётся прежним', async () => {
+  it('поздний план придёт в свой час, а «раз в день» остаётся прежним; ночью — прежний час; «вечером» — это семь', async () => {
     const r = await linked()
+    // 30.12: сайт показывал план на 23:00 и «Напомню в Telegram», а бот звал в десять утра
     expect(await r.push({ firstStep: 'Собрать сумку', startTime: '23:00' })).toMatchObject({ ok: true, hour: 10 })
-    expect(await r.push({ firstStep: 'Собрать сумку', startTime: 'вечером' })).toMatchObject({ ok: true, hour: 10 })
     expect((await r.user()).hour).toBe(10)
+    expect(r.store.dueAt.get(CHAT)).toBe(T0 + 14 * HOUR)
+    expect(await r.push({ firstStep: 'Собрать сумку', startTime: '3:00' })).toMatchObject({ ok: true, hour: 10 })
+    expect(r.store.dueAt.get(CHAT)).toBe(T0 + HOUR)
+    expect(await r.push({ firstStep: 'Собрать сумку', startTime: 'вечером' })).toMatchObject({ ok: true, hour: 19 })
+    expect(r.store.dueAt.get(CHAT)).toBe(T0 + 10 * HOUR)
   })
   it('чужой или пустой жетон ничего не меняет', async () => {
     const r = await linked()
@@ -449,8 +455,8 @@ describe('проверка 13.11: чужие и кривые входы', () => 
     expect(seen).toEqual(['запиши', 'давай потом решим'])
     expect((await r.user()).awaiting ?? null).toBeNull()
     await r.msg('запиши')
-    await r.msg('в 23')
-    expect(r.texts().at(-1)).toBe(T.badHour)
+    await r.msg('в 2 ночи')
+    expect(r.texts().at(-1)).toBe(T.night)
     await r.msg('в 10:00')
     expect((await r.user()).hour).toBe(10)
   })

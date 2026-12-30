@@ -1,7 +1,7 @@
 import { mentionsMedical } from '@/lib/ai/guards/output'
 import { careOf, moodIn, mournsIn } from '@/lib/care'
 import { dealIn } from '@/lib/has-deal'
-import { remindIn, type RemindAsk } from '@/lib/remind-ask'
+import { pendingIn, remindIn, timerIn, unremindIn, type RemindAsk } from '@/lib/remind-ask'
 import type { UrgentPlan } from '@/lib/urgent'
 /**
  * Скриптовый мозг напарника — фолбэк, когда LLM недоступен
@@ -262,14 +262,37 @@ const RX = {
   bye: [/^(пока|до завтра|спокойной|добро(й)? ночи|бб|bye)([\s,.!)]|$)/i],
 } as const
 
+/**
+ * «Напомни завтра в 10», «засеки 20 минут», «не напоминай мне»: сайт сам звать не умеет, зовёт бот. Что ответить, решает код,
+ * а не модель: с ИИ, без ИИ и без сети ответ один и тот же, и обещания, за которым ничего нет, взяться неоткуда (№165).
+ * null — речь не о напоминаниях
+ */
+export function aboutReminders(text: string, bot: boolean): ScriptedReply | null {
+  const remind = remindIn(text) ?? (pendingIn(text) ? { what: null, when: '' } : null)
+  if (remind) {
+    return {
+      remind,
+      text: bot
+        ? 'Напиши это же мне *в Telegram*, там я умею звать вовремя. Здесь, пока сайт закрыт, я молчу.'
+        : 'Сам позвать не смогу: пока сайт закрыт, я молчу. Поставь *будильник*, так надёжнее. А начать помогу в любую минуту.',
+    }
+  }
+  // напоминания живут в боте: сайт их не выключит. «Хватит меня будить» — это коту, а не дело
+  const hush = unremindIn(text)
+  if (hush) return { text: `Отсюда я сам и так не пишу. А если зову *в Telegram*, ${hush.all ? 'скажи мне там «стоп», и я замолчу' : 'напиши мне это же там, и я уберу'}.` }
+  // в переписке отсчёта нет, а в Фокусе есть
+  return timerIn(text) && !dealIn(text) ? { text: 'Засекаю я в *Фокусе*: открой его в меню внизу, выбери минуты и жми «Начали». Сяду рядом до самого конца.' } : null
+}
+
 // ---------- генератор ----------
 
 export function scriptedReply(
   userText: string,
   memory: Pick<MemoryContextPayload, 'plan' | 'recentFinds' | 'patterns'> | null,
   hour: number,
-  // чат в Telegram связан с сайтом: там бот поставит напоминание и без ИИ
-  bot = false,
+  // чат в Telegram связан с сайтом: там бот поставит напоминание и без ИИ. here — это он и отвечает: про напоминания он
+  // уже решил сам (lib/tg/bot.ts)
+  bot: boolean | 'here' = false,
   // «меня укусила собака» — план на эту минуту (lib/urgent.ts). Таблица большая, поэтому не импортом: сайт отдаёт её из
   // куска простых планов, который качается заранее, бот — сразу
   urgent?: (text: string) => UrgentPlan | null,
@@ -312,16 +335,8 @@ export function scriptedReply(
     return { text: 'Про лекарства и дозы я не подскажу, это вопрос к твоему *врачу*. А с делами помогу: что сейчас висит?' }
   }
 
-  // «Напомни завтра в 10» — не дело: без ИИ кот писал «принял», а напоминания не было (№165). Говорим прямо, что делать
-  const remind = remindIn(text)
-  if (remind) {
-    return {
-      remind,
-      text: bot
-        ? 'Напиши это же мне *в Telegram*, там я умею звать вовремя. Здесь, пока сайт закрыт, я молчу.'
-        : 'Сам позвать не смогу: пока сайт закрыт, я молчу. Поставь *будильник*, так надёжнее. А начать помогу в любую минуту.',
-    }
-  }
+  const own = bot === 'here' ? null : aboutReminders(text, bot)
+  if (own) return own
 
   // «Меня не было, начнём заново» — встречаем и спрашиваем, без карточки и без вопросов про паузу
   if (matches(text, RX.comeback) && !deal) {

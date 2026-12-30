@@ -103,29 +103,33 @@ describe('«напомни …» без ИИ: бот, который умеет 
   it('дело, день и час — из слов человека', async () => {
     const r = rig(true)
     await r.msg('напомни завтра в 10 позвонить врачу')
-    expect(r.texts().at(-1)).toBe('Записал. Напишу завтра в 10:00 по Москве и позову на шаг «Позвонить врачу».')
+    expect(r.texts().at(-1)).toBe('Записал. Напомню завтра в 10:00 по Москве: «Позвонить врачу». Если у тебя другой часовой пояс, жми /time.')
     const u = await r.user()
-    expect(u?.plan?.firstStep).toBe('Позвонить врачу')
-    expect(u?.hour).toBe(10)
+    expect(u?.promised).toMatchObject([{ step: 'Позвонить врачу', day: '2026-12-30', hour: 10, minute: 0, from: 'ask' }])
+    // просьба напомнить — не согласие на сообщения каждый день, и дело человека она не подменяет (30.12)
+    expect(u?.hour ?? null).toBeNull()
+    expect(u?.plan).toBeUndefined()
     // 30 декабря, 10:00 по Москве
     expect(r.store.dueAt.get(CHAT)).toBe(Date.UTC(2026, 11, 30, 7))
   })
-  it('часа нет — переспрашивает, и ответ «15» ставит напоминание', async () => {
+  it('часа нет — переспрашивает и говорит, что будет без ответа; ответ «15» переносит напоминание', async () => {
     const r = rig(true)
     await r.msg('напомни оплатить интернет')
-    expect(r.texts().at(-1)).toBe(T.planSavedNoHour('Оплатить интернет'))
+    expect(r.texts().at(-1)).toBe('Записал: «Оплатить интернет». Во сколько напомнить? Если не скажешь, напомню завтра в 10:00 по Москве.')
+    expect(r.store.dueAt.get(CHAT)).toBe(Date.UTC(2026, 11, 30, 7))
     await r.msg('15')
-    expect((await r.user())?.hour).toBe(15)
-    expect((await r.user())?.plan?.firstStep).toBe('Оплатить интернет')
+    expect((await r.user())?.promised).toMatchObject([{ step: 'Оплатить интернет', day: '2026-12-29', hour: 15 }])
+    expect(r.store.dueAt.get(CHAT)).toBe(Date.UTC(2026, 11, 29, 12))
   })
   it('дела нет — спрашивает, о чём; рано утром не пишет и говорит об этом', async () => {
     const r = rig(true)
     await r.msg('напомни')
     expect(r.texts().at(-1)).toBe(T.remindWhat)
     await r.msg('разбуди меня в 7')
-    expect(r.texts().at(-1)).toBe(T.badHour)
+    expect(r.texts().at(-1)).toBe(T.tooEarly)
     await r.msg('9')
-    expect((await r.user())?.hour).toBe(9)
+    // сейчас десять утра: девять — завтрашние, а не вечерние
+    expect((await r.user())?.promised).toMatchObject([{ step: '', hour: 9, day: '2026-12-30' }])
   })
   it('старая заготовка («хороший зверь», «принял») на просьбу больше не приходит — ни на сайте, ни в боте', () => {
     for (const t of ['напомни завтра в 10 про диплом', 'напомни мне позвонить врачу в 15:00', 'поставь напоминание на завтра', 'можешь напомнить вечером полить цветы?', 'напиши мне завтра в 9']) {

@@ -9,6 +9,7 @@ import { EMPTY_SNAPSHOT, type MemoryProvider } from '@/lib/ai/memory/provider'
 import { savePlanInput } from '@/lib/ai/tools/catalog'
 import { coerceToolInput } from '@/lib/ai/tools/registry'
 import { recentHistory, type CatReply, type Converse, type Deps } from './bot'
+import { dealNow } from './call'
 import { canCall } from './ready'
 import { getStore, type TgUser } from './store'
 import { isGone, sign, tgCall } from './telegram'
@@ -22,17 +23,14 @@ void warmPlans()
  * серверной памяти бот не заводит, пока владелец не решит иначе. Поэтому инструменты memory и recall боту не даются.
  */
 function botMemory(u: TgUser): MemoryProvider {
+  const deal = dealNow(u, Date.now())
   return {
     name: 'telegram-plan',
     prefetch: async () => ({
       ...EMPTY_SNAPSHOT,
-      // план из разговора или с сайта; нет его — разбитое в боте дело и шаг, на котором человек сейчас: «а дальше что?»
-      // кот понимает без пересказа
-      plan: u.plan
-        ? { forDate: '', task: u.plan.task, firstStep: u.plan.firstStep, startTime: u.plan.startTime }
-        : u.task && u.steps?.length
-          ? { forDate: '', task: u.task, firstStep: u.steps[Math.min(u.stepIdx ?? 0, u.steps.length - 1)] }
-          : null,
+      // о чём сейчас речь: только что пришедшее напоминание, план, разбитое в боте дело и шаг, на котором человек сейчас —
+      // «а дальше что?» кот понимает без пересказа
+      plan: deal && { forDate: '', task: deal.task, firstStep: deal.step, startTime: deal.startTime },
     }),
   }
 }
@@ -58,6 +56,7 @@ export const converse: Converse = async (u, raw, opts) => {
     userTexts: [...history.filter((m) => m.role === 'user').map((m) => String(m.content)), raw],
     withoutTools: BOT_WITHOUT_TOOLS,
     reminders: canCall() ? 'on' : 'off',
+    promised: opts?.promised,
   })
   // план забираем из потока по пути: collectReply знает только текст и кнопку старта
   const tap = new TransformStream<TextStreamPart<ToolSet>, TextStreamPart<ToolSet>>({

@@ -12,7 +12,7 @@ import { addForgotten } from '@/lib/forgotten'
 import { clearArchive, forgetInArchive } from '@/lib/chat-archive'
 import { clearSummary, forgetInSummary } from '@/lib/chat-summary'
 import { clearAllDrafts } from '@/lib/draft'
-import { dayKey, planDate } from '@/lib/plan-when'
+import { dayKey, nextDay } from '@/lib/plan-when'
 import { startOf } from '@/lib/break-task'
 import { pushPlanToTg } from '@/lib/tg-link'
 import { activeSkills, applySkillOps, curate, relevantSkills, type Skill, type SkillOp, type SkillOpResult } from '@/lib/ai/memory/skills'
@@ -231,15 +231,13 @@ export async function getPlan(): Promise<Plan | null> {
   return peekPlan()
 }
 
-export async function savePlan(input: {
-  task: string
-  firstStep: string
-  startTime?: string
-  forDate?: string
-}): Promise<Plan> {
+/**
+ * Время названо — день обязателен: «Сегодня вечером» без дня ложилось на завтра (№2). Считает его тот, кто слышал слова
+ * (planDate в lib/when.ts, nextTimeDay в lib/plan-when.ts); ни времени, ни дня — план на завтра
+ */
+export async function savePlan(input: { task: string; firstStep: string } & ({ startTime: string | undefined; forDate: string } | { startTime?: undefined; forDate?: string })): Promise<Plan> {
   const plan: Plan = {
-    // день — из слов человека («сегодня в 18:00»); не назван — завтра (№2: «Сегодня вечером» ложилось на завтра)
-    forDate: input.forDate ?? planDate(input.startTime),
+    forDate: input.forDate ?? nextDay(),
     task: input.task,
     firstStep: input.firstStep,
     startTime: input.startTime,

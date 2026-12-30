@@ -30,7 +30,8 @@ import { nameless } from "@/lib/break-task";
 import { careOf, type Care } from "@/lib/care";
 import { clearDraft, readDraft, saveDraft } from "@/lib/draft";
 import { focusHref, stillOpen } from "@/lib/deals";
-import { onDay, whenToday } from "@/lib/plan-when";
+import { onDay } from "@/lib/plan-when";
+import { whenToday } from "@/lib/when";
 import { botCalls, peekTgState } from "@/lib/tg-link";
 import {
   ISLAND_ELEMENT_NAMES,

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { dayKey, nextTimes, onDay, planDate, planDay, saidDay, wallAt, whenToday } from '@/lib/plan-when'
+import { dayKey, nextTimeDay, nextTimes, onDay, wallAt } from '@/lib/plan-when'
+import { planDate, planDay, saidDay, whenToday } from '@/lib/when'
 
 /** №2 (29.12): «Сегодня вечером» ложилось на завтра, утром кот говорил «в Завтра утром» */
 const at = (s: string) => new Date(s)
@@ -89,6 +90,8 @@ describe('кнопки «Когда следующий раз?»', () => {
         const day = planDate(t, now)
         const want = /^Сегодня/.test(t) || h < 5 ? dayKey(now) : dayKey(next)
         expect(day, `${h}:30 «${t}»`).toBe(want)
+        // экран Фокуса считает день этих кнопок сам, без разбора слов: ответ обязан быть тем же
+        expect(nextTimeDay(t, now), `${h}:30 «${t}»`).toBe(day)
       }
     }
   })
