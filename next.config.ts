@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import type { NextConfig } from 'next'
 import { ENTRY_VARIANTS } from './content/entry-variants'
 
@@ -68,8 +70,21 @@ export function entryVariantRewrites() {
 // В индексе остаются лендинг и публичные страницы.
 const NOINDEX = ['/app', '/app/:path*', '/start', '/plan/:path*', '/session/:path*', '/save', '/today', '/login', '/v/:path*']
 
+/**
+ * Адрес базы готовых планов для телефона (lib/pocket-base.ts) с версией содержимого. Файл собирает scripts/build-pocket.mjs в
+ * prebuild и в git не лежит; нет его (dev без сборки) — нет и базы, без сети работают простые планы
+ */
+function pocketBase() {
+  try {
+    return `/pocket/base.js?v=${createHash('sha256').update(readFileSync('public/pocket/base.js')).digest('hex').slice(0, 10)}`
+  } catch {
+    return ''
+  }
+}
+
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  env: { NEXT_PUBLIC_POCKET_BASE: pocketBase() },
   // Проверка типов — часть сборки: ошибка типа больше не уезжает в прод молча (раньше стоял ignoreBuildErrors).
   images: {
     unoptimized: true,
@@ -122,6 +137,7 @@ const nextConfig: NextConfig = {
       immutable('/mascot/:path*'),
       immutable('/scene/:path*'),
       immutable('/pomogaet/:path*'),
+      immutable('/pocket/:path*'),
       {
         source: '/:path*',
         headers: [

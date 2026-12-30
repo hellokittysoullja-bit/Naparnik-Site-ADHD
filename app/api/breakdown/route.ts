@@ -1,9 +1,10 @@
 import { z } from 'zod'
 import { breakdown } from '@/lib/ai/agents/breakdown'
+import { breakInput, breakReply } from '@/lib/ai/answers'
 import { newTurn } from '@/lib/ai/core/turn'
 import { ClientSnapshotMemory } from '@/lib/ai/memory/provider'
 import { handle, rateLimit, readJsonBody, sameOrigin } from '@/lib/api-guard'
-import { startOf } from '@/lib/break-task'
+import { startOf } from '@/lib/start-of'
 
 /**
  * Разбивка дела на шаги до конца — веб-адаптер задачи lib/ai/agents/breakdown.ts. Зовёт одна дверь на все экраны,
@@ -33,9 +34,6 @@ const Body = z.object({
   more: z.boolean().optional().catch(undefined),
 })
 
-const ENERGY = { low: 'мало', mid: 'средне', high: 'много' } as const
-const FINENESS = { fine: 'мельче', normal: undefined, coarse: 'крупнее' } as const
-
 export const POST = handle(async (req) => {
   sameOrigin(req)
   // Два лимита (29.12): 10 в минуту — только обращения к модели, они стоят денег. База, беда и «через мастера» бесплатны,
@@ -48,26 +46,13 @@ export const POST = handle(async (req) => {
     forModel()
     return Response.json({ steps: null }, { status: 400 })
   }
-  const { task, context, memory, energy, fineness, parent, siblings, more } = parsed.data
-  const extra = {
-    'Это часть дела': parent || undefined,
-    'Соседние шаги': parent && siblings?.length ? siblings.filter(Boolean).join('; ') : undefined,
-    'Силы сейчас': energy ? ENERGY[energy] : undefined,
-    'Размер шагов': fineness ? FINENESS[fineness] : undefined,
-  }
-  const hasExtra = Object.values(extra).some(Boolean)
+  const { memory, ...asked } = parsed.data
   const r = await breakdown({
-    task,
+    ...breakInput(asked),
     memory: new ClientSnapshotMemory(memory),
-    context: context ? { Сфера: context.sphere, 'Что мешает': context.blocker, ...extra } : hasExtra ? extra : undefined,
-    ctx: newTurn({ task: context ? 'onboarding-first-step' : 'breakdown' }),
+    ctx: newTurn({ task: asked.context ? 'onboarding-first-step' : 'breakdown' }),
     signal: req.signal,
-    again: more === true,
     beforeModel: forModel,
   })
-  // беда или чувство вместо дела: слова кота и вид беды — экран ставит кнопку звонка (lib/care.ts)
-  if (r.kind === 'care') return Response.json({ steps: null, reply: r.reply, care: r.care })
-  // дело не понято (набор букв): экран просит написать словами, а не показывает общие шаги
-  if (r.kind === 'unclear') return Response.json({ steps: null, unclear: true })
-  return Response.json({ steps: r.steps, minutes: r.minutes, wait: r.wait, source: r.source, title: r.title })
+  return Response.json(breakReply(r))
 })

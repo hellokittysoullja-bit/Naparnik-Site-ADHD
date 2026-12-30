@@ -5,7 +5,7 @@
  *
  * Файл попадает в общий код страниц (его зовёт lib/memory.ts при сохранении плана), поэтому почти без зависимостей.
  */
-import { startOf } from '@/lib/break-task'
+import { startOf } from '@/lib/start-of'
 import { peekPlans } from '@/lib/memory'
 import { dayKey } from '@/lib/plan-when'
 import { post } from '@/lib/post'

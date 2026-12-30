@@ -67,6 +67,7 @@ const TemplatesSheet = lazyPart(() => import("@/components/templates-sheet").the
  */
 const PART_ICON: Record<DayPart, typeof Sun> = { any: Clock3, morning: Sunrise, day: Sun, evening: Moon };
 const nowPart = (h: number): DayPart => (h < 5 ? "evening" : h < 12 ? "morning" : h < 18 ? "day" : "evening");
+const partOf = (d: Deal): DayPart => d.when ?? "any";
 const DAYS = ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"];
 const EASE = [0.05, 0.7, 0.1, 1] as const;
 
@@ -429,7 +430,10 @@ export function DealsScreen() {
   const [templates, setTemplates] = useState(false);
   const [prefs, setPrefs] = useState(false);
   const [fineness, setFineness] = useState<Fineness>("normal");
-  const [now, setNow] = useState<DayPart>("any");
+  // часть дня: её дела стоят первыми. Место дело держит до следующего захода: нажал «Утро» — карточка не выдёргивается
+  // из-под пальца (владелец 30.12, №19)
+  const [now, setNow] = useState<DayPart>(() => (clientMount ? nowPart(new Date().getHours()) : "any"));
+  const [placed, setPlaced] = useState<ReadonlyMap<string, DayPart>>(() => new Map((deals ?? []).map((d) => [d.id, partOf(d)])));
   useEffect(() => {
     const load = () => {
       setDeals(getDeals());
@@ -437,11 +441,24 @@ export function DealsScreen() {
       setCards(getCards());
       setLit(new Set(peekStarts().map((s) => s.date)));
     };
+    // вернулись к экрану, который открыт с утра: часть дня уже другая, и порядок с ней
+    let part: DayPart = "any";
+    const arrange = () => {
+      const next = nowPart(new Date().getHours());
+      if (document.visibilityState === "hidden" || next === part) return;
+      part = next;
+      setNow(next);
+      setPlaced(new Map(getDeals().map((d) => [d.id, partOf(d)])));
+    };
     load();
+    arrange();
     setFineness(readFineness());
-    setNow(nowPart(new Date().getHours()));
     window.addEventListener("naparnik:memory", load);
-    return () => window.removeEventListener("naparnik:memory", load);
+    document.addEventListener("visibilitychange", arrange);
+    return () => {
+      window.removeEventListener("naparnik:memory", load);
+      document.removeEventListener("visibilitychange", arrange);
+    };
   }, []);
 
   // лист «Готовые» — заранее: когда сеть пропадёт, качать его будет поздно
@@ -467,9 +484,13 @@ export function DealsScreen() {
   if (finished && again) setFinished(new Set([...finished].filter((id) => id !== again.id)));
   const [doneOpen, setDoneOpen] = useState(false);
   const folded = (d: Deal) => dealDone(d) && Boolean(finished?.has(d.id));
+  // новое дело встаёт по своей части дня один раз — и тоже ждёт на месте
+  const fresh = deals?.filter((d) => !placed.has(d.id)) ?? [];
+  if (fresh.length) setPlaced(new Map([...placed, ...fresh.map((d) => [d.id, partOf(d)] as const)]));
   const list = [...(deals ?? [])];
   if (removed && !list.some((d) => d.id === removed.deal.id)) list.splice(removed.index, 0, removed.deal);
-  const inOrder = DAY_PARTS.flatMap((p) => list.filter((d) => (d.when ?? "any") === p.key));
+  // утром первыми идут дела с меткой «Утро», днём и вечером — свои; за ними остальные в прежнем порядке
+  const inOrder = [now, ...DAY_PARTS.map((p) => p.key).filter((k) => k !== now)].flatMap((part) => list.filter((d) => (placed.get(d.id) ?? partOf(d)) === part));
   const active = inOrder.filter((d) => !folded(d));
   const past = inOrder.filter(folded);
   const openCount = (deals ?? []).filter((d) => !folded(d)).length;
@@ -489,7 +510,7 @@ export function DealsScreen() {
         </button>
       </li>
     ) : (
-      <DealCard key={d.id} deal={d} i={i} current={!dealDone(d) && (d.when ?? "any") === now && now !== "any"} onRemove={() => remove(d)} />
+      <DealCard key={d.id} deal={d} i={i} current={!dealDone(d) && partOf(d) === now && now !== "any"} onRemove={() => remove(d)} />
     );
   const today = new Date();
   const empty = deals && deals.length === 0 && thoughts.length === 0 && !removed;
@@ -515,6 +536,16 @@ export function DealsScreen() {
 
       <DumpBox clientMount={clientMount} onTemplates={() => setTemplates(true)} />
 
+      {/* Мысль с таймера — сразу под полем (владелец 30.12, №20): под всеми делами её просто не видели */}
+      {thoughts.length > 0 && (
+        <section className="flex flex-col gap-2">
+          <h2 className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.2em] text-primary/90">мысли на потом</h2>
+          {thoughts.map((t) => (
+            <ThoughtRow key={t.id} thought={t} />
+          ))}
+        </section>
+      )}
+
       {empty && (
         <div className="flex flex-col items-center gap-3 py-6 text-center">
           <MascotDoll expression="calm" size={120} label="Напарник" />
@@ -523,7 +554,7 @@ export function DealsScreen() {
       )}
 
       {/* Одна лента: «N дел» вместо разделов по части дня (владелец 18.11, подпись — как «Какое дело сейчас висит?»).
-          Порядок прежний — «любое», утро, день, вечер; дела текущей части дня подсвечены рамкой */}
+          Дела текущей части дня — сверху и в рамке (30.12), за ними «любое», утро, день, вечер */}
       {active.length > 0 && (
         <section aria-label="Дела" className="flex flex-col gap-2">
           {openCount > 0 && <h2 className="text-[16px] font-extrabold leading-[22px] text-[oklch(0.93_0.04_90)]">{dealsCount(openCount)}</h2>}
@@ -548,15 +579,6 @@ export function DealsScreen() {
               <AnimatePresence initial={false}>{past.map(row)}</AnimatePresence>
             </ul>
           )}
-        </section>
-      )}
-
-      {thoughts.length > 0 && (
-        <section className="flex flex-col gap-2">
-          <h2 className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.2em] text-primary/90">мысли на потом</h2>
-          {thoughts.map((t) => (
-            <ThoughtRow key={t.id} thought={t} />
-          ))}
         </section>
       )}
 

@@ -1,4 +1,5 @@
 import type { BlankTitle } from '@/lib/blank-plans'
+import { startOf } from './start-of'
 
 /**
  * Одно правило разламывания на весь продукт (16.11, владелец: «разламывание везде одинаково и правильно»).
@@ -7,13 +8,7 @@ import type { BlankTitle } from '@/lib/blank-plans'
  * и «Разломать на шаг» с коротким делом молча открывал обычный выбор шага (скриншот владельца 16.11, «Hh»).
  */
 export const BREAK_MIN = 3
-/**
- * Сколько знаков дела едет в адресе и берёт разбивка (/api/breakdown). Длиннее — слова целиком ждут в «Делах», а в адресе
- * едет начало и номер дела (inFull в lib/deals.ts). Было 120 и обрывалось молча: полминуты диктовки не помещались
- */
-export const TASK_MAX = 300
-/** Начало текста: не длиннее max и без половинки эмодзи на краю (от неё падал адрес и не узнавалось своё дело) */
-export const startOf = (text: string, max = TASK_MAX) => text.slice(0, max).replace(/[\uD800-\uDBFF]$/, '')
+export { startOf, TASK_MAX } from './start-of'
 /** Адрес Фокуса с шагом; в адрес помещается только его начало — целиком длинный шаг ждёт в «Делах» (focusHref, inFull) */
 export function stepHref(step: string, more: Record<string, string | number | null | undefined> = {}): string {
   const q = new URLSearchParams({ step: startOf(step.trim()) })

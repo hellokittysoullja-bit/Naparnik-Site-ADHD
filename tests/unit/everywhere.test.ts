@@ -14,7 +14,8 @@ const src = (f: string) => readFileSync(join(root, f), 'utf8')
 /** без комментариев: правило ищем в коде, а не в рассказе о нём */
 const code = (f: string) => src(f).replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '')
 const screens = [...walk('components'), ...walk('app').filter((f) => !f.startsWith('app/api/'))]
-const client = [...screens, ...walk('hooks'), ...walk('lib').filter((f) => !/^lib\/(?:ai|tg|vault)\//.test(f))]
+// база в телефоне — не экран: отдельный поток, который отвечает вместо сервера (tests/unit/pocket-base.test.ts)
+const client = [...screens, ...walk('hooks'), ...walk('lib').filter((f) => !/^lib\/(?:(?:ai|tg|vault)\/|pocket-base\.worker)/.test(f))]
 const having = (files: string[], rule: RegExp) => files.filter((f) => rule.test(code(f))).sort()
 
 /** поля со своими словами: ползунки, время, файлы и галочки словами не бывают */
@@ -82,13 +83,17 @@ describe('одно правило — одно место в коде', () => {
     expect(HEAVY.filter((f) => !existsSync(join(root, f)))).toEqual([])
     expect(HEAVY.filter((f) => rest.has(f)).map((f) => rest.get(f))).toEqual([])
     expect(HEAVY.filter((f) => talk.has(f) && !f.startsWith('lib/ai/guards/')).map((f) => talk.get(f))).toEqual([])
+    // память, фон и меню — на каждой странице, даже на лендинге и в документах: правил дела там нет
+    const everywhere = reach(['components/app-backdrop.tsx', 'components/app-nav.tsx', 'components/app-scroll.tsx', 'components/mascot-doll.tsx', 'components/ui/button.tsx'])
+    expect(['break-task', 'deals', 'when'].map((f) => everywhere.get(`lib/${f}.ts`)).filter(Boolean)).toEqual([])
   })
   it('разбить дело просит только askBreak: у него срок ответа, помощь в беде и простой план без сети', () => {
     expect(having(client, /['"`]\/api\/breakdown['"`]/)).toEqual(['lib/break-client.ts'])
   })
   it('экран ждёт сервер только со сроком (lib/post.ts): голый fetch висит минутами, когда сеть есть, но молчит', () => {
-    // не ждут ответа: отметка визита и «я дома» (lib/memory.ts); файлы кота — статика, пока их нет, стоит постер; у сейфа свой срок
-    expect(having(client, /(?<![\w.])fetch\(/)).toEqual(['components/mascot-doll.tsx', 'components/visit-beacon.tsx', 'lib/memory.ts', 'lib/post.ts', 'lib/rig/renderer.ts', 'lib/vault-sync.ts'])
+    // не ждут ответа: отметка визита и «я дома» (lib/memory.ts), файлы впрок (lib/offline-files.ts); файлы кота — статика, пока
+    // их нет, стоит постер; у сейфа свой срок
+    expect(having(client, /(?<![\w.])fetch\(/)).toEqual(['components/mascot-doll.tsx', 'components/visit-beacon.tsx', 'lib/memory.ts', 'lib/offline-files.ts', 'lib/post.ts', 'lib/rig/renderer.ts', 'lib/vault-sync.ts'])
     expect(code('lib/memory.ts').match(/(?<![\w.])fetch\(/g)).toHaveLength(1)
     expect(code('lib/vault-sync.ts')).toMatch(/AbortSignal\.timeout/)
   })

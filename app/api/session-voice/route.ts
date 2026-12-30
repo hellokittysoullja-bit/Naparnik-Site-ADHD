@@ -3,7 +3,7 @@ import { MOMENTS, sessionVoice } from '@/lib/ai/agents/session-voice'
 import { newTurn } from '@/lib/ai/core/turn'
 import { ClientSnapshotMemory } from '@/lib/ai/memory/provider'
 import { handle, rateLimit, readJsonBody, sameOrigin } from '@/lib/api-guard'
-import { startOf } from '@/lib/break-task'
+import { startOf } from '@/lib/start-of'
 
 /** Голос кота в сессии — веб-адаптер задачи lib/ai/agents/session-voice.ts */
 export const maxDuration = 15

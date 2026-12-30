@@ -38,6 +38,9 @@ export const DEFAULT_SCENE: FocusSceneKey = 'night'
 export const dayScene = (key: FocusSceneKey): DayScene | null => DAY_SCENES.find((s) => s.key === key) ?? null
 export const sceneSrc = (key: DayScene['key'], size: '' | 'mini' | 'wide' = '') => `/scene/day/${key}${size && `-${size}`}.webp`
 
+/** широкий рисунок — для компьютера и планшета набок */
+export const WIDE = '(min-width: 700px) and (min-aspect-ratio: 1/1)'
+
 /** гирлянда «Снежного утра» (владелец 28.12): нарисована кодом, design/scene/ring/draw.py */
 export const GARLAND = '/scene/day/garland.webp'
 

@@ -231,18 +231,51 @@ async function keepPages(paths) {
     }
   }
 }
+
+/** Всё остальное, без чего экран без сети был бы другим (30.12): кот, шрифты, фоны таймера, лапы и отпечатки, база готовых планов.
+ *  Список в порядке важности присылает экран (lib/offline-files.ts), качаем по одному и после страниц. Прежняя версия файла
+ *  уходит только тогда, когда новая уже на телефоне */
+const POCKET = '/pocket/base.js'
+async function keepFiles(urls) {
+  const files = await caches.open(STATIC)
+  // что уже на телефоне — одним вопросом: список приходит с каждым экраном
+  const have = (await files.keys()).map((req) => ({ req, path: new URL(req.url).pathname }))
+  for (const url of urls) {
+    const mine = new URL(url, self.location.origin)
+    if (!have.some((h) => h.req.url === mine.href)) {
+      const res = await fetch(url, { priority: 'low' })
+      if (!res.ok) continue
+      await files.put(url, res)
+    }
+    for (const h of have) if (h.path === mine.pathname && h.req.url !== mine.href) await files.delete(h.req)
+  }
+}
+/** одно дело за раз: экран меняется, а файлы ещё едут — второй раз их не просим */
+let filing = Promise.resolve()
 self.addEventListener('message', (event) => {
-  const keep = event.data && event.data.keep
-  if (Array.isArray(keep)) event.waitUntil(keepPages([...new Set(keep)].filter((p) => /^\/app(?:\/[a-z/]*)?$/.test(p))))
+  const { keep, files } = event.data || {}
+  if (!Array.isArray(keep)) return
+  const pages = keepPages([...new Set(keep)].filter((p) => /^\/app(?:\/[a-z/]*)?$/.test(p)))
+  const mine = (Array.isArray(files) ? files : []).filter((u) => typeof u === 'string' && /^\/[^/][^?]*\?v=[0-9a-f]+$/.test(u))
+  event.waitUntil(pages.then(() => (filing = filing.then(() => keepFiles(mine)).catch(() => {}))))
 })
 
 async function cacheFirst(request) {
   const cache = await caches.open(STATIC)
-  const hit = await cache.match(request)
+  const any = { ignoreSearch: true }
+  // база планов — какая есть: сохранённая страница прошлой версии просит свою, а на телефоне уже новая, и отвечает она так же
+  const hit = await cache.match(request, new URL(request.url).pathname === POCKET ? any : undefined)
   if (hit) return hit
-  const res = await fetch(request)
-  if (res.ok && res.type === 'basic') cache.put(request, res.clone()).catch(() => {})
-  return res
+  try {
+    const res = await fetch(request)
+    if (res.ok && res.type === 'basic') cache.put(request, res.clone()).catch(() => {})
+    return res
+  } catch (err) {
+    // сети нет, а страница прошлой версии просит прежний рисунок: новый лучше пустого места
+    const near = await cache.match(request, any)
+    if (near) return near
+    throw err
+  }
 }
 
 self.addEventListener('fetch', (event) => {

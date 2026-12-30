@@ -8,12 +8,11 @@ import { FocusCat } from '@/components/focus-cat'
 import { SoundChip, type SoundChoice } from '@/components/sound-chip'
 import { Sheet } from '@/components/ui/sheet'
 import { asset } from '@/lib/asset-versions'
-import { DAY_SCENES, GARLAND, sceneSrc, type AirKind, type DayScene, type FocusSceneKey } from '@/lib/focus-scenes'
+import { DAY_SCENES, GARLAND, sceneSrc, WIDE, type AirKind, type DayScene, type FocusSceneKey } from '@/lib/focus-scenes'
 import { ringSrc, type RingBg } from '@/lib/ring-bg'
 import { hapticThreshold } from '@/lib/haptics'
 
 /** та же граница, что у .day-stage в globals.css */
-const WIDE = '(min-width: 700px) and (min-aspect-ratio: 1/1)'
 
 /**
  * Дневной экран сессии (владелец 26.12). Рисунок во весь экран, кот садится на своё место НА рисунке: и рисунок, и кот

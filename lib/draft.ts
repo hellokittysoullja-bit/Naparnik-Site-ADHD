@@ -4,7 +4,7 @@
  * поэтому ни в облако Telegram, ни в сейф, ни в промпт кота не попадает). Одно решение на все поля: Дом, Фокус,
  * «Вывали всё», переписка, правка дела, «Мысль». Отправил или отменил — clearDraft; «Забудь всё» стирает все.
  */
-import { startOf } from './break-task'
+import { startOf } from './start-of'
 
 const PREFIX = 'naparnik-draft:'
 const MAX = 40_000

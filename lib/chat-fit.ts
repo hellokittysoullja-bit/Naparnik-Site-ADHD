@@ -1,5 +1,5 @@
 import type { UIMessage } from 'ai'
-import { startOf } from '@/lib/break-task'
+import { startOf } from '@/lib/start-of'
 
 /**
  * Сколько разговора едет на сервер: у запроса потолок 128 КБ (app/api/companion). Тридцать длинных реплик в него не

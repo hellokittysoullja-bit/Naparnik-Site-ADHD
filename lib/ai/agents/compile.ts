@@ -5,7 +5,7 @@ import { clauseEnd, goesOn, hangs, isClause, isHow, leads, type Dict } from '../
 import { isInfinitive, isPast, startsWithVerb } from '../../infinitive'
 import { DOT, MORE, dress, goesWith, partsOf, takes, type Part } from '../../lines'
 import { urgentIn } from '../../urgent'
-import { exactTitle, readyHit, readyTitle } from './breakdown'
+import { exactTitle, readyHit, readyTitle } from './breakdown-base'
 import { VERB_FORMS, VERB_FORMS_LEAD } from './breakdown-verb-forms'
 import { lemmas } from './russian-words'
 

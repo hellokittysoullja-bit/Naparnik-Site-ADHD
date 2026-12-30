@@ -1,7 +1,7 @@
 import { z } from 'zod'
-import { estimate, estimateTotal } from '@/lib/ai/agents/estimate'
+import { estimateReply } from '@/lib/ai/answers'
 import { handle, rateLimit, readJsonBody, sameOrigin } from '@/lib/api-guard'
-import { startOf } from '@/lib/break-task'
+import { startOf } from '@/lib/start-of'
 
 /** «Оценить время» в «Делах»: минуты на каждый шаг из базы оценённых шагов (lib/ai/agents/step-time.ts), без модели */
 export const maxDuration = 10
@@ -19,6 +19,5 @@ export const POST = handle(async (req) => {
   rateLimit(req, 'estimate', 30)
   const parsed = Body.safeParse(await readJsonBody(req, 96 * 1024))
   if (!parsed.success) return Response.json({ minutes: null }, { status: 400 })
-  // minutes — на каждый шаг; total — твоё время и долгое ожидание отдельно (у дела без шагов — по названию)
-  return Response.json({ minutes: estimate(parsed.data), total: estimateTotal(parsed.data) })
+  return Response.json(estimateReply(parsed.data))
 })
