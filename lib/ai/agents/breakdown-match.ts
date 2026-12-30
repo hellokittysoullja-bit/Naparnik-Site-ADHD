@@ -95,6 +95,8 @@ const EXACT_ONLY = new Set([
  * Их не исправляем: слово человек написал правильно, просто такого дела в базе нет — план пишет модель.
  */
 const NOT_TYPO = new Set([
+  // «поле» — не «полы», «банка» — не «банк»: свои слова, хоть и совпадают с их падежом (29.12)
+  'поле', 'банка',
   'лень', 'секция', 'секцию', 'секции', 'сальто', 'вина', 'вино', 'цвет', 'белые', 'белый', 'киноа', 'фитбол',
   'применить', 'заботиться', 'заземлиться', 'фотограф', 'фотографа', 'фотографу', 'станки', 'станок', 'машинку',
   'машинка', 'машинки', 'краску', 'краска', 'лечить',
@@ -115,9 +117,21 @@ const NOT_TYPO = new Set([
   'продвигаться', 'кости', 'тары', 'сорт', 'плата', 'подлокотники', 'поилка', 'рассчитаться', 'каше', 'махи',
   'перекатиться', 'ведение', 'стоял', 'стараться', 'прихода', 'взобраться', 'прилегания', 'примечания',
   'попроститься', 'поклониться', 'краю', 'электричек', 'собранные', 'собранное', 'введенные', 'сдача', 'заходить',
+  // новые слова, которых нет и в русском словаре (29.12): «купить кроксы» — не «кроссы», «купить смекту» — не «смету»
+  'сникеры', 'сникеров', 'сникерс', 'сникерсы', 'влог', 'влога', 'влоги', 'влогов', 'вилс', 'вилсы', 'симс', 'симсы', 'кубер',
+  'нода', 'ноду', 'ноды', 'нест', 'тренд', 'тренда', 'тренды', 'трендов', 'мем', 'мемы', 'мемов', 'рест', 'гостинг', 'дутики',
+  'дутиков', 'кроксы', 'кроксов', 'тинт', 'тинта', 'степпер', 'степпера', 'смекта', 'смекту', 'смекты', 'ролл', 'чекин',
 ])
 
+/** слова из словаря, которыми дело не называют: в списке дел это описка («седлать презентацию» — сделать, «омыть посуду») */
+export const SLIPS = new Set(['седлать', 'омыть', 'оправить', 'оговорить', 'пригасить', 'обелить', 'обирать', 'помыто'])
+/** настоящие слова, которые в деле значат ровно одно другое: частые ошибки («пастельное бельё») и «мытьё духовки» */
+export const SAME_AS: Record<string, string> = {
+  пастельное: 'постельное', пастельный: 'постельный', одело: 'одеяло', отче: 'отчет', мытье: 'мыть', шитье: 'шить', бритье: 'брить',
+}
+
 import { ASPECT, NOUN_SAME, STUDY_HEADS, SUBJECTS, SUBJECT_TAIL, TIME_DETAILS, TIME_NUMBER, TIME_TAIL, VERB_SAME, studyRewrite, verbCandidates } from './breakdown-understand'
+import { lemmas } from './russian-words'
 
 /**
  * typo — дело узнано через исправление опечатки (или раскладки): только тогда экран показывает название из базы. Узнанное
@@ -150,13 +164,36 @@ export function buildMatcher<T>(entries: [string, T][], opts: { understand?: boo
 
   const lookup = (ws: string[]): E | null => exact.get(ws.join(' ')) ?? bag.get([...ws].sort().join(' ')) ?? null
 
+  /**
+   * На что можно менять слово. Слово есть в русском словаре — оно написано правильно, и менять его можно только на другую
+   * форму его самого: «сделать тест» — не «Сделать тесто» (29.12; раньше такие слова ловил список NOT_TYPO, по одному).
+   * Описка или слово не из словаря — на что угодно похожее. Пропавший мягкий знак у глагола («снят квартиру») — тоже описка.
+   * loose — остальные слова фразы сами называют дело («отдать ребёнка в спор»): тогда и настоящее слово — описка
+   */
+  const sameWordAs = (w: string, loose = false) => {
+    const own = loose || SLIPS.has(w) ? null : lemmas(w)
+    return (v: string) => (SAME_AS[w] ? v === SAME_AS[w] : !own?.size) || (v === w + 'ь' && v.endsWith('ть')) || [...lemmas(v)].some((l) => own?.has(l))
+  }
+
+  /**
+   * Правда ли исправили описку. «написать тест» → «Написать тесты», «фото паспорта» → «фото паспортов» — то же слово в другой
+   * форме: дело узнано, но название остаётся словами человека, показывать вместо него чужое нельзя (29.12, №61)
+   */
+  const slipped = (ws: string[], e: E) =>
+    ws.some((w) => {
+      if (e.ws.includes(w)) return false
+      const own = lemmas(w)
+      return SLIPS.has(w) || Boolean(SAME_AS[w]) || !e.ws.some((v) => [...lemmas(v)].some((l) => own.has(l)))
+    })
+
   /** все варианты слова: само слово, если оно есть в базе, иначе ближайшие слова базы (могут быть несколько) */
-  const options = (w: string): string[] => {
+  const options = (w: string, loose: boolean): string[] => {
     if (known.has(w) || NOT_TYPO.has(w)) return [w]
+    const sameWord = sameWordAs(w, loose)
     const max = allowed(w)
     // короткое слово меняем только на его же форму: «пол» → «полы», но не «зол» → «зал»
     if (!max) {
-      const forms = w.length === 3 ? vocab.filter((v) => v.length === 4 && v.startsWith(w)) : []
+      const forms = w.length === 3 ? vocab.filter((v) => v.length === 4 && v.startsWith(w) && sameWord(v)) : []
       return forms.length ? [w, ...forms] : [w]
     }
     let best = max + 1
@@ -169,8 +206,9 @@ export function buildMatcher<T>(entries: [string, T][], opts: { understand?: boo
     for (const v of vocab) {
       if (EXACT_ONLY.has(v) || Math.abs(v.length - w.length) > max) continue
       const d = distance(w, v, max)
+      if (d > best || d > max || !sameWord(v)) continue
       if (d < best) [best, out] = [d, [v]]
-      else if (d === best) out.push(v)
+      else out.push(v)
     }
     if (nearExact <= max && nearExact <= best) return [w]
     return best <= max ? out : [w]
@@ -181,7 +219,8 @@ export function buildMatcher<T>(entries: [string, T][], opts: { understand?: boo
     const direct = lookup(ws)
     if (direct) return direct
     // перебор исправлений: у каждого слова 1–3 варианта, слов мало — комбинаций немного
-    const opts = ws.map(options)
+    const loose = ws.map((_, i) => ws.filter((w, k) => k !== i && w.length > 3 && known.has(w)).length > 1)
+    const opts = ws.map((w, i) => options(w, loose[i]))
     if (opts.reduce((n, o) => n * o.length, 1) > 64) return null
     const found = new Set<E>()
     const walk = (i: number, acc: string[]) => {
@@ -197,7 +236,7 @@ export function buildMatcher<T>(entries: [string, T][], opts: { understand?: boo
     // хоть одного дела, выше не исправляется вовсе, и когда новая партия принесла «ужину», «окно», «кредиты»,
     // «для мыла», перестали находиться «приготовить ужину», «помыть окно», «купить мыла» (243 формы старых дел).
     if (!found.size) {
-      const opts2 = ws.map((w, i) => (opts[i].length === 1 && opts[i][0] === w && known.has(w) && !NOT_TYPO.has(w) ? [w, ...endings(w)] : opts[i]))
+      const opts2 = ws.map((w, i) => (opts[i].length === 1 && opts[i][0] === w && known.has(w) && !NOT_TYPO.has(w) ? [w, ...endings(w, loose[i])] : opts[i]))
       if (opts2.some((o, i) => o.length !== opts[i].length) && opts2.reduce((n, o) => n * o.length, 1) <= 64) {
         opts.splice(0, opts.length, ...opts2)
         walk(0, [])
@@ -211,10 +250,11 @@ export function buildMatcher<T>(entries: [string, T][], opts: { understand?: boo
   /** формы того же слова в базе: отличаются только окончанием (одна правка в последних двух буквах) */
   const byStem = new Map<string, string[]>()
   for (const v of vocab) if (v.length >= 4 && !EXACT_ONLY.has(v)) byStem.set(v.slice(0, 3), [...(byStem.get(v.slice(0, 3)) ?? []), v])
-  function endings(w: string): string[] {
+  function endings(w: string, loose: boolean): string[] {
     if (w.length < 4 || EXACT_ONLY.has(w)) return []
     const head = w.length - 2
-    return (byStem.get(w.slice(0, 3)) ?? []).filter((v) => v !== w && v.slice(0, head - 1) === w.slice(0, head - 1) && Math.abs(v.length - w.length) <= 1 && distance(w, v, 1) === 1)
+    const sameWord = sameWordAs(w, loose)
+    return (byStem.get(w.slice(0, 3)) ?? []).filter((v) => v !== w && v.slice(0, head - 1) === w.slice(0, head - 1) && Math.abs(v.length - w.length) <= 1 && distance(w, v, 1) === 1 && sameWord(v))
   }
 
   // глаголы базы — первое слово названий дел: только в них превращаются формы вроде «помыла», «покорми»
@@ -385,15 +425,17 @@ export function buildMatcher<T>(entries: [string, T][], opts: { understand?: boo
       }
       // 3) опечатки
       if (!e) {
-        e = tryWords(ws) ?? (fws ? tryWords(fws) : null)
-        if (e) typo = true
+        e = tryWords(ws)
+        if (e) typo = slipped(ws, e)
+        else if (fws && (e = tryWords(fws))) typo = true
       }
       // 4) опечатки в деле с уточнением: «пакормить собаку вечером» — последним, когда остальное не нашло ничего
       if (!e && opts.understand) {
         const u = understand(text, true)
         if (u) {
           const title = [u.e.title, ...u.details.map((d) => d.toLowerCase())].join(' ')
-          return { title, value: u.e.value, corrected: true, typo: true }
+          const details = new Set(u.details.flatMap(words))
+          return { title, value: u.e.value, corrected: true, typo: slipped(ws.filter((w) => !details.has(w)), u.e) }
         }
       }
       if (!e) return null

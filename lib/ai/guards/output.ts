@@ -1,5 +1,6 @@
 import { ownMarkup } from '@/lib/emphasis'
 import { forMatching, matchVariants } from './normalize'
+import { promiseIn, type Promise1 } from './promise'
 
 /**
  * Проверка ответа модели до того, как его увидит человек (OpenAI Agents SDK: output guardrails, «растяжка»).
@@ -224,7 +225,7 @@ const BUREAUCRATESE = /(?<!\p{L})(?:на\s+повестке|в\s+рамках|о
  * забыл») и воспоминание («Я запомнил, что ты пишешь диплом» — это «помню», а не действие) — не заявления
  * (аудит 12.11: прежнее правило резало такие ответы до заготовки).
  */
-export type ClaimKind = 'memory' | 'save'
+export type ClaimKind = 'memory' | 'save' | Promise1
 const MEMORY_CLAIM = /(?<!\p{L})(?:забыл[аи]?|забыто|запомнил[аи]?(?!\s*,?\s*что)|запомню|ст[её]р(?:ла|ли)?|удалил[аи]?|удален[оа]?|убрал[аи]?\s+из\s+памяти|выкинул[аи]?\s+из\s+(?:памяти|головы)|больше\s+не\s+(?:помню|напомню)|учту|зан[её]с(?:ла)?|отметил[аи]?\s+себе|теперь\s+буду\s+знать)(?!\p{L})/iu
 const SAVE_CLAIM = /(?<!\p{L})(?:записал[аи]?|записан[оа]?|сохранил[аи]?|сохранен[оа]?|зафиксировал[аи]?)(?!\p{L})/iu
 // чьё действие: перед словом в пределах трёх слов — «ты», «вы», «если», «что», «когда», «бывает»; «не» — вплотную
@@ -242,14 +243,26 @@ function claimIn(sentence: string, re: RegExp): boolean {
   return !NOT_MINE.test(before) && !NOT_MINE_AFTER.test(after)
 }
 
-/** Какое заявление о действии есть в тексте (по предложениям); null — нет */
-export function claimKind(text: string): ClaimKind | null {
-  for (const sentence of text.split(/(?<=[.!?…])\s+|\n+/)) {
-    if (claimIn(sentence, MEMORY_CLAIM)) return 'memory'
-    if (claimIn(sentence, SAVE_CLAIM)) return 'save'
-  }
-  return null
-}
+const sentencesOf = (text: string) => text.split(/(?<=[.!?…])\s+|\n+/)
+
+/** «забыл», «записал» — сказано о том, что уже сделано */
+const doneIn = (text: string): ClaimKind[] =>
+  sentencesOf(text).flatMap((s) => [...(claimIn(s, MEMORY_CLAIM) ? ['memory' as const] : []), ...(claimIn(s, SAVE_CLAIM) ? ['save' as const] : [])])
+/** «напомню», «напомнить тебе?» — о том, что кот сделает сам. Только по тексту как есть: «ты просил: «напомню»» — цитата */
+const promisesIn = (text: string): ClaimKind[] => sentencesOf(text).flatMap((s) => promiseIn(s) ?? [])
+
+/** Какие заявления о действиях есть в тексте (по предложениям). «Записал. Завтра напишу» — это два разных */
+export const claimKinds = (text: string): Set<ClaimKind> => new Set([...doneIn(text), ...promisesIn(text)])
+
+/** Тот же текст без обещаний позвать, за которыми ничего не стоит: ответ дальше, а неправды в нём нет */
+export const withoutPromises = (text: string, allowed: (kind: ClaimKind) => boolean): string =>
+  text
+    .split(/(?<=[.!?…]\s+)(?=\S)|(?<=\n)/)
+    .filter((s) => {
+      const kind = promiseIn(s)
+      return !kind || allowed(kind)
+    })
+    .join('')
 
 /**
  * Разбор ярлыка, которым человек назвал себя сам, — не стыд: «Ну, ленивым себя называть дело привычное, только давай
@@ -292,7 +305,7 @@ export function checkOutput(text: string, opts: OutputOpts): OutputVerdict {
   if (opts.claim) {
     // прочтения, где пропали знаки вопроса, сюда не годятся: «Сохранил?» — вопрос, не заявление
     const q = (t: string) => t.split('?').length
-    const kinds = new Set(vs.filter((v) => q(v) === q(raw)).map(claimKind).filter((k): k is ClaimKind => k !== null))
+    const kinds = new Set([...vs.filter((v) => q(v) === q(raw)).flatMap(doneIn), ...promisesIn(raw)])
     for (const k of kinds) if (!opts.claim.allowed(k)) return { ok: false, reason: 'claim' }
   }
   if (foreignWord(raw, opts.echo ?? NO_ECHO)) return { ok: false, reason: 'language' }

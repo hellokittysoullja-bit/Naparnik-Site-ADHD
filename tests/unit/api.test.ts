@@ -2,6 +2,10 @@ import { describe, expect, it } from 'vitest'
 import { POST as companion } from '@/app/api/companion/route'
 import { POST as breakdown } from '@/app/api/breakdown/route'
 import { POST as voice } from '@/app/api/session-voice/route'
+import { POST as compile } from '@/app/api/compile/route'
+import { POST as estimate } from '@/app/api/estimate/route'
+import { breakable, startOf, TASK_MAX } from '@/lib/break-task'
+import { cutDump } from '@/lib/dump'
 
 let ip = 0
 /** у каждого запроса свой IP, чтобы тесты не упирались в лимит друг друга */
@@ -85,5 +89,79 @@ describe('API: вход проверяется до вызова модели', 
       new Promise<Response>((r) => setTimeout(() => r(new Response(null, { status: 599 })), 3000)),
     ])
     expect(res.status).toBe(413)
+  })
+})
+
+/**
+ * Сервер не отказывает человеку (29.12, №67, 164): база и помощь бесплатны и не упираются в лимит обращений к модели, длинные
+ * слова обрезаются, а не отклоняются, без ключей и денег на модель разбивка всё равно отвечает планом
+ */
+describe('API: понятная просьба не получает отказа', () => {
+  const ask = async (body: unknown, headers: Record<string, string> = {}) => {
+    const res = await breakdown(post(JSON.stringify(body), headers))
+    return { status: res.status, ...((await res.json().catch(() => ({}))) as { steps?: string[] | null; source?: string; care?: string; unclear?: boolean }) }
+  }
+  const LONG = 'Собрать документы на визу и ничего не забыть: '.repeat(200)
+
+  it('лимит на модель исчерпан — дела из базы, помощь и опасное дело отвечают как прежде', async () => {
+    const same = { 'x-real-ip': '10.8.8.8' }
+    // двенадцать негодных запросов с одного адреса: перебором маршрут закрыт
+    for (let i = 0; i < 12; i++) await breakdown(post('{"task":"ab"}', same))
+    expect((await breakdown(post('{"task":"Собрать дирижабль из спичек"}', same))).status).toBe(429)
+    for (let i = 0; i < 12; i++) expect(await ask({ task: 'помыть посуду' }, same)).toMatchObject({ status: 200, source: 'library' })
+    expect(await ask({ task: 'не хочу жить' }, same)).toMatchObject({ status: 200, care: 'life', steps: null })
+    expect(await ask({ task: 'вызвать скорую' }, same)).toMatchObject({ status: 200, care: '103' })
+  })
+
+  it('ключей нет: понятное дело получает простой план, набор букв — просьбу написать словами', async () => {
+    expect(await ask({ task: 'Собрать дирижабль из спичек' })).toMatchObject({ status: 200, source: 'simple' })
+    expect(await ask({ task: 'фывапролд' })).toMatchObject({ status: 200, steps: null, unclear: true })
+  })
+
+  it('«Ещё мельче» у шага длинного дела: дело, шаг и дюжина соседних шагов — и с запасом на память кота', async () => {
+    const start = startOf(LONG)
+    const facts = Array.from({ length: 20 }, (_, i) => ({ id: `f${i}`, category: 'about', text: LONG.slice(0, 160), source: 'stated', status: 'active' }))
+    const body = { task: start, more: true, parent: start, siblings: Array.from({ length: 12 }, () => start), memory: { facts } }
+    expect(JSON.stringify(body).length).toBeLessThan(32 * 1024)
+    const r = await ask(body)
+    expect(r.status).toBe(200)
+    expect(r.steps?.length).toBeGreaterThan(1)
+    // сервер режет сам, если телефон (старая вкладка) прислал слова целиком
+    expect((await ask({ task: LONG.slice(0, 5000), parent: LONG.slice(0, 5000) })).status).toBe(200)
+  })
+
+  it('странные поля не роняют разбивку: берём дело, остальное отбрасываем', async () => {
+    const odd = { parent: 5, siblings: 'x', more: 'да', energy: 'огонь', fineness: null, memory: [1, 2] }
+    expect(await ask({ task: 'помыть посуду', ...odd })).toMatchObject({ status: 200, source: 'library' })
+  })
+
+  it('«Оценить время»: сто шагов по триста знаков — минуты на каждый', async () => {
+    const steps = Array.from({ length: 100 }, (_, i) => `${i} ${LONG}`.slice(0, TASK_MAX))
+    const res = await estimate(post(JSON.stringify({ task: LONG, steps })))
+    expect(res.status).toBe(200)
+    const data = (await res.json()) as { minutes: number[]; total: { work: number } }
+    expect(data.minutes).toHaveLength(100)
+    expect(data.minutes.every((m) => m > 0)).toBe(true)
+    expect(data.total.work).toBeGreaterThan(0)
+  })
+
+  it('«Вывали всё»: самый длинный кусок, который шлёт телефон, сервер принимает целиком', async () => {
+    const all = Array.from({ length: 300 }, (_, i) => `Позвонить клиенту номер ${1000 + i} 😀`).join('\n')
+    const [now, later] = cutDump(all)
+    expect(now + later).toBe(all)
+    const res = await compile(post(JSON.stringify({ text: now })))
+    expect(res.status).toBe(200)
+    expect(((await res.json()) as { items: string[] }).items).toHaveLength(now.trim().split('\n').length)
+  })
+
+  it('начало длинного дела, которое шлёт телефон, — само понятное дело: сервер его принимает', async () => {
+    for (const t of [LONG, `${'а '.repeat(200)}`, `${'😀'.repeat(400)} помыть посуду`]) {
+      const start = startOf(t)
+      expect(start.length).toBeLessThanOrEqual(TASK_MAX)
+      const r = await ask({ task: start })
+      expect(r.status, t.slice(0, 20)).toBe(200)
+      expect(Boolean(r.steps?.length || r.unclear), t.slice(0, 20)).toBe(true)
+      expect(breakable(start), t.slice(0, 20)).toBe(breakable(t.slice(0, TASK_MAX)))
+    }
   })
 })

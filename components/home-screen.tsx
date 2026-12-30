@@ -8,6 +8,7 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Button } from "@/components/ui/button";
 import { ArrowRight, CalendarCheck, Play, Sparkles } from "lucide-react";
 import { CompanionChat } from "@/components/companion-chat";
+import { CatAnswer } from "@/components/cat-answer";
 import { EmphasisText } from "@/components/emphasis-text";
 import { MascotDoll as MascotSvg } from "@/components/mascot-doll";
 import { type MascotExpression } from "@/components/mascot-doll";
@@ -25,6 +26,14 @@ import {
   type Patterns,
   type Plan,
 } from "@/lib/memory";
+import { nameless } from "@/lib/break-task";
+import type { Care } from "@/lib/care-lines";
+import { clearDraft, readDraft, saveDraft } from "@/lib/draft";
+import { focusHref, stillOpen } from "@/lib/deals";
+import { onDay } from "@/lib/plan-when";
+import { whenToday } from "@/lib/when";
+import { usePress, words } from "@/lib/words";
+import { botCalls, peekTgState } from "@/lib/tg-link";
 import {
   ISLAND_ELEMENT_NAMES,
   ISLAND_POOL,
@@ -100,6 +109,7 @@ function buildFirstWord(
   companionName: string | null,
   intro: IntroChoice = null,
   lastFindName: string | null = null,
+  botWrites = false,
 ): FirstWord {
   const hour = now.getHours();
   // Ночь отделена от вечера. Прежнее `hour >= 18 || hour < 4` называло
@@ -190,7 +200,7 @@ function buildFirstWord(
 
   // План, положенный на сегодня (вчера вечером) или прямо сегодня на сегодня
   if (plan && plan.forDate === today) {
-    const time = plan.startTime ? ` в ${plan.startTime}` : "";
+    const time = whenToday(plan.startTime);
     return {
       greeting: `${awayLine}Ты решил: «${plan.task}»${time}. Не думай про всё дело — просто ${plan.firstStep.toLowerCase()}.${hourLine} ${companionName ?? "Я"} рядом, *жми кнопку*.`,
       actionStep: plan.firstStep,
@@ -208,14 +218,15 @@ function buildFirstWord(
   // План на завтра уже положен, сейчас день — подтверждение
   if (plan && !isLate) {
     return {
-      greeting: `На завтра у нас уже лежит план: «${plan.task}». А *сегодня* можно ничего не доказывать. Хочешь — поболтаем, хочешь — начнём что-то маленькое.`,
+      greeting: `На ${onDay(plan.forDate, now)} у нас уже лежит план: «${plan.task}». А *сегодня* можно ничего не доказывать. Хочешь — поболтаем, хочешь — начнём что-то маленькое.`,
       actionStep: null,
     };
   }
 
   if (plan && isLate) {
     return {
-      greeting: `План на завтра уже готов: «${plan.task}», *первый шаг* — ${plan.firstStep.toLowerCase()}. Утром ${companionName ?? "я"} напишу первым. Можешь спать спокойно.`,
+      // «напишу первым» — только когда бот правда напишет (№165)
+      greeting: `План на ${onDay(plan.forDate, now)} уже готов: «${plan.task}», *первый шаг* — ${plan.firstStep.toLowerCase()}. ${botWrites ? "Напишу тебе в Telegram" : "Он ждёт тебя здесь"}. Можешь спать спокойно.`,
       actionStep: null,
     };
   }
@@ -306,7 +317,10 @@ function readHomeData() {
   const starts = peekStarts();
   const finds = peekFinds();
   const queue = peekStepQueue();
-  const lastStart = starts.length > 0 ? starts[starts.length - 1] : null;
+  // шаги, которые в «Делах» уже отметили или убрали, больше не предлагаем (№3)
+  const queued = queue ? stillOpen(queue.task, queue.steps)[0] : undefined;
+  // старые старты могли записаться как «Дело» (№28): повторять такое нечего
+  const lastNamed = [...starts].reverse().find((s) => !nameless(s.label));
   let pity = 0;
   for (let i = finds.length - 1; i >= 0 && finds[i].rarity === "common"; i--)
     pity++;
@@ -319,12 +333,12 @@ function readHomeData() {
     /* приватный режим */
   }
   return {
-    lastStepLabel: lastStart?.label ?? null,
-    queuedStep: queue?.steps[0] ?? null,
-    queuedTask: queue?.task ?? null,
+    lastStepLabel: lastNamed?.label ?? null,
+    queuedStep: queued ?? null,
+    queuedTask: queued ? (queue?.task ?? null) : null,
     rareFound: finds.filter((f) => f.rarity === "rare").length,
     pityRipe: pity >= 5,
-    firstWord: buildFirstWord(plan, patterns, new Date(), name, intro, lastFind),
+    firstWord: buildFirstWord(plan, patterns, new Date(), name, intro, lastFind, botCalls() && peekTgState().active),
     stats: patterns,
     companionName: name,
   };
@@ -367,26 +381,33 @@ export function HomeScreen() {
   // после первого старта — когда ценность уже прожита, а не обещана.
   const [companionName, setCompanionName] = useState<string | null>(initial?.companionName ?? null);
   const [nameLoaded, setNameLoaded] = useState(initial !== null);
-  const [nameDraft, setNameDraft] = useState("");
+  // недописанное имя ждёт в поле, как и всё набранное (№34)
+  const [nameDraft, setNameDraft] = useState(() => (clientMount ? readDraft("name") : ""));
 
   // nameBusy: saveCompanionName асинхронна, а форма до этого позволяла жать
   // «Так и зовут» сколько угодно раз, пока запись идёт — тот самый «кнопку
   // можно нажать несколько раз во время запроса». В чате такой гейт уже был
   // (canSend), здесь его не было.
   const [nameBusy, setNameBusy] = useState(false);
-  async function giveName(name: string) {
-    const trimmed = name.trim();
+  const [nameCare, setNameCare] = useState<Care | null>(null);
+  const giveName = usePress(async () => {
+    const trimmed = nameDraft.trim();
     if (!trimmed || nameBusy) return;
+    // беда вместо имени — помощь под полем, именем кота эти слова не становятся (№50)
+    const care = words().careOf(trimmed);
+    setNameCare(care);
+    if (care) return;
     setNameBusy(true);
     try {
       await saveCompanionName(trimmed);
       setCompanionName(trimmed);
+      clearDraft("name");
       // Дублируем имя в IndexedDB, чтобы весточки от напарника были персональными
       void mirrorCompanionName(trimmed);
     } finally {
       setNameBusy(false);
     }
-  }
+  });
 
   // Проактивные весточки: «он пишет первым», когда приложение закрыто.
   // Работает только там, где браузер это умеет (установленная PWA на Chrome).
@@ -497,6 +518,7 @@ export function HomeScreen() {
       // (асинхронно), сдвигала её вниз при каждом обновлении страницы (16.11). Ответ «выключены» / «можно включить»
       // известен сразу; уточнить, включены ли уже, может только service worker — это и делает строка ниже
       setCheckinState(peekCheckinState());
+      setNameDraft((v) => v || readDraft("name"));
     }
     // Тихо ставим service worker и узнаём, доступны ли весточки
     void registerServiceWorker();
@@ -507,7 +529,7 @@ export function HomeScreen() {
   }, []);
 
   function startNow(step: string) {
-    router.push(`/app/session?step=${encodeURIComponent(step)}&plan=1`);
+    router.push(focusHref(step, { plan: 1 }));
   }
 
   // Однотаповый вечерний договор (implementation intentions, Gollwitzer):
@@ -755,11 +777,7 @@ export function HomeScreen() {
                   className="h-11 gap-2 self-center text-muted-foreground"
                   onClick={() => {
                     const quick = queuedStep ?? lastStepLabel;
-                    return quick
-                      ? router.push(
-                          `/app/session?step=${encodeURIComponent(quick)}&d=15`,
-                        )
-                      : router.push("/app/session");
+                    router.push(quick ? focusHref(quick, { d: 15 }) : "/app/session");
                   }}
                 >
                   {/* Ночью — честная формулировка выбора, а не приглашение,
@@ -1150,11 +1168,7 @@ export function HomeScreen() {
                       className="cta-sheen w-full gap-2 font-semibold"
                       onClick={() => {
                         const quick = queuedStep ?? lastStepLabel;
-                        return quick
-                          ? router.push(
-                              `/app/session?step=${encodeURIComponent(quick)}&d=15`,
-                            )
-                          : router.push("/app/session");
+                        router.push(quick ? focusHref(quick, { d: 15 }) : "/app/session");
                       }}
                     >
                       {/* Продолжение раздробленной задачи (Zeigarnik) и
@@ -1211,7 +1225,7 @@ export function HomeScreen() {
                 className="glass flex flex-col gap-2 rounded-2xl p-3"
                 onSubmit={(e) => {
                   e.preventDefault();
-                  giveName(nameDraft);
+                  giveName();
                 }}
               >
                 <p className="font-sans text-[0.95rem] leading-relaxed">
@@ -1227,7 +1241,11 @@ export function HomeScreen() {
                       при фокусе. */}
                   <input
                     value={nameDraft}
-                    onChange={(e) => setNameDraft(e.target.value)}
+                    onChange={(e) => {
+                      setNameDraft(e.target.value);
+                      saveDraft("name", e.target.value);
+                      setNameCare(null);
+                    }}
                     placeholder="Как меня зовут?"
                     maxLength={24}
                     aria-label="Имя для напарника"
@@ -1243,6 +1261,7 @@ export function HomeScreen() {
                     {nameBusy ? "Запоминаю…" : "Так и зовут"}
                   </Button>
                 </div>
+                {nameCare && <CatAnswer reply={nameCare.line} care={nameCare} />}
               </form>
             )}
     </div>

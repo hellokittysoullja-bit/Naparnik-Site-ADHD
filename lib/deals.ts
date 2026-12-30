@@ -1,3 +1,5 @@
+import { nameless, startOf, stepHref, TASK_MAX } from './break-task'
+import { plural } from './plural'
 /**
  * «Дела» (прототип этапа 2, research/24-product-teardown/PLAN.md): куда уходят шаги после дробления и мысли, которые
  * пришли во время сессии. Только на устройстве (localStorage), как вся память Напарника. Ничего не сгорает и не
@@ -25,9 +27,11 @@ export type Deal = {
   minutes?: number
   /** долгое ожидание дела (сохнет ночь, ждать решения): показывается отдельно от твоего времени */
   wait?: number
+  /** отпечаток плана, который предложил кот: совпадает с шагами — человек в нём ничего не менял (planOf) */
+  auto?: number
 }
 /** Карточка после сессии (у Shimmer — «Win / Action / Insight»): что получилось, что дальше, что понял */
-export type WinCard = { id: string; at: number; win: string; next?: string; insight?: string; minutes?: number }
+export type WinCard = { id: string; at?: number; win: string; next?: string; insight?: string; minutes?: number }
 export type Thought = { id: string; text: string; at: number }
 
 const DEALS_KEY = 'naparnik:deals'
@@ -35,105 +39,395 @@ const THOUGHTS_KEY = 'naparnik:thoughts'
 const CARDS_KEY = 'naparnik:cards'
 const EVENT = 'naparnik:memory'
 
+/** Записи, которые телефон не дал сохранить (место кончилось, хранилище закрыто): живут, пока открыта страница */
+export const unsaved = new Map<string, string>()
 function read<T>(key: string, fallback: T): T {
   try {
-    const raw = window.localStorage.getItem(key)
+    const raw = unsaved.get(key) ?? window.localStorage.getItem(key)
     return raw ? (JSON.parse(raw) as T) : fallback
   } catch {
     return fallback
   }
 }
-function write(key: string, value: unknown) {
+/** false — на телефон не легло: до конца визита запись на месте, но говорить «запомнил» нельзя */
+function write(key: string, value: unknown): boolean {
+  const raw = JSON.stringify(value)
+  let stored = true
   try {
-    window.localStorage.setItem(key, JSON.stringify(value))
-    window.dispatchEvent(new CustomEvent(EVENT))
+    window.localStorage.setItem(key, raw)
+    unsaved.delete(key)
   } catch {
-    /* приватный режим — дела живут до перезагрузки */
+    unsaved.set(key, raw)
+    stored = false
   }
+  window.dispatchEvent(new CustomEvent(EVENT))
+  return stored
 }
 const uid = () => Math.random().toString(36).slice(2, 10)
-const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
-
-export function getDeals(): Deal[] {
-  const d = read<Deal[]>(DEALS_KEY, [])
-  return Array.isArray(d) ? d.filter((x) => x && typeof x.title === 'string' && Array.isArray(x.steps)) : []
+/** Одно и то же дело: большие буквы, «ё», лишние пробелы, кавычки и точка в конце не в счёт. «Отчёт.» и «отчет» — одно */
+const plain = (t: string) =>
+  t
+    .toLowerCase()
+    .replace(/ё/g, 'е')
+    .replace(/\s+/g, ' ')
+    .replace(/^[\s«"„“']+|[\s»"“”'.!?…,;:]+$/g, '') || t.trim()
+export const sameText = (a: string, b: string) => plain(a) === plain(b)
+/**
+ * Что стоит в поле: список или одно дело — оно словами человека, как есть. То, что уже лежит в «Делах» делом или шагом, — одно,
+ * сколько бы в нём ни было «;» (№67). Пустые записи («дело», «и всё такое») в список не входят (№64)
+ */
+export function inField(text: string, split: (t: string) => string[]): string[] {
+  const all = split(text)
+  if (all.length < 2 || wordsOf(getDeals()).some((t) => same(t, text))) return [text.trim()]
+  const real = all.filter((t) => !nameless(t))
+  return real.length ? real : [text.trim()]
 }
+const same = sameText
+
+const isText = (v: unknown): v is string => typeof v === 'string' && v.trim() !== ''
+const isAmount = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v > 0
+/**
+ * Записи памяти, какими бы они ни пришли: оборванные, из старой версии, из файла копии. Слова человека (`words`) остаются
+ * всегда; поле, которое ни на что не похоже, убирается одно, нет номера — номером становятся слова. Раньше дело с чужой
+ * пометкой «когда» считалось, но на экране его не было. Правит на месте
+ */
+function records<T extends { id: string }>(list: unknown, words: keyof T, fields: { [K in keyof T]?: (v: unknown) => boolean }): T[] {
+  if (!Array.isArray(list)) return []
+  const good = list.filter((x): x is T => x !== null && typeof x === 'object' && isText(x[words]))
+  for (const x of good) {
+    for (const k in fields) if (x[k] !== undefined && !fields[k]!(x[k])) delete x[k]
+    if (!isText(x.id)) x.id = plain(String(x[words]))
+  }
+  return good
+}
+const stepsOf = (d: { steps?: unknown }): DealStep[] =>
+  Array.isArray(d.steps) ? d.steps.filter((s) => s && isText(s.text)).map((s) => (s.minutes === undefined || isAmount(s.minutes) ? s : { ...s, minutes: undefined })) : []
+/** и память телефона, и файл копии (lib/backup.ts) читают дела только так */
+export function asDeals(list: unknown): Deal[] {
+  const deals = records<Deal>(list, 'title', { minutes: isAmount, wait: isAmount, when: (v) => DAY_PARTS.some((p) => p.key === v) })
+  for (const d of deals) d.steps = stepsOf(d)
+  return deals
+}
+export const getDeals = (): Deal[] => asDeals(read<unknown>(DEALS_KEY, []))
 
 export const dealDone = (d: Deal) => d.steps.length > 0 && d.steps.every((s) => s.done)
+const openSteps = (d: Deal) => d.steps.filter((s) => !s.done)
+const bare = ({ text, minutes }: DealStep): DealStep => (minutes === undefined ? { text } : { text, minutes })
+/** шаги законченного дела для нового раза: те же, без отметок; дело, которое отмечали целиком, снова без шагов */
+export const anew = (d: Deal): DealStep[] => (isWhole(d) ? [] : d.steps.map(bare))
+const printOf = (steps: readonly DealStep[]) => {
+  let h = 7
+  for (const s of steps) for (const c of `${plain(s.text)}\n`) h = (h * 31 + (c.codePointAt(0) ?? 0)) | 0
+  return h
+}
+
+/** В плане есть что-то от человека: сделанный шаг, свои слова, убранный или добавленный шаг. Иначе это план кота, как был */
+export const isOwn = (d: Deal) => d.auto !== printOf(d.steps) || d.steps.some((s) => s.done)
+
+/** План дела, с которым ещё есть что делать: шаги, которые ждут, и сколько уже сделано */
+export type LivePlan = {
+  id: string
+  title: string
+  steps: DealStep[]
+  done: number
+  own: boolean
+  /** дело закончено, план — для нового раза: отметки снимет upsertDeal(title) */
+  again?: true
+}
+function livePlan(d: Deal | undefined): LivePlan | null {
+  const steps = d ? openSteps(d) : []
+  // дело из одного шага с тем же названием — ещё не план: его и просят разломать
+  if (!d || !steps.length || (d.steps.length === 1 && same(steps[0].text, d.title))) return null
+  return { id: d.id, title: d.title, steps, done: d.steps.length - steps.length, own: isOwn(d) }
+}
+/**
+ * План по названию дела; дела нет или оно ещё не разломано — null. Законченное дело берут снова (посуда, отчёт): если его
+ * шаги человек правил под себя, новый раз — тоже по ним, а не по готовым
+ */
+export function planOf(title: string): LivePlan | null {
+  const d = getDeals().find((x) => same(x.title, title))
+  if (!d || !dealDone(d)) return livePlan(d)
+  if (d.steps.length < 2 || d.auto === printOf(d.steps)) return null
+  return { id: d.id, title: d.title, steps: anew(d), done: 0, own: true, again: true }
+}
+/** План дела по номеру (кнопка в «Делах», следующий шаг) */
+export const planById = (id: string | null | undefined): LivePlan | null => (id ? livePlan(getDeals().find((d) => d.id === id)) : null)
+/** Шаг ещё ждёт: дело на месте, и в нём он не отмечен. Номера дела нет — судить не по чему, значит ждёт */
+export function stepWaits(step: string, dealId?: string | null): boolean {
+  if (!dealId) return true
+  const d = getDeals().find((x) => x.id === dealId)
+  return !!d && (openSteps(d).some((s) => same(s.text, step)) || (!d.steps.length && same(d.title, step)))
+}
+/** Старая очередь шагов не знает про отметки в «Делах»: из неё — только то, что в деле ещё не сделано и не убрано (№3) */
+export function stillOpen(title: string, steps: readonly string[]): string[] {
+  const d = getDeals().find((x) => same(x.title, title))
+  if (!d?.steps.length) return [...steps]
+  const open = openSteps(d)
+  return steps.filter((t) => open.some((s) => same(s.text, t)))
+}
+const inAddress = (t: string) => startOf(t.trim()).trim()
+const wordsOf = (deals: Deal[]) => deals.flatMap((d) => [d.title, ...d.steps.map((s) => s.text)])
+/**
+ * В адресе едет только начало длинного дела или шага — целиком его слова лежат в «Делах». Сначала ищем под этим номером, а
+ * номера нет (старая ссылка, повтор прошлого шага) — в остальных. Короткий текст в адресе и так целый
+ */
+export function inFull(start: string, id?: string | null): string {
+  if (start.length < TASK_MAX / 2) return start
+  const deals = getDeals()
+  const own = deals.find((x) => x.id === id)
+  return wordsOf(own ? [own, ...deals] : deals).find((t) => t.length > TASK_MAX && inAddress(t) === start) ?? start
+}
+/** Слова, которые в адрес не помещаются, сперва ложатся в «Дела» целиком; в ответ — номер дела. Короткие — ничего не пишем */
+export function keepWhole(text: string): string | undefined {
+  const t = text.trim()
+  if (t.length <= TASK_MAX) return undefined
+  // подпись старта у очень длинного дела обрезана (lib/memory.ts): узнаём его по началу, а не кладём второй раз
+  const longer = wordsOf(getDeals()).find((x) => x.startsWith(t))
+  return dealIdOf(t) ?? (longer && dealIdOf(longer)) ?? upsertDeal(t)?.id
+}
+/**
+ * Открыть Фокус с этим шагом — для всех кнопок «Начинаю», «Повторить», «Разломать»: длинный шаг не теряет ни слова. Пишет в
+ * память, поэтому звать при нажатии, а не при отрисовке
+ */
+export const focusHref = (step: string, more: Record<string, string | number | null | undefined> = {}): string =>
+  stepHref(step, { ...more, deal: keepWhole(step) ?? more.deal })
+const COUNT = ['', 'Один', 'Два', 'Три', 'Четыре', 'Пять', 'Шесть', 'Семь', 'Восемь', 'Девять']
+/** Слова кота, когда дело уже разломано: не «Разломал на N шагов», а сколько сделано и с чего дальше (№21, 23) */
+export const keptLine = (done: number): string =>
+  // каждое предложение на своей строке пузыря: сам браузер рвал «Один шаг / уже есть. Дальше этот.»
+  done < 1 ? 'Это уже разломано.\nНачнём *с этого*.' : `${COUNT[done] ? `${COUNT[done]} ${plural(done, 'шаг', 'шага', 'шагов')} уже есть` : `Шагов сделано: ${done}`}.\nДальше *этот*.`
 
 /**
- * Положить дело (или обновить шаги у дела с тем же названием). Шаги уже сделанные — сохраняются.
+ * Положить дело. Оно уже лежит — встаёт наверх, а его шаги остаются: план кота никогда не ложится поверх того, что человек
+ * сделал или написал сам (29.12, №21; раньше свои шаги молча менялись на готовые, и вернуть их было нельзя). Заменить
+ * можно только нетронутый план кота. Менять отдельный шаг — replaceStep.
  * Дело сделано целиком, а человек кладёт его снова (посуда, полы, отчёт) — это новый раз: все шаги с чистого листа и дело
- * сверху. Раньше оно оставалось зачёркнутым и без кнопки старта (29.12)
+ * сверху. Раньше оно оставалось зачёркнутым и без кнопки старта (29.12).
+ * Пустое слово («дело», «что-то ещё») карточкой не становится, откуда бы оно ни пришло (№64): null
  */
-export function upsertDeal(title: string, steps: DealStep[] = []): Deal {
+export function upsertDeal(title: string, steps: DealStep[] = []): Deal | null {
   const deals = getDeals()
   const found = deals.find((d) => same(d.title, title))
-  if (found && dealDone(found)) {
-    if (steps.length) {
-      // шаги могли смениться — время, посчитанное для старых, не показываем
-      delete found.estimated
-      delete found.wait
-    }
-    found.steps = (steps.length ? steps : found.steps).map(({ text, minutes }) => (minutes === undefined ? { text } : { text, minutes }))
-    found.createdAt = Date.now()
-    write(DEALS_KEY, [found, ...deals.filter((d) => d !== found)])
-    return found
+  if (!found) {
+    if (nameless(title)) return null
+    const deal: Deal = { id: uid(), title: title.trim(), steps, createdAt: Date.now(), ...(steps.length ? { auto: printOf(steps) } : {}) }
+    write(DEALS_KEY, [deal, ...deals])
+    return deal
   }
-  if (found) {
-    const done = found.steps.filter((s) => s.done)
-    const fresh = steps.filter((s) => !done.some((d) => same(d.text, s.text)))
-    found.steps = [...done, ...fresh]
-    write(DEALS_KEY, deals)
-    return found
-  }
-  const deal: Deal = { id: uid(), title: title.trim(), steps, createdAt: Date.now() }
-  write(DEALS_KEY, [deal, ...deals])
-  return deal
+  const again = dealDone(found)
+  if (steps.length && !planOf(found.title)?.own) {
+    found.steps = steps.map(bare)
+    found.auto = printOf(steps)
+    // шаги могли смениться — время, посчитанное для старых, не показываем
+    delete found.estimated
+    delete found.wait
+  } else if (again) found.steps = anew(found)
+  if (again) found.createdAt = Date.now()
+  write(DEALS_KEY, [found, ...deals.filter((d) => d !== found)])
+  return found
 }
 
 /**
- * Какому делу принадлежит шаг. Одинаковые шаги («Открыть ноутбук») есть в разных делах, поэтому сначала — то, из которого
- * человек начал (`hint`: номер или название), и только если шага там нет — дело, где он ещё не сделан
+ * Положить сразу несколько дел одной записью: порядок — как написано, первое сверху. Уже лежащие встают наверх со своими
+ * шагами (upsertDeal), повтор в самом списке — одно дело, пустые слова («дело», «что-то ещё») — не дело, откуда бы они ни
+ * пришли (№64). false — телефон не дал сохранить
+ */
+export function upsertDeals(titles: readonly string[]): boolean {
+  const before = getDeals()
+  const top: Deal[] = []
+  for (const t of titles) {
+    if (!t.trim() || nameless(t) || top.some((d) => same(d.title, t))) continue
+    const found = before.find((d) => same(d.title, t))
+    if (found && dealDone(found)) {
+      found.steps = anew(found)
+      found.createdAt = Date.now()
+    }
+    top.push(found ?? { id: uid(), title: t.trim(), steps: [], createdAt: Date.now() })
+  }
+  return !top.length || write(DEALS_KEY, [...top, ...before.filter((d) => !top.includes(d))])
+}
+
+/** Связки и «когда»: добавили, убрали или сменили — дело то же */
+const SIDE =
+  /^(?:[аиуя]|но|не|бы|ли|же|мне|это|еще|уже|тоже|просто|сегодня|завтра|послезавтра|сейчас|потом|утром|днем|вечером|ночью|срочно|быстро|понедельник|вторник|сред[ау]|четверг|пятниц[ау]|суббот[ау]|воскресенье)$/
+/** «с друзьями» и «к друзьям» — разное, «на кухне» и «в кухне» — одно */
+const PREPS = /^(?:во?|на|со?|ко?|по|об?|от|до|из|за|для|при|про)$/
+type Word = { w: string; prep: string }
+/** слова, по которым одно дело отличают от другого, вместе с предлогом; буква в конце — номер («вариант А»), а не связка */
+function keyWords(t: string): Word[] {
+  const out: Word[] = []
+  let prep = ''
+  const all = plain(t).match(/[\p{L}\p{N}]+/gu) ?? []
+  all.forEach((w, i) => {
+    const last = i === all.length - 1
+    if (!last && PREPS.test(w)) return void (prep = /^(?:во?|на)$/.test(w) ? 'в' : w[0] === 'с' ? 'с' : w[0] === 'к' ? 'к' : w)
+    if (!SIDE.test(w) || (last && w.length < 2)) out.push({ w, prep })
+    prep = ''
+  })
+  // «Отметить пятницу»: кроме «когда», в деле ничего и нет — тогда это и есть дело
+  return out.length > 1 || all.length < 2 ? out : all.map((w) => ({ w, prep: '' }))
+}
+const ENDING = /^(?:[аяоеиыуюьй]?|[аяуюоеыи][яюей]|[аяоеиы][мхв]|[аяиы]ми|[ое](?:го|му))$/
+const ADJECTIVE = /[а-я]{2}(?:ая|яя|ую|юю|ое|ее|[ыи]й|ые|(?<![нтвлс])ие|[ыи]х|[ыи]м|[ое]го|[ое]му)$/
+/** соседние клавиши и согласные, которые путают на слух */
+const KEYS = 'йцукенгшщзхъ фывапролджэ ячсмитьбю зс дт бп гк жш вф ыи'
+/**
+ * То же слово: другое окончание или явная опечатка. В сомнении — другое: «Саше» и «Маше», «отметить» и «отменить»,
+ * «включить» и «выключить» тоже отличаются одной буквой
+ */
+function sameWord(a: string, b: string): boolean {
+  if (a === b) return true
+  if (/[^а-я]/.test(a + b)) return false
+  let i = 0
+  while (i < a.length && a[i] === b[i]) i++
+  const [x, y] = [a.slice(i), b.slice(i)]
+  if ((i > 2 || (i > 1 && x.length < 2 && y.length < 2)) && ENDING.test(x) && ENDING.test(y)) return true
+  const short = Math.min(a.length, b.length)
+  if (short > 3 && x.length > 1 && x[0] === y[1] && x[1] === y[0] && x.slice(2) === y.slice(2)) return true
+  // пропала или лишняя буква; в первых трёх — приставка, там сомневаемся. Слов без гласных не бывает: «хлб» — опечатка
+  if (((i > 2 && short > 4) || (short > 2 && !/[аеиоуыэюя]/.test(a))) && (x.slice(1) === y || x === y.slice(1))) return true
+  if (short < 4 || x.slice(1) !== y.slice(1)) return false
+  const swapped = (pairs: string) => pairs.includes(x[0] + y[0]) || pairs.includes(y[0] + x[0])
+  // «пасуду», «призентация» пишут на слух где угодно в слове; «полку» и «палку» короче — там это разные вещи
+  return swapped('шщ ьъ ий еэ') || (short > 5 && swapped('оа еи')) || (i > 2 && short > 6 && swapped(KEYS))
+}
+/** слова `part` стоят в `whole` в том же порядке, а лишние — только в конце или прилагательные: «(чёрный) хлеб (в ларьке)» */
+function within(part: Word[], whole: Word[]): boolean {
+  let n = 0
+  const extra = whole.filter(({ w, prep }) => {
+    const p = part[n]
+    if (!p || !sameWord(p.w, w) || (p.prep && prep && p.prep !== prep)) return n < part.length
+    n++
+    return false
+  })
+  return n > 0 && n === part.length && extra.every(({ w }) => ADJECTIVE.test(w))
+}
+const joints = (t: string) => t.match(/[,;+\n]|\s(?:и|или)(?=\s)/giu)?.length ?? 0
+const digits = (t: string) => (t.match(/\d+/g) ?? []).join(' ')
+/**
+ * Слова поправили, а шаг тот же: дописали («Сходить в магазин» → «…за хлебом»), убрали подробность, исправили опечатку,
+ * сменили день. Прежний шаг при этом заменяется, поэтому в сомнении — нет: шаг-двойник убирают одним касанием, а стёртый
+ * не вернуть (29.12: «Прочитать главу 1» → «…главу 2» стирало первую главу, «Позвонить маме» → «…папе» — маму). Из списка
+ * или с номером что-то убрали («хлеб и молоко» → «хлеб») — тоже нет: убранное ещё не сделано
+ */
+export function sameIdea(was: string, now: string): boolean {
+  if (same(was, now)) return true
+  const [a, b] = [keyWords(was), keyWords(now)]
+  const solid = (t: string) => plain(t).replace(/[^\p{L}\p{N}]/gu, '')
+  // «накухне» → «на кухне», «по английски» → «по-английски»
+  if (digits(was) === digits(now) && solid(was) === solid(now)) return true
+  if (within(a, b)) return true
+  return b.length * 2 > a.length && within(b, a) && digits(was).length <= digits(now).length && joints(was) <= joints(now)
+}
+
+/**
+ * Кот узнал дело по слову с ошибкой («Помыть пасуду») и назвал его правильно — так оно называется везде, где лежало: и дело,
+ * и шаг другого дела. Раньше рядом вставало второе дело, а прежнее оставалось пустым (29.12)
+ */
+export function fixWords(was: string, right: string): void {
+  if (same(was, right)) return
+  const deals = getDeals()
+  const twin = deals.some((d) => same(d.title, right))
+  // под правильным названием дело уже лежит — пустой двойник с ошибкой не нужен
+  const kept = deals.filter((d) => !(twin && same(d.title, was) && isWhole(d) && !dealDone(d)))
+  let fixed = kept.length < deals.length
+  for (const d of kept) {
+    if (!twin && same(d.title, was)) fixed = Boolean((d.title = right))
+    for (const s of d.steps) if (same(s.text, was)) fixed = Boolean((s.text = right))
+  }
+  if (fixed) write(DEALS_KEY, kept)
+}
+
+/**
+ * Поставить на место одного шага другие: подшаги («Ещё мельче»), новые слова («Своими словами»), ничего («Не то»).
+ * Остальные шаги, их порядок и отметки не трогаются. Шага уже нет (дело удалили, шаг сделали в «Делах») — false
+ */
+export function replaceStep(id: string | null | undefined, step: string, parts: DealStep[]): boolean {
+  const deals = getDeals()
+  const d = deals.find((x) => x.id === id)
+  const i = d ? d.steps.findIndex((s) => !s.done && same(s.text, step)) : -1
+  if (!d || i < 0) return false
+  d.steps.splice(i, 1, ...parts.map(bare))
+  // время считали для прежних шагов
+  delete d.estimated
+  delete d.wait
+  write(DEALS_KEY, deals)
+  return true
+}
+/** «Вернуть» убранный шаг: он встаёт перед тем, перед которым стоял; того уже нет — в конец */
+export function insertStep(id: string | null | undefined, step: DealStep, before?: string): boolean {
+  const deals = getDeals()
+  const d = deals.find((x) => x.id === id)
+  if (!d) return false
+  const i = before === undefined ? -1 : d.steps.findIndex((s) => !s.done && same(s.text, before))
+  d.steps.splice(i < 0 ? d.steps.length : i, 0, bare(step))
+  write(DEALS_KEY, deals)
+  return true
+}
+
+/**
+ * Какому делу принадлежит то, что человек делал. Одинаковые шаги («Открыть ноутбук») есть в разных делах, поэтому сначала —
+ * дело, из которого он начал (`hint`: номер или название), потом дело с таким НАЗВАНИЕМ (набрал в Фокусе «Помыть посуду» —
+ * это дело целиком, №101), потом дело, где такой шаг ещё не сделан
  */
 function ownerOf(deals: Deal[], step: string, hint?: { id?: string | null; title?: string | null }): Deal | undefined {
   const has = (d: Deal) => d.steps.some((s) => same(s.text, step))
+  const named = (d: Deal) => same(d.title, step)
   return (
-    deals.find((d) => d.id === hint?.id && has(d)) ??
-    deals.find((d) => hint?.title && same(d.title, hint.title) && has(d)) ??
-    deals.find((d) => d.steps.some((s) => !s.done && same(s.text, step))) ??
-    deals.find(has)
+    deals.find((d) => d.id === hint?.id && (has(d) || named(d))) ??
+    deals.find((d) => hint?.title && same(d.title, hint.title) && (has(d) || named(d))) ??
+    deals.find((d) => named(d) && !dealDone(d)) ??
+    deals.find((d) => openSteps(d).some((s) => same(s.text, step))) ??
+    deals.find((d) => has(d) || named(d))
   )
 }
 export function dealIdOf(step: string, hint?: { id?: string | null; title?: string | null }): string | undefined {
   return ownerOf(getDeals(), step, hint)?.id
 }
 
-/** Шаг сделан: отмечаем только в том деле, которое человек делал (раньше зачёркивался и в чужих, 29.12) */
-export function markStepDone(step: string, dealId?: string | null) {
+/**
+ * Сделано: отмечаем только в том деле, которое человек делал (раньше зачёркивался и в чужих, 29.12). Делал дело целиком —
+ * отмечаются все его шаги, а дело без шагов становится сделанным (№31, 101: «Сделал», а в «Делах» — «0 из 6»).
+ * Возвращает дело, в котором продолжать, каким оно стало; дела нет — null
+ */
+export function markStepDone(step: string, dealId?: string | null): Deal | null {
   const deals = getDeals()
-  const s = ownerOf(deals, step, { id: dealId })?.steps.find((x) => !x.done && same(x.text, step))
-  if (!s) return
-  s.done = true
+  const own = ownerOf(deals, step, { id: dealId })
+  if (!own) return null
+  const one = own.steps.find((x) => !x.done && same(x.text, step))
+  if (one) one.done = true
+  else if (same(own.title, step)) own.steps = own.steps.length ? own.steps.map((s) => ({ ...s, done: true })) : [{ text: own.title, done: true }]
+  else return own
+  // Шаг большого дела разломали отдельным делом и довели до конца — в большом он тоже сделан, и дальше идёт оно. Каждый
+  // круг закрывает ещё один шаг, поэтому круги кончаются
+  let last = own
+  while (dealDone(last)) {
+    const part: Deal = last
+    const whole = deals.find((d) => d !== part && openSteps(d).some((s) => same(s.text, part.title)))
+    if (!whole) break
+    for (const s of whole.steps) if (same(s.text, part.title)) s.done = true
+    last = whole
+  }
   write(DEALS_KEY, deals)
+  return last
 }
 
 /**
  * «Сделаю позже» и «Начал, но не закончил»: шаг обязан ждать в «Делах». Есть в деле — просто остаётся не отмеченным
- * (начатый заново сделанный шаг снова ждёт), набрали прямо в Фокусе — кладём отдельным делом. Возвращает название дела
+ * (начатый заново сделанный шаг снова ждёт), набрали прямо в Фокусе — кладём отдельным делом. Возвращает название дела; null —
+ * вместо дела стояло пустое слово, ждать нечему
  */
-export function keepStep(step: string, dealId?: string | null): string {
+export function keepStep(step: string, dealId?: string | null): string | null {
   const deals = getDeals()
   const own = ownerOf(deals, step, { id: dealId })
-  if (own) {
-    if (own.steps.some((s) => !s.done && same(s.text, step))) return own.title
-    for (const s of own.steps) if (same(s.text, step)) delete s.done
+  if (!own) return upsertDeal(step, [{ text: step.trim() }])?.title ?? null
+  if (openSteps(own).some((s) => same(s.text, step))) return own.title
+  const redo = own.steps.filter((s) => same(s.text, step))
+  if (redo.length) {
+    for (const s of redo) delete s.done
     write(DEALS_KEY, deals)
-    return own.title
-  }
-  const titled = deals.find((d) => same(d.title, step))
-  if (titled) return titled.title
-  return upsertDeal(step, [{ text: step.trim() }]).title
+  } else if (dealDone(own)) upsertDeal(own.title) // законченное дело начали снова и отложили — ждёт с чистого листа
+  return own.title
 }
 
 export function nextStepOf(deal: Deal): DealStep | null {
@@ -169,13 +463,15 @@ const clean = (t: string) => t.replace(/\s+/g, ' ').trim()
  * Пустые шаги пропадают, отметки «сделано» остаются. Минуты поправленного шага убираем — они считались для других слов;
  * если от правки меняется время дела, «Оценить время» надо нажать снова, а не показывать старую цифру.
  * `taken` — такое дело уже есть: по названию дела узнают друг друга (upsertDeal), два одинаковых путали бы шаги.
+ * `nameless` — вместо названия пустое слово: по «дело» его потом не узнать (№64); старое название такой карточки правке не мешает.
  */
-export function editDeal(id: string, title: string, steps: StepDraft[]): 'ok' | 'empty' | 'taken' {
+export function editDeal(id: string, title: string, steps: StepDraft[]): 'ok' | 'empty' | 'taken' | 'nameless' {
   const deals = getDeals()
   const d = deals.find((x) => x.id === id)
   const name = clean(title)
   if (!d || !name) return 'empty'
   if (deals.some((x) => x.id !== id && same(x.title, name))) return 'taken'
+  if (nameless(name) && !same(name, d.title)) return 'nameless'
   const next = steps
     .map(({ text, was }): DealStep => {
       const t = clean(text)
@@ -195,33 +491,14 @@ export function editDeal(id: string, title: string, steps: StepDraft[]): 'ok' | 
   return 'ok'
 }
 
-export function getThoughts(): Thought[] {
-  const t = read<Thought[]>(THOUGHTS_KEY, [])
-  return Array.isArray(t) ? t : []
-}
+export const getThoughts = (): Thought[] => records<Thought>(read<unknown>(THOUGHTS_KEY, []), 'text', {})
 export function addThought(text: string) {
-  const clean = text.trim().slice(0, 200)
-  if (!clean) return
-  write(THOUGHTS_KEY, [{ id: uid(), text: clean, at: Date.now() }, ...getThoughts()])
+  const said = text.trim()
+  if (said) write(THOUGHTS_KEY, [{ id: uid(), text: said, at: Date.now() }, ...getThoughts()])
 }
 export function removeThought(id: string) {
   write(THOUGHTS_KEY, getThoughts().filter((t) => t.id !== id))
 }
-
-/** Длина «Вывали всё»: столько же принимает сервер (app/api/compile). Было 400 — длинная диктовка молча обрывалась */
-export const DUMP_MAX = 4000
-/** «Свалка» с Дома: несколько дел через запятую, точку с запятой или новую строку */
-export function splitDump(text: string, max = 8): string[] {
-  return text
-    // запятая, точка с запятой, перенос, точка между фразами и связки «ещё», «потом», «а также», «плюс»
-    .split(/[,;\n]+|\.\s+|\s+(?:и\s+)?(?:ещё|еще|потом|а также|плюс)\s+/i)
-    .map((s) => s.replace(/^(?:и|надо|нужно|мне надо|мне нужно)\s+/i, '').trim())
-    // с заглавной буквы: в списке дел «отчёт» и «Курсовая» рядом выглядят как разные сорта записей
-    .map((s) => s.charAt(0).toUpperCase() + s.slice(1))
-    .filter((s) => s.length >= 2)
-    .slice(0, max)
-}
-
 
 export function setDealWhen(id: string, when: DayPart) {
   const deals = getDeals()
@@ -240,6 +517,18 @@ export function toggleStep(id: string, index: number): boolean {
   write(DEALS_KEY, deals)
   return Boolean(st.done)
 }
+/** Дело без шагов — отметить целиком или снять отметку (№31): разламывать, чтобы вычеркнуть, больше не нужно */
+export function toggleWhole(id: string): boolean {
+  const deals = getDeals()
+  const d = deals.find((x) => x.id === id)
+  if (!d || !isWhole(d)) return false
+  const done = !dealDone(d)
+  d.steps = done ? [{ text: d.title, done: true }] : []
+  write(DEALS_KEY, deals)
+  return done
+}
+/** у дела нет своих шагов: оно не разломано (отмеченное целиком хранит один шаг со своим названием) */
+export const isWhole = (d: Deal) => !d.steps.length || (d.steps.length === 1 && same(d.steps[0].text, d.title))
 
 /** «Оценить»: время шагам. Уже стоящее у шага время не трогаем (оно из готового плана), дописываем только пустое */
 export function setDealEstimate(id: string, minutes: (number | undefined)[], total?: { work: number; wait: number }) {
@@ -273,11 +562,6 @@ export function dealTotalMinutes(deal: Deal): number {
   return Math.max(0, deal.steps.reduce((a, s) => a + (s.minutes ?? 0), 0) - (deal.wait ?? 0))
 }
 
-const plural = (n: number, one: string, few: string, many: string) => {
-  const m10 = n % 10
-  const m100 = n % 100
-  return m10 === 1 && m100 !== 11 ? one : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? few : many
-}
 /** «1 шаг», «3 шага», «7 шагов» */
 export const stepsCount = (n: number) => `${n} ${plural(n, 'шаг', 'шага', 'шагов')}`
 
@@ -315,19 +599,23 @@ export function shortDuration(min: number): string {
 const MINE_KEY = 'naparnik:my-ready'
 export type MyReady = { key: string; title: string; icon: string; steps: { text: string; minutes: number }[] }
 export function getMyReady(): MyReady[] {
-  const v = read<MyReady[]>(MINE_KEY, [])
-  return Array.isArray(v) ? v.filter((x) => x && typeof x.title === 'string' && Array.isArray(x.steps) && x.steps.length > 0) : []
+  const v = read<unknown>(MINE_KEY, [])
+  return (Array.isArray(v) ? v : []).filter((x) => x && isText(x.title) && stepsOf(x).length > 0).map((x) => ({
+    ...x,
+    key: isText(x.key) ? x.key : `mine-${plain(x.title)}`,
+    steps: stepsOf(x).map((s) => ({ text: s.text, minutes: s.minutes ?? 0 })),
+  }))
 }
 export function saveMyReady(deal: Deal): boolean {
-  if (!deal.steps.length) return false
+  if (isWhole(deal)) return false
   const item: MyReady = {
     key: `mine-${uid()}`,
     title: deal.title,
     icon: dealIcon(deal.title),
     steps: deal.steps.map((s) => ({ text: s.text, minutes: s.minutes ?? 0 })),
   }
-  // то же название — заменяем: последняя версия плана важнее
-  write(MINE_KEY, [item, ...getMyReady().filter((x) => !same(x.title, deal.title))].slice(0, 40))
+  // то же название — заменяем: последняя версия плана важнее. Потолка нет: 41-е дело молча выбрасывало самое старое
+  write(MINE_KEY, [item, ...getMyReady().filter((x) => !same(x.title, deal.title))])
   return true
 }
 export function isMyReady(title: string): boolean {
@@ -364,10 +652,7 @@ export function dealIcon(title: string): string {
   return ICON_WORDS.find(([, re]) => re.test(t))?.[0] ?? 'spark'
 }
 
-export function getCards(): WinCard[] {
-  const c = read<WinCard[]>(CARDS_KEY, [])
-  return Array.isArray(c) ? c.filter((x) => x && typeof x.win === 'string') : []
-}
+export const getCards = (): WinCard[] => records<WinCard>(read<unknown>(CARDS_KEY, []), 'win', { at: isAmount, next: isText, insight: isText, minutes: isAmount })
 export function addCard(card: Omit<WinCard, 'id' | 'at'>): WinCard {
   const full: WinCard = { ...card, id: uid(), at: Date.now() }
   write(CARDS_KEY, [full, ...getCards()].slice(0, 30))

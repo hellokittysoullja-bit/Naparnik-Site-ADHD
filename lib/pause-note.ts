@@ -1,4 +1,5 @@
-import { post, read } from './tg-link'
+import { post } from './post'
+import { read } from './tg-link'
 import { tgInitData } from './tg-webapp'
 
 // Напоминание о паузе в Telegram, сторона браузера (сервер — lib/tg/pause.ts). Фокус грузит этот файл по нажатию на паузу:

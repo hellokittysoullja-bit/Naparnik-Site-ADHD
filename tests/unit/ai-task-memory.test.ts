@@ -158,7 +158,8 @@ describe('память доходит до модели в задачах Фок
     chain.steps = [{ id: 'm1', model: model('Открыть Overleaf\nНайти введение\nНаписать одну фразу', sent) }]
     const r = await breakdown({ task: 'дописать раздел диплома про методику' })
     expect(sent[0].filter((m) => m.role === 'user' && !m.text.startsWith('ОБРАЗЦЫ'))).toHaveLength(1)
-    expect(r).toMatchObject({ kind: 'steps', source: 'fallback' })
+    // ответ модели забракован — человек получает простой план по глаголу, а не отказ (29.12, №164)
+    expect(r).toMatchObject({ kind: 'steps', source: 'simple' })
   })
   it('память с устройства в негодной форме: дробление без памяти, а не отказ', async () => {
     chain.steps = [{ id: 'm1', model: model('Открыть файл\nНайти введение\nНаписать одну фразу', sent) }]

@@ -9,10 +9,18 @@ const url = '/app/session?step=' + encodeURIComponent('Написать курс
 
 test('полено: сцена идёт поверх Фокуса, тап — сразу итог, потом конфетти и квитанция', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
+  // до раскола меньше секунды: что было на карточке, записывает сама страница — опрос expect на загруженной машине
+  // приходил уже к итогу (30.12)
+  await page.addInitScript(() => {
+    const w = window as unknown as { __source?: string }
+    new MutationObserver(() => {
+      if (w.__source === undefined && document.querySelector('[data-rv="playing"]')) w.__source = document.querySelector('[data-rv-source]')?.textContent ?? ''
+    }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-rv'] })
+  })
   await page.goto(url)
   await page.waitForSelector('[data-rv="playing"]')
   // во время сцены шаги в DOM (диктор читает), но скрыты — их проявляет сцена; дело словами человека на карточке
-  await expect(page.locator('[data-rv-source]')).toHaveText('Написать курсовую')
+  expect(await page.evaluate(() => (window as unknown as { __source?: string }).__source)).toBe('Написать курсовую')
   // строка шага может быть уже видна (раскол), но её таблички — только с посадки своих кусков
   expect(await page.locator('[data-rv-step]').first().evaluate((el) => getComputedStyle(el).opacity === '0' || [...el.querySelectorAll('.wood-word')].every((w) => getComputedStyle(w).opacity === '0'))).toBe(true)
   // тап в любом месте — сразу итог
@@ -125,6 +133,76 @@ for (const [w, h] of [[393, 664], [360, 640], [390, 844]] as const) {
     expect(await startBox(page)).toEqual(plain)
     const navTop = await page.locator('nav').evaluate((el) => el.getBoundingClientRect().top)
     expect(plain.bottom).toBeLessThanOrEqual(navTop)
+  })
+}
+
+/**
+ * 30.12, CI: квитанция «Разломал на 6 шагов…» на узком телефоне вставала в три строки, записка съезжала на 24 px прямо под
+ * пальцем, и «Ещё мельче», нажатое посреди сцены, пропадало. Буквы здесь шире нарочно: сколько строк выйдет, решает
+ * браузер (в одном Chrome две, в другом три), а записка обязана стоять при любом числе.
+ */
+for (const [w, h] of [[360, 640], [375, 812], [390, 844]] as const) {
+  test(`полено ${w}×${h}: длинная реплика кота не двигает записку, и нажатие посреди сцены не пропадает`, async ({ page }) => {
+    await page.setViewportSize({ width: w, height: h })
+    let asked = 0
+    await page.route('**/api/breakdown', async (r) => {
+      asked++
+      await r.fulfill({ json: { steps: asked === 1 ? steps6 : ['Вспомнить, что ел вчера', 'Выбрать одно блюдо'], source: 'model' } })
+    })
+    await page.addInitScript(() => {
+      const css = document.createElement('style')
+      css.textContent = '[data-cat-block] p { letter-spacing: 4px }'
+      const put = () => (document.head ? document.head.append(css) : requestAnimationFrame(put))
+      put()
+    })
+    await page.goto('/app/session?step=' + encodeURIComponent('Покушать') + '&break=1')
+    await page.waitForSelector('[data-rv="playing"] [data-rv-card]')
+    // место в раскладке, без движения самой сцены
+    const top = () => page.locator('[data-rv-card]').evaluate((el) => {
+      let y = 0
+      for (let e: HTMLElement | null = el as HTMLElement; e; e = e.offsetParent as HTMLElement | null) y += e.offsetTop
+      return y
+    })
+    const was = await top()
+    const finer = (await page.getByRole('button', { name: 'Ещё мельче' }).boundingBox())!
+    await page.mouse.move(finer.x + finer.width / 2, finer.y + finer.height / 2)
+    // палец лёг — сцена сразу кончилась, пришла квитанция; палец поднялся — кнопка должна сработать
+    await page.mouse.down()
+    await expect(page.getByText(/Разломал на 6 шагов/).and(page.locator(':visible'))).toBeVisible()
+    expect(await top()).toBe(was)
+    await page.mouse.up()
+    await expect.poll(() => asked).toBe(2)
+    await expect(page.locator('[data-rv-step]').first()).toHaveText('Вспомнить, что ел вчера')
+  })
+
+  test(`разбивка ${w}×${h}: что бы кот ни сказал, записка стоит на месте`, async ({ page }) => {
+    await page.setViewportSize({ width: w, height: h })
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    let asked = 0
+    await page.route('**/api/breakdown', async (r) => {
+      asked++
+      if (asked === 1) return r.fulfill({ json: { steps: steps6, source: 'library', title: 'Покушать' } })
+      if (asked === 2) return r.fulfill({ json: { steps: ['Вспомнить, что ел вчера', 'Выбрать одно блюдо'], source: 'model' } })
+      return r.fulfill({ json: { unclear: true } })
+    })
+    await page.goto('/app/session?step=' + encodeURIComponent('Покушать') + '&break=1')
+    const top = () => page.locator('[data-rv-card]').evaluate((el) => Math.round(el.getBoundingClientRect().top))
+    await expect(page.getByText(/Разломал на 6 шагов/)).toBeVisible()
+    const was = await top()
+    await page.getByRole('button', { name: 'Не то' }).click()
+    await expect(page.getByText(/Убрал «/)).toBeVisible()
+    expect(await top()).toBe(was)
+    const back = page.getByRole('button', { name: 'Вернуть' })
+    expect((await back.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+    await back.click()
+    await expect(page.locator('[data-rv-step]').first()).toHaveText('Решить, что хочется поесть')
+    expect(await top()).toBe(was)
+    await page.getByRole('button', { name: 'Ещё мельче' }).click()
+    await expect(page.getByText(/Остальное я положил в Дела/)).toBeVisible()
+    expect(await top()).toBe(was)
+    await page.getByRole('button', { name: 'Ещё мельче' }).click()
+    await expect(page.getByText(/Сейчас не вышло разломать мельче/)).toBeVisible()
+    expect(await top()).toBe(was)
   })
 }
 
@@ -324,9 +402,9 @@ for (const [name, steps] of Object.entries(plans)) {
     await page.setViewportSize({ width: 430, height: 932 })
     await page.route('**/api/breakdown', async (r) => {
       await new Promise((x) => setTimeout(x, 600))
-      await r.fulfill({ json: { steps, source: 'library', title: 'Дело' } })
+      await r.fulfill({ json: { steps, source: 'library', title: 'Отчёт' } })
     })
-    await page.goto('/app/session?step=' + encodeURIComponent('Дело') + '&break=1')
+    await page.goto('/app/session?step=' + encodeURIComponent('Отчёт') + '&break=1')
     await page.waitForSelector('[data-rv="playing"]')
     await page.waitForSelector('[data-rv-card]')
     const res = await page.evaluate(() => {

@@ -1,3 +1,4 @@
+import { backStackSize, canGoBack, closeTop, onBackStack } from './back-stack'
 import { loadManifest, restore, shouldRestore, sync, syncable, type Cloud, type Manifest } from './tg-cloud'
 import { tgBridge, tgInvoke, tgOpenLink } from './tg-webapp'
 import type { TgBridge } from './tg-webapp-boot'
@@ -16,40 +17,20 @@ import type { TgBridge } from './tg-webapp-boot'
  */
 
 // ——— 1. «Назад» ———
-type St = Record<string, unknown> | null
-
 function startBack(tg: TgBridge) {
   if (!tg.ok('6.1')) return
-  const h = window.history
-  const idxOf = (s: unknown) => (s && typeof s === 'object' && typeof (s as St)!.__tgi === 'number' ? ((s as St)!.__tgi as number) : null)
-  let idx = idxOf(h.state) ?? 0
   let shown: boolean | null = null
   const show = () => {
-    const v = idx > 0
+    const v = canGoBack() || backStackSize() > 0
     if (v === shown) return
     shown = v
     tg.post('web_app_setup_back_button', { is_visible: v })
   }
-  const withIdx = (s: unknown, i: number) => ({ ...(s && typeof s === 'object' ? (s as object) : {}), __tgi: i })
-  const push = h.pushState.bind(h)
-  const replace = h.replaceState.bind(h)
-  // номер записи в истории живёт в самой записи: «назад», «вперёд» и перезагрузка его не теряют
-  h.pushState = (s: unknown, t: string, u?: string | URL | null) => {
-    idx += 1
-    push(withIdx(s, idx), t, u)
-    show()
-  }
-  h.replaceState = (s: unknown, t: string, u?: string | URL | null) => {
-    replace(withIdx(s, idx), t, u)
-  }
-  replace(withIdx(h.state, idx), '')
-  window.addEventListener('popstate', (e) => {
-    idx = idxOf(e.state) ?? 0
-    show()
-  })
   tg.on('back_button_pressed', () => {
-    if (idx > 0) h.back()
+    // сначала закрыть то, что открыто поверх (лист, правку, «Мысль»), и только потом уходить с экрана
+    if (!closeTop() && canGoBack()) window.history.back()
   })
+  onBackStack(show)
   show()
 }
 

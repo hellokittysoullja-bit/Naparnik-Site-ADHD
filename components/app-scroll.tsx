@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from 'react'
 import { usePathname } from 'next/navigation'
 import { asset } from '@/lib/asset-versions'
 import { hapticThreshold } from '@/lib/haptics'
+import { afterCat, whenIdle } from '@/lib/idle'
+import { preloadSimplePlan } from '@/lib/simple-plan-load'
 
 /**
  * Слой прокрутки экранов /app и «потяни вниз — обнови» с котом.
@@ -22,6 +24,8 @@ import { hapticThreshold } from '@/lib/haptics'
 const THRESHOLD = 72
 const MAX = 120
 const RESIST = 0.5
+/** открываются без сети всегда, даже если на них ещё не были: вкладки меню */
+const TABS = ['/app/session', '/app', '/app/deals', '/app/world']
 
 function scrolledAncestor(el: Element | null, stop: Element): boolean {
   for (let n = el; n && n !== stop; n = n.parentElement) {
@@ -133,16 +137,30 @@ export function AppScroll({ children }: { children: React.ReactNode }) {
     }
     window.addEventListener('storage', onStorage)
     window.addEventListener('pageshow', onShow)
-    if ('serviceWorker' in navigator) {
-      const reg = () => void navigator.serviceWorker.register('/sw.js').catch(() => {})
-      if (document.readyState === 'complete') reg()
-      else window.addEventListener('load', reg, { once: true })
+    // всё для работы без сети — после загрузки, чтобы не спорить с экраном: сервис-воркер и простые планы
+    let stop = () => {}
+    const offline = () => {
+      if ('serviceWorker' in navigator) void navigator.serviceWorker.register('/sw.js').catch(() => {})
+      stop = preloadSimplePlan()
     }
+    if (document.readyState === 'complete') offline()
+    else window.addEventListener('load', offline, { once: true })
     return () => {
       window.removeEventListener('storage', onStorage)
       window.removeEventListener('pageshow', onShow)
+      window.removeEventListener('load', offline)
+      stop()
     }
   }, [])
+
+  // Страницы экранов — в копии для работы без сети (public/sw.js): обновил в метро — таймер на месте. Воркер сам решает, что
+  // уже есть и свежее; экономия трафика — просьба не качать впрок
+  useEffect(() => {
+    const thrifty = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData
+    if (!('serviceWorker' in navigator)) return
+    const keep = [pathname, ...(thrifty ? [] : TABS)]
+    void navigator.serviceWorker.ready.then((r) => whenIdle(() => void afterCat().then(() => r.active?.postMessage({ keep })))).catch(() => {})
+  }, [pathname])
 
   // клавиатура iPhone сдвигает видимую часть документа; после неё возвращаем на место — документ не прокручивается
   useEffect(() => {

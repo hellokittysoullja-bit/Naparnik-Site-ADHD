@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { settled, withChatLock, type Deps } from './bot'
 import { userOf } from './site'
 import type { Store } from './store'
 import { botToken } from './telegram'
@@ -11,6 +12,8 @@ import { verifyInitData } from './webapp'
  */
 export const PAUSE_CALL_S = 600
 export const PAUSE_TEXT = 'Пауза уже 10 минут. Таймер стоит, твоё место держу. Продолжим?'
+/** так бот назовёт это, если в ответ попросят «через полчаса» */
+const PAUSED = 'Вернуться к таймеру в Фокусе'
 
 export const PauseBody = z.object({
   /** номер напоминания, которое снять; без него — поставить новое */
@@ -29,6 +32,18 @@ export async function whoPaused(store: Store, body: z.infer<typeof PauseBody>, n
   if (user) return (await store.getUser(user.id))?.stopped ? null : { chat: user.id, app: true }
   const u = await userOf(store, body.token)
   return u && !u.stopped ? { chat: u.id, app: false } : null
+}
+
+/** Прошло 10 минут: зовём обратно. Ответ «через полчаса», «попозже» — про эту паузу, и бот помнит, о чём спросил */
+export async function callBack(d: Deps, call: Call): Promise<void> {
+  await withChatLock(d, call.chat, async () => {
+    const u = await d.store.getUser(call.chat)
+    // «Стоп» могли нажать уже во время паузы
+    if (u?.stopped || !(await d.send('sendMessage', pauseMessage(call, d.site))) || !u) return
+    settled(u)
+    u.topic = { task: PAUSED, step: PAUSED, at: d.now(), how: 'called' }
+    await d.store.saveUser(u)
+  })
 }
 
 /** Сообщение бота. Кнопка — только для мини-аппа: у сайта сессия лежит в своём браузере, а не в Telegram */

@@ -1,21 +1,26 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { PawPrint, Sprout, Zap } from "lucide-react";
-import { splitDump, upsertDeal } from "@/lib/deals";
-import { BREAK_TOO_SHORT, breakable } from "@/lib/break-task";
+import { focusHref, inField, keepWhole, upsertDeals } from "@/lib/deals";
+import { BREAK_TOO_SHORT, breakable, breakHref, startOf } from "@/lib/break-task";
+import type { Care } from "@/lib/care-lines";
+import { useBackClose } from "@/lib/back-stack";
+import { clearDraft, readDraft, saveDraft } from "@/lib/draft";
+import { pasteInto, usePress, useWords } from "@/lib/words";
 import { NightScene } from "@/components/landing/night-scene";
 import { Knoll, Moon } from "@/components/hero-scene";
 import { MascotDoll } from "@/components/mascot-doll";
 import { Campfire } from "@/components/campfire";
+import { CareHelp } from "@/components/care-help";
+import { EmphasisText } from "@/components/emphasis-text";
 import { useClientMount } from "@/hooks/use-client-mount";
 import { registerServiceWorker } from "@/lib/checkin";
 import { peekFinds, peekProfile, peekStarts } from "@/lib/memory";
 import { brightnessOf } from "@/lib/fire";
 import {
-  breakHref,
   findsLabel,
   homeChips,
   homeExample,
@@ -26,6 +31,7 @@ import {
 } from "@/lib/home-step";
 import type { Sphere } from "@/lib/onboarding";
 import { tgBridge } from "@/lib/tg-webapp";
+import { trimLabel } from "@/lib/utils";
 
 /**
  * Дом «Привал» (13.11, research/22-chat-and-home/E-home-design.md, макеты согласованы владельцем):
@@ -53,7 +59,14 @@ export function HomeCamp() {
   const clientMount = useClientMount();
   // переход по табу — память читаем сразу; гидратация статического HTML — после монтирования (hooks/use-client-mount)
   const [data, setData] = useState<Data | null>(() => (clientMount ? readData() : null));
-  const [text, setText] = useState("");
+  // набранное ждёт на месте: заглянул в «Мир» или обновил страницу — слова не пропали (№34)
+  const [text, setTextRaw] = useState(() => (clientMount ? readDraft("home") : ""));
+  const field = useRef<HTMLInputElement>(null);
+  const setText = (v: string) => {
+    setTextRaw(v);
+    saveDraft("home", v);
+    setTooShort(false);
+  };
   // «Разломать» с делом, которое нечем разламывать («Hh»): кот просит слова в строке над кнопкой, экран не меняется
   const [tooShort, setTooShort] = useState(false);
   const [sphere, setSphere] = useState<Sphere | null>(() => (clientMount ? homeSphere(peekProfile()) : null));
@@ -71,6 +84,10 @@ export function HomeCamp() {
     if (!data) {
       refresh();
       setSphere(homeSphere(peekProfile()));
+      // до загрузки кода поле уже на экране: то, что человек успел в нём написать, и черновик, который поставил скрипт
+      // первого кадра, — в самом поле, а не в состоянии. Без этого «Разломать» брало бы запасное дело вместо его слов
+      const typed = field.current?.value || readDraft("home");
+      if (typed) setText(typed);
     }
     // ответы знакомства, изменённые в другой вкладке или забытые в чате, сразу видны на Доме
     window.addEventListener("naparnik:memory", refresh);
@@ -89,24 +106,48 @@ export function HomeCamp() {
   const hint = data ? homeHint(profile) : null;
   // пустое поле — дробится дело из ответов знакомства (сфера + помеха), чтобы кнопка никогда не вела в никуда
   // Этап 2 (research/24 A №5): можно вывалить несколько дел через запятую — кот берёт первое сейчас, остальные кладёт в «Дела»
-  const dump = splitDump(text);
+  const words = useWords();
+  const parts = useMemo(() => inField(text, words.splitDump), [text, words]);
+  // «курсовая, устал как собака»: чувство — не дело, в «Дела» не ложится и не считается
+  const dump = useMemo(() => parts.filter((d) => !words.isFeeling(d)), [parts, words]);
   const many = dump.length > 1;
-  const target = (many ? dump[0] : text.trim()) || homeFallbackTask(sphere, profile);
+  const target = dump[0] || text.trim() || homeFallbackTask(sphere, profile);
   const href = target ? breakHref(target) : "/app/session";
-  const keepRest = () => {
-    if (many) for (const d of dump.slice(1)) upsertDeal(d);
-  };
+  const stuckHref = text.trim() ? `/app/stuck?${new URLSearchParams({ task: startOf(target) })}` : "/app/stuck";
   // пустое поле разламывает дело из ответов знакомства; написанное — только если его можно разламывать (lib/break-task.ts)
-  const canBreak = !text.trim() || breakable(target);
-  // «Разломать на шаг»: клавиатура закрывается сразу, и следующий кадр — уже Фокус с поленом, без промежуточных кадров
-  // и наплывов (17.11, владелец: «сразу без доп кадров должен быть кадр с бревном»)
-  const go = () => {
-    if (!canBreak) return setTooShort(true);
-    keepRest();
+  // «не могу» — чувство: на него кот отвечает в Фокусе
+  const canBreak = !text.trim() || breakable(target) || words.isFeeling(target);
+  // беда вместо дела — помощь тут же, на месте поля и кнопок (№50, 51). Смотрим весь текст, а не первое дело из него; слова
+  // остаются в поле: «Назад» вернёт к ним
+  const [help, setHelp] = useState<Care | null>(null);
+  useBackClose(help !== null, () => setHelp(null));
+  const leaveField = () => {
     const el = document.activeElement;
     if (el instanceof HTMLElement) el.blur();
-    router.push(href);
   };
+  const trouble = () => {
+    const care = words.careOf(text);
+    if (!care) return false;
+    leaveField();
+    setHelp(care);
+    return true;
+  };
+  // «Разломать на шаг»: клавиатура закрывается сразу, и следующий кадр — уже Фокус с поленом, без промежуточных кадров
+  // и наплывов (17.11, владелец: «сразу без доп кадров должен быть кадр с бревном»)
+  const go = usePress(() => {
+    if (trouble()) return;
+    if (!canBreak) return setTooShort(true);
+    if (many) upsertDeals(dump.slice(1));
+    clearDraft("home");
+    leaveField();
+    router.push(focusHref(target, { break: 1 }));
+  });
+  // беда — помощь, а не вопросы мастера (№50); длинное дело ложится в «Дела» целиком, как у «Разломать»
+  const goStuck = usePress(() => {
+    if (trouble()) return;
+    if (text.trim()) keepWhole(target);
+    router.push(stuckHref);
+  });
 
   return (
     <main className="relative h-dvh overflow-hidden">
@@ -145,6 +186,16 @@ export function HomeCamp() {
           {/* Затемнение земли начинается над подписью и доходит до полной темноты за ~100 px; isolate — слой затемнения
               над холмом, но под текстом и кнопками. Колонка не шире 448 px, как у Фокуса; затемнение — на всю ширину */}
           <div className="relative isolate mx-auto flex w-full max-w-md flex-col before:pointer-events-none before:absolute before:-inset-x-[50vw] before:-top-5 before:bottom-0 before:-z-10 before:bg-[linear-gradient(to_bottom,rgb(3_11_9/0),rgb(3_11_9/0.8)_52px,rgb(3_11_9)_100px)] before:content-['']">
+          {/* помощь встаёт поверх блока, а он под ней держит своё место: кот и холм не двигаются */}
+          {help && (
+            <div className="absolute inset-x-0 bottom-0 z-10 flex min-h-full flex-col justify-center gap-2">
+              <p role="alert" className="text-pretty text-[16px] font-semibold leading-[1.4]">
+                <EmphasisText text={help.line} />
+              </p>
+              <CareHelp calls={help.calls} onBack={() => setHelp(null)} />
+            </div>
+          )}
+          <div className={`flex flex-col ${help ? "invisible" : ""}`}>
           <p className="h-[22px] text-[16px] font-extrabold leading-[22px] text-[oklch(0.93_0.04_90)]">Какое дело сейчас висит?</p>
           <form
             className="mt-3"
@@ -158,11 +209,11 @@ export function HomeCamp() {
             </label>
             <input
               id="home-task"
+              ref={field}
               value={text}
-              onChange={(e) => {
-                setText(e.target.value.slice(0, 120));
-                setTooShort(false);
-              }}
+              onChange={(e) => setText(e.target.value)}
+              // вставленный список: поле в одну строку склеило бы его строки пробелом в одно дело
+              onPaste={(e) => pasteInto(e, setText)}
               placeholder={homeExample(sphere)}
               enterKeyHint="go"
               autoComplete="off"
@@ -211,7 +262,7 @@ export function HomeCamp() {
               </p>
             ) : many ? (
               <p className="mx-auto line-clamp-2 max-w-[34ch] text-balance text-[15px] font-bold leading-[21px] text-[oklch(0.93_0.04_90)]">
-                Возьму «{dump[0].slice(0, 24)}» сейчас, остальное ({dump.length - 1}) положу в Дела
+                Возьму «{trimLabel(dump[0], 24)}» сейчас, остальное ({dump.length - 1}) положу в Дела
               </p>
             ) : (
               hint && <p className="mx-auto line-clamp-2 max-w-[34ch] text-balance text-[16px] font-bold leading-[22px] text-[oklch(0.93_0.04_90)]">{hint}</p>
@@ -257,7 +308,11 @@ export function HomeCamp() {
               </span>
             </Link>
             <Link
-              href={`/app/stuck${text.trim() ? `?task=${encodeURIComponent(target)}` : ""}`}
+              href={stuckHref}
+              onClick={(e) => {
+                e.preventDefault();
+                goStuck();
+              }}
               onTouchStart={() => {}}
               className="btn-paper block w-full select-none rounded-[14px] outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
             >
@@ -266,6 +321,7 @@ export function HomeCamp() {
                 Не могу начать
               </span>
             </Link>
+          </div>
           </div>
           </div>
         </section>

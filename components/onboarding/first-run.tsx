@@ -31,23 +31,28 @@ import {
   Wind,
   type LucideIcon,
 } from 'lucide-react'
-import { MascotDoll as MascotSvg } from '@/components/mascot-doll';
 import { type MascotAction, type MascotExpression } from '@/components/mascot-doll'
 import { EmphasisText } from '@/components/emphasis-text'
+import { CareHelp } from '@/components/care-help'
+import { CatAsks, OPTION_HUES, Option } from '@/components/onboarding/cat-asks'
 import { HoldToStart } from '@/components/onboarding/hold-to-start'
 import { OnbBreak } from '@/components/onboarding/onb-break'
-import { getDeals, upsertDeal } from '@/lib/deals'
-
+import { focusHref, getDeals, inField, sameIdea, upsertDeal, upsertDeals } from '@/lib/deals'
+import { takeLine } from '@/lib/dump-lines'
+import { useBackClose } from '@/lib/back-stack'
 import { breakable } from '@/lib/break-task'
+import { askBreak, type Broken } from '@/lib/break-client'
+import type { Care } from '@/lib/care-lines'
+import { pasteInto, usePress, useWords } from '@/lib/words'
+import { clearDraft, readDraft, saveDraft } from '@/lib/draft'
+import { trimLabel } from '@/lib/utils'
 import { NightScene } from '@/components/landing/night-scene'
 import { navigateWithTransition } from '@/lib/view-transition'
 import { withAttribution } from '@/lib/visitor'
 import { getPatterns, peekStarts } from '@/lib/memory'
 import { useClientMount } from '@/hooks/use-client-mount'
 import { hapticThreshold } from '@/lib/haptics'
-import { firstStepFor } from '@/lib/ai-client'
 import {
-
   BLOCKERS,
   COSTS,
   COST_CAPTION,
@@ -86,6 +91,11 @@ import {
 
 /** своё дело, разломанное в знакомстве (на время вкладки): после перезагрузки показываем итог, а не пустое поле */
 const ONB_BREAK_KEY = 'naparnik:onb-break'
+/** черновики полей: своё дело и свой первый шаг (lib/draft.ts) */
+const DEAL_DRAFT = 'onb-deal'
+const STEP_DRAFT = 'onb-step'
+/** «Подскажи» — подсказка, а не разбивка: ждём меньше, дальше шаг подбирает сам телефон */
+const HINT_MS = 5000
 
 /**
  * Первый вход в стиле Duolingo (v2, документ владельца 10.11): пять вопросов чипами
@@ -153,11 +163,14 @@ function onboardingUrl(state: OnboardingState): string {
   return `${window.location.pathname}?${out.toString()}`
 }
 
+const UNCLEAR = 'Не понял дело. Напиши чуть подробнее или выбери шаг.'
+
 /** Время для защиты от двойного тапа — вне компонента: это событие, а не часть отрисовки */
 const clock = () => performance.now()
 
 export function FirstRun() {
   const router = useRouter()
+  const { careOf, feelingOf, listOf } = useWords()
   const reduceMotion = useReducedMotion()
   // Переход внутри сайта (встроенный скрипт страницы тут не срабатывает): у кого уже есть старты, первый вопрос
   // не рисуем даже на кадр — эффект ниже сразу уводит домой
@@ -176,7 +189,17 @@ export function FirstRun() {
   // «Поленом» прямо здесь; первый шаг разбивки становится шагом на 2 минуты
   const [dealText, setDealText] = useState('')
   const [brk, setBrk] = useState<{ task: string; steps: string[] | null; done: boolean } | null>(null)
-  const [brkNote, setBrkNote] = useState<string | null>(null)
+  // слова кота под полем: чувство вместо дела, непонятное дело
+  const [note, setNote] = useState<string | null>(null)
+  // беда вместо дела — помощь со звонком на месте вариантов, без перехода и без сети (№50, 51); слова остаются в поле
+  const [help, setHelp] = useState<Care | null>(null)
+  const closeHelp = () => setHelp(null)
+  useBackClose(help !== null, closeHelp)
+  function trouble(text: string): boolean {
+    const care = careOf(text)
+    if (care) setHelp(care)
+    return care !== null
+  }
   // человек сам нажал на шаг (а не оставил предвыбранный) — кот откликается
   // «Сколько висит?»: после ответа с пояснением список свёрнут до выбранного; «Другой ответ» — снова весь список
   const [hangOpen, setHangOpen] = useState(false)
@@ -201,10 +224,11 @@ export function FirstRun() {
   }
   useEffect(() => () => window.clearTimeout(reactTimer.current), [])
 
-  // «Подскажи» через обвязку (lib/ai): своё дело в поле → первый крошечный шаг для НЕГО; поле пустое, в нём уже
-  // подсказка из списка или обвязка не ответила — мгновенная подсказка сферы, как раньше
+  // «Подскажи»: своё дело в поле → первый шаг ИМЕННО для него (база, модель, а без них — простой план в телефоне,
+  // lib/break-client.ts); поле пустое или в нём уже подсказка из списка — подсказка сферы
   const [thinking, setThinking] = useState(false)
-  const [careReply, setCareReply] = useState<string | null>(null)
+  /** план, из которого взята подсказка: пойдут с этим шагом — дело ложится в «Дела» целиком, а не остаётся одним шагом */
+  const hinted = useRef<{ title: string; steps: Broken[] } | null>(null)
   const suggestAbort = useRef<AbortController | null>(null)
   useEffect(() => () => suggestAbort.current?.abort(), [])
   // текущее значение поля для ответа, пришедшего после ожидания (замыкание suggest видит старое)
@@ -215,28 +239,29 @@ export function FirstRun() {
   function cancelSuggest() {
     suggestAbort.current?.abort()
     setThinking(false)
-    setCareReply(null)
+    setNote(null)
   }
-  // любой уход с шага («Назад», «Продолжить», кнопка браузера) отменяет подсказку и убирает бережный ответ:
-  // поздний ответ не должен прийти на другой шаг, а ответ на кризисный текст — висеть при возврате
+  // любой уход с шага («Назад», «Продолжить», кнопка браузера) отменяет подсказку и убирает слова кота под полем:
+  // поздний ответ не должен прийти на другой шаг
   const suggestStepRef = useRef(state.step)
   useEffect(() => {
     if (suggestStepRef.current === state.step) return
     suggestStepRef.current = state.step
     suggestAbort.current?.abort()
     setThinking(false)
-    setCareReply(null)
+    setNote(null)
+    setHelp(null)
   }, [state.step])
-  async function suggest() {
+  const suggest = usePress(async () => {
     if (thinking) return // кнопка остаётся доступной (фокус клавиатуры не теряется), повторное нажатие не шлёт запрос
     hapticThreshold()
     setNudge(false)
-    setCareReply(null)
+    setNote(null)
     const typed = custom.trim()
-    const local = () => suggestStep(state.sphere, state.blocker, typed || state.firstStep)
-    if (typed.length < 3 || stepsFor(state.sphere, state.blocker).includes(typed)) {
+    if (trouble(typed)) return
+    if (!breakable(typed) || stepsFor(state.sphere, state.blocker).includes(typed)) {
       catReact('happy', 'wave', 700)
-      setCustom(local())
+      setCustom(suggestStep(state.sphere, state.blocker, typed || state.firstStep))
       return
     }
     suggestAbort.current?.abort()
@@ -244,24 +269,24 @@ export function FirstRun() {
     suggestAbort.current = ctrl
     setThinking(true)
     setReact({ face: 'focused', action: 'think' })
-    const answer = await firstStepFor(
-      typed,
-      { sphere: SPHERES.find((x) => x.key === state.sphere)?.label, blocker: BLOCKERS.find((b) => b.key === state.blocker)?.label },
-      { signal: ctrl.signal },
-    )
+    const got = await askBreak({
+      task: typed,
+      extra: { context: { sphere: SPHERES.find((x) => x.key === state.sphere)?.label, blocker: BLOCKERS.find((b) => b.key === state.blocker)?.label } },
+      signal: ctrl.signal,
+      waitMs: HINT_MS,
+    })
     if (ctrl.signal.aborted) return
     setThinking(false)
     setReact(null)
     // человек за время ожидания поменял поле или ушёл с шага — его текст важнее подсказки
     if (customRef.current.trim() !== typed) return
-    if (answer?.kind === 'care') {
-      setCareReply(answer.reply)
-      setCustom('') // кризисный текст не становится подписью сессии и плана
-      return
-    }
+    if (got.kind === 'care') return setHelp(got.care)
+    // слова человека остаются в поле: чужой шаг вместо них — не подсказка
+    if (got.kind !== 'steps') return setNote(got.kind === 'mood' ? got.reply : UNCLEAR)
     catReact('happy', 'wave', 700)
-    setCustom(answer?.step ?? local())
-  }
+    hinted.current = { title: got.title ?? typed, steps: got.steps }
+    setCustom(got.steps[0].text)
+  })
 
   const buildTimer = useRef(0)
   useEffect(() => () => window.clearTimeout(buildTimer.current), [])
@@ -389,32 +414,63 @@ export function FirstRun() {
     setCustomOpen(true)
     setCustom(own ?? deal.steps[0].text)
   }, [breakMode, step, brk, state.firstStep, steps])
-  const wantsBreak = breakMode && step === STEP_FIRST && !brk && dealText.trim() !== ''
-  async function startBreak() {
-    const t = dealText.trim()
-    if (!breakable(t)) return setBrkNote('Напиши дело чуть подробнее, хотя бы пару слов.')
-    setBrkNote(null)
+  // вернулись на шаг (перезагрузка, «Назад» браузера): написанное своими словами снова в поле (№34)
+  useEffect(() => {
+    if (!ready || step !== STEP_FIRST || brk) return
+    if (breakMode) {
+      const left = readDraft(DEAL_DRAFT)
+      if (left && !dealText) typeDeal(left)
+    } else if (!customOpen) {
+      const own = readDraft(STEP_DRAFT) || (state.firstStep && !steps.includes(state.firstStep) ? state.firstStep : '')
+      if (!own) return
+      setCustom(own)
+      setCustomOpen(true)
+    }
+    // только при входе на шаг: дальше поле ведёт сам человек
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, step, breakMode])
+  /** своё дело в поле — оно и выбрано: вариант ниже больше не горит. Выбрали вариант — слова в поле остаются на месте */
+  function typeDeal(v: string) {
+    setDealText(v)
+    saveDraft(DEAL_DRAFT, v)
+    setNote(null)
+    setNudge(false)
+    setPickedStep(false)
+    setCustomOpen(false)
+    if (v.trim() && state.firstStep) update({ firstStep: null })
+  }
+  const wantsBreak = breakMode && step === STEP_FIRST && !brk && dealText.trim() !== '' && !state.firstStep
+  // в поле несколько дел (вставленный список): возьмём первое, остальные ждут в «Делах» (№67)
+  const dealList = step !== STEP_FIRST || brk ? 1 : wantsBreak ? inField(dealText, listOf).length : customOpen ? inField(custom, listOf).length : 1
+  const startBreak = usePress(async () => {
+    if (trouble(dealText)) return
+    // вставленный список: первое дело разламываем, остальные ждут в «Делах» (№67)
+    const [t, ...rest] = inField(dealText, listOf)
+    if (!breakable(t)) return setNote('Напиши дело чуть подробнее, хотя бы пару слов.')
+    if (rest.length) {
+      upsertDeals(rest)
+      typeDeal(t)
+    }
+    setNote(null)
     setNudge(false)
     setBrk({ task: t, steps: null, done: false })
-    try {
-      const r = await fetch('/api/breakdown', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ task: t }) })
-      const data = (r.ok ? await r.json() : null) as { steps?: string[] | null; minutes?: (number | null)[]; source?: string; title?: string; unclear?: boolean } | null
-      const list = data && !data.unclear && data.source !== 'fallback' ? (data.steps ?? []).filter(Boolean) : []
-      if (!list.length) throw new Error('no steps')
-      // дело из базы, написанное с опечаткой, — правильным названием (как в Фокусе)
-      const title = data?.title ?? t
-      setBrk({ task: title, steps: list, done: false })
-      upsertDeal(title, list.map((text, i) => ({ text, minutes: data?.minutes?.[i] ?? undefined })))
-      try {
-        sessionStorage.setItem(ONB_BREAK_KEY, title)
-      } catch {
-        /* приватный режим — после перезагрузки дело придётся вписать снова */
-      }
-    } catch {
+    // то же разламывание, что в Фокусе: без сети и без нейросети план собирает телефон (lib/break-client.ts)
+    const got = await askBreak({ task: t })
+    if (got.kind !== 'steps') {
       setBrk(null)
-      setBrkNote('Не понял дело. Напиши чуть подробнее или выбери шаг ниже.')
+      return got.kind === 'care' ? setHelp(got.care) : setNote(got.kind === 'mood' ? got.reply : UNCLEAR)
     }
-  }
+    // дело из базы, написанное с опечаткой, — правильным названием (как в Фокусе)
+    const title = got.title ?? t
+    setBrk({ task: title, steps: got.steps.map((s) => s.text), done: false })
+    upsertDeal(title, got.steps)
+    clearDraft(DEAL_DRAFT)
+    try {
+      sessionStorage.setItem(ONB_BREAK_KEY, title)
+    } catch {
+      /* приватный режим — после перезагрузки дело придётся вписать снова */
+    }
+  })
   const chosenStep = customOpen ? custom.trim() : state.firstStep
   const sphere = SPHERES.find((x) => x.key === state.sphere)
   const hanging = HANGING.find((h) => h.key === state.hanging)
@@ -437,6 +493,7 @@ export function FirstRun() {
   // двойной клик по «Продолжить» пролетал через шаг: на шаге выбора дела выбор уже предзаполнен, и второй клик сразу
   // уводил дальше — вопрос «с чего начнём» человек так и не видел. Пока слайд въезжает, клики не считаются.
   const lastGoRef = useRef(0)
+  const moodSaid = useRef('')
   function next() {
     if (building || clock() - lastGoRef.current < 400) return
     if (thinking) cancelSuggest() // ушли с шага — поздняя подсказка ничего не перезапишет
@@ -450,8 +507,24 @@ export function FirstRun() {
     if (toFirst && (!state.firstStep || !steps.includes(state.firstStep))) {
       update({ firstStep: defaultStep(state.sphere, state.blocker) })
     }
-    if (step === STEP_FIRST && customOpen && custom.trim()) {
-      update({ firstStep: custom.trim() })
+    if (step === STEP_FIRST && customOpen) {
+      if (trouble(custom)) return
+      const [own, ...rest] = brk ? [custom.trim()] : inField(custom, listOf)
+      // чувство — не шаг на две минуты: сначала кот отвечает. Ещё раз то же самое — значит, так и нужно (как в Фокусе)
+      const mood = brk || moodSaid.current === own ? null : feelingOf(own)
+      if (mood) {
+        moodSaid.current = own
+        return setNote(mood)
+      }
+      upsertDeals(rest)
+      setCustom(own)
+      // шаг подсказан из плана для своего дела: само дело ложится в «Дела», даже если шаг человек потом поправил
+      const plan = hinted.current
+      if (plan) {
+        const [first, ...later] = plan.steps
+        upsertDeal(plan.title, sameIdea(first.text, own) ? [{ ...first, text: own }, ...later] : plan.steps)
+      }
+      update({ firstStep: own })
     }
     lastGoRef.current = clock()
     setHop(true)
@@ -473,6 +546,10 @@ export function FirstRun() {
     go(step + 1)
   }
 
+  // правила нужны только своим словам: вопросы с вариантами их не ждут
+  const nextOwn = usePress(next)
+  const goOn = () => (step === STEP_FIRST && customOpen ? nextOwn() : next())
+
   // Модель клавиатуры radiogroup (ARIA APG): стрелки двигают фокус И выбор,
   // Tab входит в группу одной точкой (roving tabindex ниже, в Option)
   function onRadioKeys(e: React.KeyboardEvent<HTMLDivElement>) {
@@ -490,9 +567,9 @@ export function FirstRun() {
     next.click()
   }
 
-  function begin() {
-    if (leavingRef.current) return
+  const begin = usePress(() => {
     const label = chosenStep || steps[0]
+    if (leavingRef.current || trouble(label)) return
     leavingRef.current = true
     setLeaving(true)
     // меню прячем ещё до перехода: страница Фокуса монтируется не в том же кадре, что новый адрес, и меню успевало
@@ -500,16 +577,10 @@ export function FirstRun() {
     document.body.dataset.focusImmersive = 'true'
     // в память, но не в состояние: новое состояние запустило бы синхронизацию адреса посреди перехода
     writeOnboarding({ ...state, step: LAST_STEP, firstStep: label })
+    clearDraft(STEP_DRAFT)
+    clearDraft(DEAL_DRAFT)
     // from=onb + ответы: финал первой сессии ведёт на «Как было?» (/app/start/after), а не сразу домой
-    const params = new URLSearchParams({
-      step: label,
-      d: String(FIRST_MINUTES),
-      auto: '1',
-      from: 'onb',
-    })
-    if (state.motive) params.set('m', state.motive)
-    if (state.blocker) params.set('b', state.blocker)
-    if (state.sphere) params.set('s', state.sphere)
+    const href = focusHref(label, { d: FIRST_MINUTES, auto: 1, from: 'onb', m: state.motive, b: state.blocker, s: state.sphere })
     // Пропуск автостарта: auto=1 срабатывает, только если его выдала эта кнопка. Иначе чужая ссылка
     // /app/session?step=…&auto=1 сама запускала сессию и записывала свой текст в старты — а старты уходят
     // в промпт напарника при каждом разговоре (components/focus-session.tsx, AUTO_START_KEY).
@@ -520,15 +591,16 @@ export function FirstRun() {
     }
     // кот из карточки договора перелетает в центр старта (lib/view-transition.ts)
     navigateWithTransition(
-      () => router.push(withAttribution(`/app/session?${params.toString()}`, window.location.search)),
+      () => router.push(withAttribution(href, window.location.search)),
       'session',
     )
-  }
+  })
 
   // Что говорит кот и с каким лицом — реакция на выбор, а не статичный текст. Тексты — документ владельца 10.11
   let line = ''
   let face: MascotExpression = 'calm'
-  if (step === STEP_SPHERE) {
+  if (help) line = help.line
+  else if (step === STEP_SPHERE) {
     line = nudge
       ? 'Выбери любой вариант — *ошибиться нельзя*.'
       : sphere
@@ -571,6 +643,8 @@ export function FirstRun() {
   } else if (step === STEP_FIRST) {
     line = nudge
       ? 'Напиши хоть одно слово — *этого хватит*.'
+      : dealList > 1
+      ? takeLine(dealList)
       : pickedStep && !customOpen && state.firstStep
         ? `Беру: «${state.firstStep}». *${FIRST_MINUTES} минут* хватит.`
         : `Давай найдём самый маленький кусочек. Такой, чтобы на него хватило ${FIRST_MINUTES} минут. Выбери или напиши свой.${state.blocker === 'tired' ? ' Можно ещё меньше.' : ''}`
@@ -624,7 +698,8 @@ export function FirstRun() {
           <button
             type="button"
             onClick={() => {
-              if (step === 1) router.push(withAttribution('/', window.location.search))
+              if (help) closeHelp()
+              else if (step === 1) router.push(withAttribution('/', window.location.search))
               // предыдущий вопрос уже есть в истории — уходим на него, а не плодим новую запись
               else if (pushedRef.current > 0) window.history.back()
               else {
@@ -675,23 +750,23 @@ export function FirstRun() {
       {/* Кот — один на всё знакомство (одна кукла, не пересоздаётся): на вопросах слева от пузыря, на договоре
           переезжает в центр и растёт. Уходящие ответы закреплены внутри этого же блока — не прыгают, когда
           меняется шапка */}
-      <div className={`relative flex min-h-full shrink-0 flex-col ${step === LAST_STEP ? 'justify-center' : ''}`}>
+      <div className={`relative flex min-h-full shrink-0 flex-col ${step === LAST_STEP && !help ? 'justify-center' : ''}`}>
       {step >= 1 && step <= LAST_STEP && (
         <CatAsks
           line={line}
-          face={step === LAST_STEP ? 'calm' : react && !building ? react.face : hop && !building ? 'happy' : face}
-          action={react && !building ? react.action : undefined}
-          nudge={nudge}
-          hop={hop && !building}
+          face={step === LAST_STEP || help ? 'calm' : react && !building ? react.face : hop && !building ? 'happy' : face}
+          action={react && !building && !help ? react.action : undefined}
+          nudge={nudge && !help}
+          hop={hop && !building && !help}
           think={building}
-          step={building ? step + 0.5 : step}
-          commit={step === LAST_STEP}
+          step={help ? 0 : building ? step + 0.5 : step}
+          commit={step === LAST_STEP && !help}
           hideBubble={!ready}
           awake={breakMode && step === STEP_FIRST && !!brk && !brk.done}
         />
       )}
       {/* до чтения адреса вариантов нет вовсе — иначе на ссылке на середину на кадр мелькал первый вопрос */}
-      {ready && (
+      {ready && !help && (
       <AnimatePresence mode="popLayout" initial={false}>
         <motion.div
           key={building ? 'build' : step}
@@ -701,7 +776,7 @@ export function FirstRun() {
           {building && (
             <BuildList
               rows={[
-                `Шаг на 2 минуты: ${chosenStep || steps[0]}`,
+                `Шаг на 2 минуты: ${trimLabel(chosenStep || steps[0], 90)}`,
                 blocker ? `Приём против «${blocker.label}»` : 'Приём под твою помеху',
                 motive
                   ? `Неделя маленьких стартов — ради «${motive.label.charAt(0).toLowerCase()}${motive.label.slice(1)}»`
@@ -710,7 +785,7 @@ export function FirstRun() {
             />
           )}
           {!building && step === STEP_FIGURE && <FigureCard caption={cost?.monthly ? COST_CAPTION : null} bundle={bundle} />}
-          {!building && step === STEP_PLAN && <PlanCard state={state} step={chosenStep || steps[0]} />}
+          {!building && step === STEP_PLAN && <PlanCard state={state} step={trimLabel(chosenStep || steps[0], 120)} />}
           {!building && ((step >= STEP_SPHERE && step <= STEP_COST) || step === STEP_FIRST) && (
             <>
               <div
@@ -891,26 +966,19 @@ export function FirstRun() {
                     {/* своё дело первой строкой: впиши — кот разломает (поле как на Доме) */}
                     <input
                       value={dealText}
-                      onChange={(e) => {
-                        setDealText(e.target.value)
-                        setBrkNote(null)
-                        setNudge(false)
-                        if (e.target.value.trim()) {
-                          setPickedStep(false)
-                          setCustomOpen(false)
-                          update({ firstStep: null })
-                        }
-                      }}
+                      onChange={(e) => typeDeal(e.target.value)}
+                      onPaste={(e) => pasteInto(e, typeDeal)}
+                      // вернулись в поле со своими словами — снова выбраны они, а не вариант ниже
+                      onFocus={() => dealText.trim() && state.firstStep && typeDeal(dealText)}
                       onKeyDown={(e) => {
-                        if (e.key === 'Enter' && !e.nativeEvent.isComposing && dealText.trim()) void startBreak()
+                        if (e.key === 'Enter' && !e.nativeEvent.isComposing && dealText.trim()) startBreak()
                       }}
                       enterKeyHint="go"
-                      maxLength={120}
                       aria-label="Своё дело"
                       placeholder="Вписать своё дело"
                       className="field"
                     />
-                    {brkNote && <p role="status" className="px-1 text-[15px] leading-snug text-foreground/90">{brkNote}</p>}
+                    {note && <FieldNote text={note} />}
                     {steps.map((s, i) => (
                       <Option
                         key={s}
@@ -918,15 +986,15 @@ export function FirstRun() {
                         icon={Sparkles}
                         hue={OPTION_HUES[i % OPTION_HUES.length]}
                         label={s}
-                        selected={!dealText.trim() && state.firstStep === s}
+                        selected={state.firstStep === s}
                         onSelect={() => {
-                          if (state.firstStep !== s || dealText.trim()) {
+                          if (state.firstStep !== s) {
                             hapticThreshold()
                             catReact('happy', 'wave', 700)
                           }
                           setNudge(false)
-                          setDealText('')
-                          setBrkNote(null)
+                          clearDraft(DEAL_DRAFT)
+                          setNote(null)
                           setCustomOpen(false)
                           setPickedStep(true)
                           update({ firstStep: s })
@@ -951,6 +1019,7 @@ export function FirstRun() {
                             catReact('happy', 'wave', 700)
                           }
                           setNudge(false)
+                          clearDraft(STEP_DRAFT)
                           setCustomOpen(false)
                           setPickedStep(true)
                           update({ firstStep: s })
@@ -962,15 +1031,21 @@ export function FirstRun() {
                         autoFocus
                         value={custom}
                         onChange={(e) => {
-                          if (thinking || careReply) cancelSuggest()
+                          if (thinking || note) cancelSuggest()
                           setCustom(e.target.value)
+                          saveDraft(STEP_DRAFT, e.target.value)
                           setNudge(false)
                         }}
+                        onPaste={(e) =>
+                          pasteInto(e, (v) => {
+                            setCustom(v)
+                            saveDraft(STEP_DRAFT, v)
+                          })
+                        }
                         onKeyDown={(e) => {
-                          if (e.key === 'Enter' && !e.nativeEvent.isComposing && custom.trim()) next()
+                          if (e.key === 'Enter' && !e.nativeEvent.isComposing && custom.trim()) goOn()
                         }}
                         enterKeyHint="next"
-                        maxLength={80}
                         aria-label="Свой первый шаг"
                         placeholder="Например: открыть черновик"
                         className="field"
@@ -982,6 +1057,7 @@ export function FirstRun() {
                         selected={false}
                         onSelect={() => {
                           setCustomOpen(true)
+                          saveDraft(STEP_DRAFT, custom)
                           setNudge(false)
                         }}
                       />
@@ -998,10 +1074,8 @@ export function FirstRun() {
                       {thinking ? 'Думаю…' : 'Подскажи'}
                     </button>
                     )}
-                    {/* живая область стоит в разметке всегда: экранный диктор читает и «Думаю…», и бережный ответ */}
-                    <p role="status" className={careReply ? 'text-[15px] leading-snug text-foreground/90' : 'sr-only'}>
-                      {careReply ?? (thinking ? 'Думаю…' : '')}
-                    </p>
+                    {/* живая область стоит в разметке всегда: экранный диктор читает и «Думаю…», и слова кота */}
+                    <FieldNote text={note ?? (thinking ? 'Думаю…' : '')} hidden={!note} />
                   </>
                 )}
               </div>
@@ -1025,15 +1099,17 @@ export function FirstRun() {
 
       {/* Главное действие — всегда в одной точке у большого пальца */}
       <div className="thumb-cta vt-cta fixed inset-x-0 bottom-0 z-40 mx-auto w-full max-w-md px-4 pb-[max(1.125rem,var(--sab))]">
-        {step === LAST_STEP ? (
+        {help ? (
+          <CareHelp calls={help.calls} onBack={closeHelp} />
+        ) : step === LAST_STEP ? (
           <HoldToStart onComplete={begin} busy={leaving} />
         ) : (
           <button
             type="button"
             onClick={() => {
-              if (wantsBreak) void startBreak()
+              if (wantsBreak) startBreak()
               else if (breakMode && step === STEP_FIRST && brk && !brk.done) return
-              else next()
+              else goOn()
             }}
             onTouchStart={() => {}}
             data-idle={(canContinue || wantsBreak) && !building && !(breakMode && step === STEP_FIRST && brk && !brk.done) ? undefined : ''}
@@ -1050,159 +1126,12 @@ export function FirstRun() {
   )
 }
 
-/**
- * Кот слева, вопрос в пузыре справа (раскладка Duolingo). layoutId общий с
- * приветствием — кот не исчезает, а переезжает: одно существо, один разговор.
- */
-export function CatAsks({
-  line,
-  face,
-  nudge,
-  hop,
-  think = false,
-  action,
-  step,
-  commit,
-  hideBubble = false,
-  awake = false,
-}: {
-  hideBubble?: boolean
-  /** на удар по полену кот смотрит, не моргая (как в Фокусе) */
-  awake?: boolean
-  line: string
-  face: MascotExpression
-  nudge: boolean
-  hop: boolean
-  think?: boolean
-  action?: MascotAction
-  step: number
-  commit: boolean
-}) {
-  const reduce = useReducedMotion()
-  const move = { layout: { duration: reduce ? 0 : 0.6, ease: [0.65, 0, 0.35, 1] as const } }
+/** Слова кота под полем: чувство вместо дела, непонятное дело */
+function FieldNote({ text, hidden = false }: { text: string; hidden?: boolean }) {
   return (
-    <div className={commit ? 'flex flex-col items-center pb-4' : 'flex items-end gap-3 pt-2 [@media(max-height:700px)]:pt-0'}>
-      <motion.div
-        layout
-        data-onb-cat
-        className="vt-cat relative z-10 shrink-0"
-        animate={nudge ? { rotate: [0, -6, 5, -3, 0] } : { rotate: 0 }}
-        transition={{ duration: 0.5, ...move }}
-      >
-        <MascotSvg
-          expression={face}
-          action={think ? 'think' : action ?? (hop ? 'wave' : 'idle')}
-          size={148}
-          awake={awake}
-          className={commit ? 'size-[148px]' : 'size-[104px]'}
-          label={commit ? 'Напарник готов' : 'Напарник'}
-        />
-      </motion.div>
-      <AnimatePresence initial={false} mode="popLayout">
-      {!commit && (
-      <motion.div
-        key="bubble"
-        exit={{ opacity: 0, transition: { duration: 0.14 } }}
-        className={`relative mb-3 min-h-[3.5rem] flex-1 [@media(max-height:700px)]:mb-1 ${hideBubble ? 'invisible' : ''}`}
-      >
-        {/* новый вопрос — новый пузырь: старый гаснет, новый «выпрыгивает» от кота, как у Duolingo */}
-        <AnimatePresence mode="popLayout" initial={false}>
-        <motion.div
-          key={step}
-          initial={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.82 }}
-          animate={{ opacity: 1, scale: 1 }}
-          exit={{ opacity: 0, transition: { duration: 0.12 } }}
-          transition={reduce ? { duration: 0.15 } : { type: 'spring', stiffness: 520, damping: 30, delay: 0.12 }}
-          style={{ transformOrigin: '0% 100%' }}
-          data-onb-bubble
-          className="glass-hearthside min-h-[3.5rem] rounded-2xl rounded-bl-sm px-4 py-3 [@media(max-height:700px)]:py-2"
-        >
-        <AnimatePresence mode="wait" initial={false}>
-          <motion.p
-            key={line}
-            initial={{ opacity: 0, y: 4 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -4 }}
-            transition={{ duration: 0.16 }}
-            aria-live="polite"
-            className="text-[16px] font-medium leading-snug text-secondary-foreground"
-          >
-            <EmphasisText text={line} />
-          </motion.p>
-        </AnimatePresence>
-        </motion.div>
-        </AnimatePresence>
-      </motion.div>
-      )}
-      </AnimatePresence>
-    </div>
-  )
-}
-
-/**
- * Карточка-вариант: крупная (56px), иконка слева, галочка справа у
- * выбранной — выбор читается не только цветом. Нажатие проседает на 2px,
- * как у главной кнопки: один физический язык на весь продукт.
- */
-// Свой оттенок у каждого варианта (Duolingo, Brilliant: цветные иконки, а не серые контурные «как в настройках»).
-// Тёплые и холодные вперемешку, лайм не берём — он за выбором и главной кнопкой
-export const OPTION_HUES = [65, 205, 330, 150, 265, 25]
-
-export function Option({
-  icon: Icon,
-  label,
-  selected,
-  onSelect,
-  hue,
-  firstTab = false,
-}: {
-  icon: LucideIcon
-  label: string
-  selected: boolean
-  onSelect: () => void
-  /** оттенок плитки иконки (oklch hue); без него — нейтральная плитка */
-  hue?: number
-  /** Точка входа Tab, пока ничего не выбрано (roving tabindex) */
-  firstTab?: boolean
-}) {
-  return (
-    <button
-      type="button"
-      role="radio"
-      aria-checked={selected}
-      tabIndex={selected || firstTab ? 0 : -1}
-      onClick={onSelect}
-      onTouchStart={() => {}}
-      data-selected={selected ? '' : undefined}
-      className="option-card flex min-h-14 w-full shrink-0 items-center gap-2.5 rounded-2xl px-3.5 py-3 text-left"
-    >
-      {/* плитка 32×32 своего оттенка; у выбранного цвет ярче и плотнее */}
-      <span
-        aria-hidden="true"
-        className="flex size-8 shrink-0 items-center justify-center rounded-[10px] transition-colors duration-200"
-        style={
-          hue === undefined
-            ? { background: 'oklch(1 0 0 / 0.07)', color: 'oklch(0.75 0.01 250)' }
-            : {
-                background: `oklch(${selected ? 0.8 : 0.72} 0.12 ${hue} / ${selected ? 0.3 : 0.16})`,
-                color: `oklch(${selected ? 0.93 : 0.85} ${selected ? 0.14 : 0.12} ${hue})`,
-              }
-        }
-      >
-        <Icon className="size-[18px]" strokeWidth={2.2} />
-      </span>
-      <span className={`flex-1 text-base font-semibold ${selected ? 'text-primary' : 'text-foreground'}`}>
-        {label}
-      </span>
-      <span
-        aria-hidden="true"
-        className={`flex size-6 shrink-0 items-center justify-center rounded-full border-2 transition-all duration-150 ${
-          selected ? 'scale-100 border-primary bg-primary' : 'scale-90 border-foreground/20'
-        } motion-reduce:transition-none motion-reduce:transform-none`}
-      >
-        {selected && <Check className="size-3.5 text-primary-foreground" strokeWidth={3.5} />}
-      </span>
-    </button>
+    <p role="status" className={hidden ? 'sr-only' : 'px-1 text-[15px] leading-snug text-foreground/90'}>
+      <EmphasisText text={text} />
+    </p>
   )
 }
 

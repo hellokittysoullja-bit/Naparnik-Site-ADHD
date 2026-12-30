@@ -1924,6 +1924,25 @@ html:not([data-focus-left]) [data-pre-timer] {
 [data-pre-timer]:empty::before {
   content: var(--focus-left, "");
 }
+/* на паузе — две чёрточки вместо минут; время вышло и кот ждёт ответа — точка, как «есть новое» у Мира (№6) */
+[data-timer="pause"]::before,
+html[data-focus-left="pause"] [data-pre-timer]::before {
+  content: "";
+  display: block;
+  width: 7px;
+  height: 8px;
+  margin: 4px 1px;
+  background: linear-gradient(90deg, currentColor 0 2.5px, transparent 2.5px 4.5px, currentColor 4.5px);
+}
+[data-timer="up"],
+html[data-focus-left="up"] [data-pre-timer] {
+  top: -0.25rem;
+  right: -0.25rem;
+  width: 0.5rem;
+  height: 0.5rem;
+  padding: 0;
+  box-shadow: 0 0 6px color-mix(in oklch, var(--primary) 80%, transparent);
+}
 /* строка над кнопкой — те же размеры, что у <p> в home-camp.tsx */
 #home-hint:empty::before {
   content: var(--home-hint, "");

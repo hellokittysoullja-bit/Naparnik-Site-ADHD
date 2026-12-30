@@ -18,6 +18,7 @@ import {
   peekStarts,
 } from '@/lib/memory'
 import { useClientMount } from '@/hooks/use-client-mount'
+import { trimLabel } from '@/lib/utils'
 import {
   drawFind,
   ISLAND_ELEMENT_NAMES,
@@ -131,7 +132,8 @@ const ISLAND_PREPAINT_CSS = [
   }),
 ].join("")
 
-export function Island() {
+/** `reread` меняется — остров перечитывает память (вернули копию); `children` — последним в колонке */
+export function Island({ reread = 0, children }: { reread?: number; children?: React.ReactNode }) {
   // Мерцание звёзд/воды/ореола редкой находки — CSS (.sv-pulse), не SMIL: SMIL считается в главном потоке и
   // перерисовывает весь остров на каждом шаге (15.11). При «уменьшении движения» класс просто не ставится — как
   // раньше не рендерился <animate>.
@@ -174,7 +176,7 @@ export function Island() {
       await markWorldSeen()
     }
     load()
-  }, [])
+  }, [reread])
 
   const count = starts?.length ?? 0
   const today = todayKey()
@@ -198,7 +200,7 @@ export function Island() {
           name: landmarks[i].name,
           rarity: 'landmark',
           date: start.date,
-          label: start.label,
+          label: trimLabel(start.label, 120),
           isNewToday: i === newLandmarkIndex,
         })
       } else {
@@ -210,7 +212,7 @@ export function Island() {
             name: find.name,
             rarity: find.rarity,
             date: start.date,
-            label: start.label,
+            label: trimLabel(start.label, 120),
             isNewToday: find.startId === newFindStartId,
           })
         }
@@ -534,6 +536,7 @@ export function Island() {
           {rareCount > 0 ? ` · редких находок: ${rareCount}` : ''}. Это число только растёт.
         </p>
       )}
+      {children}
     </div>
   )
 }

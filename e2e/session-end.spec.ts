@@ -79,6 +79,18 @@ test('«Сделаю позже» посреди сессии: без дерев
   await expect(page.getByText('Убраться', { exact: true })).toBeVisible()
 })
 
+test('вместо дела стояло «дело»: отложили — минуты помнятся, а карточки-заглушки в «Делах» нет (№64)', async ({ page }) => {
+  const now = Date.now()
+  await open(page, 0, { 'naparnik:activeSession': { startedAt: now - 12 * 60_000, minutes: 25, task: 'дело', startId: 's1' } })
+  await page.getByRole('button', { name: 'Сделаю позже' }).click()
+  await expect(page.getByRole('heading', { name: 'Отложили.' })).toBeVisible()
+  await expect(page.getByText('12 минут работы уже есть, я это помню. Вернёшься, когда захочешь.')).toBeVisible()
+  await expect(page.getByRole('link', { name: /ждёт/ })).toHaveCount(0)
+  await page.goto('/app/deals')
+  await expect(page.getByText('Убраться', { exact: true })).toBeVisible()
+  expect(await page.evaluate(() => (JSON.parse(localStorage.getItem('naparnik:deals')!) as { title: string }[]).map((d) => d.title))).toEqual(['Убраться'])
+})
+
 for (const [w, h, sat] of [[360, 560, 0], [362, 730, 52], [390, 664, 0], [390, 844, 47], [430, 932, 0]] as const)
   test(`${w}×${h}: все кнопки конца сессии видны и над меню`, async ({ page }) => {
     await page.setViewportSize({ width: w, height: h })

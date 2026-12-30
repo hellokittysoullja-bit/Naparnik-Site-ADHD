@@ -17,7 +17,7 @@ import { fitConversation } from '../prompt/context-budget'
 import { CHAT_SYSTEM, FOCUS_CHAT_SYSTEM, situation } from '../prompt/tasks/chat'
 import { memoryInput, savePlanInput, tools } from '../tools/catalog'
 import { DEVICE_REFUSED } from '../channels/web'
-import { GREETS, type ClaimKind } from '../guards/output'
+import { GREETS, claimKinds, type ClaimKind } from '../guards/output'
 
 type Part = TextStreamPart<ToolSet>
 
@@ -90,6 +90,8 @@ export async function chatTurn(input: {
   withoutTools?: readonly string[]
   /** канал сам знает, подключены ли напоминания (бот — всегда да); у сайта это сообщает устройство */
   reminders?: 'on' | 'off'
+  /** что бот уже обещал и когда («завтра в 10:00: «Позвонить врачу»») — его расписание, чтобы кот не называл другого времени */
+  promised?: readonly string[]
   signal?: AbortSignal
 }): Promise<ReadableStream<TextStreamPart<ToolSet>>> {
   const snapshot = await prefetchWithin(input.memory, input.ctx)
@@ -108,7 +110,7 @@ export async function chatTurn(input: {
     memory: renderMemory(snapshot),
     summary: summary.block,
     skills: renderSkills(snapshot, input.userTexts.at(-1) ?? ''),
-    situation: situation(input.clientHour, input.reminders, input.ctx.channel === 'telegram' ? 'telegram' : undefined),
+    situation: situation(input.clientHour, input.reminders, input.ctx.channel === 'telegram' ? 'telegram' : undefined, input.promised),
     knowledge: renderKnowledge(cards),
     plan: planned?.render(plan),
     library: renderLibrary(passages),
@@ -128,6 +130,7 @@ export async function chatTurn(input: {
   const channelHasNoMemory = input.withoutTools?.includes('memory') === true && explicitMemoryAsk(last) && memoryAskTool(last, lastCatText(input.conversation)) === 'memory'
   const noMemoryTool = unstorable || nothing || channelHasNoMemory
   const note = channelHasNoMemory ? CHANNEL_NO_MEMORY_NOTE : unstorable ? UNSTORABLE_NOTE : nothing ? NOTHING_TO_FORGET_NOTE : null
+  const calling = input.reminders === 'on'
   const allTools = Object.fromEntries(Object.entries(tools.forTask('chat')).filter(([name]) => !input.withoutTools?.includes(name)))
   // обязательным может быть только инструмент, который у канала есть (у бота нет памяти, но план он сохраняет)
   const available = (name: 'memory' | 'savePlan') => (name in allTools ? name : undefined)
@@ -152,7 +155,11 @@ export async function chatTurn(input: {
     echoExtra: [...memoryWords(snapshot), ...summary.lines.map((l) => l.text)],
     toolCheck: memoryToolCheck({ facts: snapshot?.facts?.length ?? 0, userTexts: input.userTexts, factTexts: snapshot?.facts?.map((f) => f.text) }),
     // «забыл/запомнил/сохранил» — только если это правда случилось: в этом ответе или в автокруге после инструмента
-    claims: { unlocks: CLAIM_UNLOCKS, fromStart: actedSinceUser(input.conversation) },
+    // «напомню / напишу первым» — только если бот правда позовёт: напоминания подключены и обещанное стоит (№165)
+    claims: {
+      unlocks: claimUnlocks(calling),
+      fromStart: [...actedSinceUser(input.conversation, calling), ...(calling ? ['offer' as const] : []), ...(calling && (snapshot?.plan || input.promised?.length) ? ['call' as const] : [])],
+    },
     // здороваться — только в начале разговора или в ответ на приветствие (правило владельца 12.11; модели
     // здоровались посреди разговора вопреки промпту — набор задач)
     noGreeting: input.conversation.some((m) => m.role === 'assistant') && !GREETS.test(input.userTexts.at(-1) ?? ''),
@@ -169,7 +176,9 @@ export async function chatTurn(input: {
             : available(memoryAskTool(last, lastCatText(input.conversation)))
           : acceptsStart(input.userTexts.at(-1) ?? '', lastCatText(input.conversation))
             ? 'startFocus'
-            : undefined,
+            : calling && acceptsCall(last, lastCatText(input.conversation))
+              ? available('savePlan')
+              : undefined,
     ...TURN_LIMITS,
     signal: input.signal,
   })
@@ -245,7 +254,7 @@ export function lastCatText(conversation: readonly ModelMessage[]): string {
 }
 
 const START_OFFER = /(?:готов[аы]?|начн[её]м|начинаем|попробуем|погнали|поехали|запускаем|стартуем|сядем)\s*[?!.]*\s*$/iu
-const YES = /^(?:ну\s+)?(?:да|ага|ок(?:ей)?|okay|ok|давай|готов[аы]?|погнали|поехали|го|можно|начинаем|начнём|начнем|хорошо|ладно)(?=$|[\s,.!])/iu
+const YES = /^(?:ну\s+)?(?:да|ага|угу|ок(?:ей)?|okay|ok|давай|готов[аы]?|погнали|поехали|го|можно|начинаем|начнём|начнем|хорошо|ладно|конечно|хочу|ид[её]т|договорились|супер|отлично|пожалуйста)(?=$|[\s,.!])/iu
 const NOT_NOW = /(?:^|[\s,])(?:не|нет|потом|позже|завтра|подожди|стоп|сначала)(?=$|[\s,.!?])|\?/iu
 
 /**
@@ -258,11 +267,28 @@ export function acceptsStart(userText: string, catText: string): boolean {
   return YES.test(t) && !NOT_NOW.test(t)
 }
 
-/** какой инструмент делает правдой какое заявление: память — «забыл/запомнил» и «записал», план — только «записал» */
-const CLAIM_UNLOCKS: Readonly<Record<string, readonly ClaimKind[]>> = { memory: ['memory', 'save'], savePlan: ['save'] }
+/**
+ * «Напомнить тебе завтра в 10?» → «да, давай»: напоминание ставит план, одних слов мало. Без этого человек соглашался, кот
+ * отвечал «хорошо», и ничего не приходило
+ */
+export function acceptsCall(userText: string, catText: string): boolean {
+  const t = userText.trim()
+  if (!t || t.length > 60 || !YES.test(t) || /(?:^|[\s,])(?:не|нет|подожди|стоп)(?=$|[\s,.!?])|\?/iu.test(t)) return false
+  return claimKinds(catText).has('offer')
+}
+
+/**
+ * Какой инструмент делает правдой какое заявление: память — «забыл/запомнил» и «записал», план — «записал», а если бот
+ * умеет звать (calling), то и «напишу завтра в 10»: план уходит ему сразу
+ */
+const claimUnlocks = (calling: boolean): Readonly<Record<string, readonly ClaimKind[]>> => ({
+  memory: ['memory', 'save'],
+  savePlan: calling ? ['save', 'call'] : ['save'],
+})
 
 /** Что уже правда после последней реплики человека: результаты инструментов памяти и плана (автокруг клиента) */
-export function actedSinceUser(conversation: readonly ModelMessage[]): ClaimKind[] {
+export function actedSinceUser(conversation: readonly ModelMessage[], calling = false): ClaimKind[] {
+  const unlocks = claimUnlocks(calling)
   let i = conversation.length - 1
   while (i >= 0 && conversation[i].role !== 'user') i--
   const out = new Set<ClaimKind>()
@@ -271,7 +297,7 @@ export function actedSinceUser(conversation: readonly ModelMessage[]): ClaimKind
     for (const p of m.content) {
       // отказ устройства — действия не было
       if (p.type !== 'tool-result' || JSON.stringify(p.output).includes(DEVICE_REFUSED)) continue
-      for (const k of CLAIM_UNLOCKS[p.toolName] ?? []) out.add(k)
+      for (const k of unlocks[p.toolName] ?? []) out.add(k)
     }
   }
   return [...out]

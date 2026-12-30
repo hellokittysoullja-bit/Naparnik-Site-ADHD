@@ -1,10 +1,8 @@
 'use client'
 
 import '@/lib/zod-jitless' // первым — см. файл
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { useRouter } from 'next/navigation'
-import { CRISIS_REPLY } from '@/lib/ai/crisis'
-import { checkInput } from '@/lib/ai/guards/input'
 import { useChat } from '@ai-sdk/react'
 import { DefaultChatTransport, lastAssistantMessageIsCompleteWithToolCalls } from 'ai'
 import { AnimatePresence, motion, motionValue, useReducedMotion, type MotionValue } from 'motion/react'
@@ -28,6 +26,7 @@ import Link from 'next/link'
 import {
   applyMemoryOps,
   buildMemoryContext,
+  memoryForRequest,
   peekAllFacts,
   markSkillsShown,
   getChatMessages,
@@ -41,21 +40,49 @@ import {
   todayKey,
   type MemoryContext,
 } from '@/lib/memory'
-import { scriptedReply } from '@/lib/scripted-companion'
+import { planDate } from '@/lib/when'
+import { focusHref } from '@/lib/deals'
+import { loadSimplePlan } from '@/lib/simple-plan-load'
+import { buildSuggestions } from '@/lib/chat-chips'
+import { fitMessages } from '@/lib/chat-fit'
+import { plainText } from '@/lib/emphasis'
+import { CARE, callsIn } from '@/lib/care-lines'
+import { atTouch, lazyCode } from '@/lib/lazy-part'
+import { post, streamed } from '@/lib/post'
+import { plain, soon } from '@/lib/words'
+import { CallButtons } from '@/components/call-buttons'
 import { archiveMessages, searchArchive } from '@/lib/chat-archive'
 import { RECALL_NONE, rawRecall } from '@/lib/ai/memory/recall-text'
 import { afterSummary, peekSummary, summaryDue, syncSummary } from '@/lib/chat-summary'
-import { peekTgState, refreshTgState } from '@/lib/tg-link'
+import { botCalls, peekTgState, refreshTgState } from '@/lib/tg-link'
 import { TgRemind } from '@/components/tg-remind'
 import { enforceExplicitMemory, hiddenFromModel, pendingUserTurns, purgeForgottenChips, REVIEW_EVERY_TURNS, syncMemory } from '@/lib/memory-sync'
 import { factKey } from '@/lib/ai/memory/fact-key'
 
 const MEMORY_IDLE_MS = 90_000
+/** ни сети, ни правил: слова человека уже в переписке, терять нечего */
+const NO_LINK = 'Связь пропала. Я рядом, а твои слова уже *здесь*. Напиши ещё раз, когда сеть вернётся.'
 import { TOOL_REFUSED, memoryInput, recallInput, rememberFactInput, savePlanInput, startFocusInput, tools } from '@/lib/ai/tools/catalog'
 import { toFactOp } from '@/lib/ai/memory/policy'
 import { coerceToolInput } from '@/lib/ai/tools/registry'
 import { useClientMount } from '@/hooks/use-client-mount'
 import type { UIMessage } from 'ai'
+
+/** что кот отвечает сам, без модели: правила едут следом за первым кадром (lib/words.ts) */
+let talk: typeof import('@/lib/talk') | null = null
+const getTalk = lazyCode(async () => (talk ??= await import('@/lib/talk')))
+/** беда: её кот слышит и тогда, когда сам думает или говорит */
+const isTrouble = (said: string) => Boolean(talk ? talk.helpNow(said) : plain.careOf(said))
+/** На беду — звонок, на просьбу напомнить — правда, умеет ли кто-то позвать: это знает код, а не модель, поэтому ответ стоит
+ *  сразу и без сети (№165). null — отвечает модель */
+function ownAnswer(said: string, before = ''): string | null {
+  if (!talk) return plain.careOf(said)?.line ?? null
+  return talk.helpNow(said, before)?.line ?? talk.aboutReminders(said, botCalls())?.text ?? null
+}
+/** дорога до сервера — одна на всё время экрана */
+const useTransport = (options: ConstructorParameters<typeof DefaultChatTransport>[0]) => useState(() => new DefaultChatTransport(options))[0]
+/** слова самого человека: без цитаты, на которую он отвечает */
+const ownWords = (m?: UIMessage) => (m?.parts ?? []).map((p) => (p.type === 'text' ? p.text : '')).join(' ').replace(/^> .*\n\n/, '')
 
 type CompanionChatProps = {
   mode: 'companion' | 'focus'
@@ -95,58 +122,6 @@ function formatClock(iso: string): string {
   return CLOCK.format(new Date(iso))
 }
 
-/**
- * #16 · Контекстные быстрые ответы вместо трёх фиксированных.
- *
- * Три вечных чипа («Не могу начать», «Раздроби задачу», «Тяжело сегодня») не
- * попадают в момент: утром с готовым планом человеку нужно не «раздроби», а
- * «поехали»; после недельной паузы — не «тяжело», а способ вернуться без
- * объяснений. По Hick's Law промах по варианту стоит не лишнего чтения, а
- * остановки: для СДВГ-аудитории это выход из приложения.
- *
- * Всегда ровно три (Хик), и первый — самый вероятный в этот момент.
- */
-function buildSuggestions(memory: MemoryContext | null, hour: number): string[] {
-  const chips: string[] = []
-  const plan = memory?.plan ?? null
-  const daysAway = memory?.patterns?.daysAway ?? null
-  const totalStarts = memory?.patterns?.totalStarts ?? 0
-
-  // Вернулся после паузы — это главный контекст, важнее времени суток.
-  // Возврат без объяснений и без стыда: ровно то, чего проект не делает.
-  if (daysAway !== null && daysAway >= 3) {
-    chips.push('Меня не было — начнём заново')
-  }
-
-  // Есть незакрытый план: первый шаг уже сформулирован, нужен только толчок.
-  if (plan?.firstStep) {
-    chips.push(`Поехали: ${truncateChip(plan.firstStep)}`)
-  } else if (hour >= 20 || hour < 4) {
-    // Вечер — время положить план на утро, а не начинать спринт.
-    chips.push('Положим план на утро')
-  } else {
-    chips.push('Не могу заставить себя начать')
-  }
-
-  if (!plan) chips.push('Раздроби мне задачу')
-  if (hour >= 20 || hour < 4) chips.push('Не могу остановиться и лечь')
-  else chips.push('Просто тяжело сегодня')
-
-  // Новичку нужен самый маленький возможный вход.
-  if (totalStarts === 0) chips.push('С чего вообще начать')
-
-  return Array.from(new Set(chips)).slice(0, 3)
-}
-
-/** Чип должен читаться одним взглядом — длинный первый шаг режем по слову. */
-function truncateChip(s: string): string {
-  const t = s.trim()
-  if (t.length <= 22) return t
-  const cut = t.slice(0, 22)
-  const sp = cut.lastIndexOf(' ')
-  return `${(sp > 10 ? cut.slice(0, sp) : cut).trim()}…`
-}
-
 /** Ярлык дня для разделителя переписки: «Сегодня» / «Вчера» / дата */
 function formatDayLabel(iso: string): string {
   const d = new Date(iso)
@@ -160,6 +135,9 @@ function formatDayLabel(iso: string): string {
 
 /** на реплику без ответа кот отвечает при открытии Дома, если она не старше этого */
 const UNANSWERED_MAX_MS = 12 * 60 * 60_000
+const tooOld = (when?: string) => Boolean(when && Date.now() - Date.parse(when) > UNANSWERED_MAX_MS)
+/** ответ, который кот собрал сам */
+const scripted = (text: string): UIMessage => ({ id: `scripted-${Date.now()}`, role: 'assistant', parts: [{ type: 'text', text }] })
 
 export function CompanionChat({
   mode,
@@ -232,45 +210,49 @@ export function CompanionChat({
     return () => document.removeEventListener('visibilitychange', onBack)
   }, [])
 
-  const { messages, sendMessage, status, addToolOutput, setMessages, regenerate } = useChat({
+  const transport = useTransport({
+    api: '/api/companion',
+    fetch: streamed,
+    body: () => {
+      const memory = memoryRef.current
+      sentFactIdsRef.current = memory?.factIds ?? []
+      // id фактов — внутренняя связь устройства, серверу и модели не нужна
+      // напоминания в боте подключены и включены — кот вправе сказать «напишу в Telegram»
+      const tg = peekTgState()
+      return { mode, memory: memory && memoryForRequest(memory), clientHour: new Date().getHours(), reminders: tg.linked && tg.active ? 'on' : 'off' }
+    },
+    // На сервер — только последние 30 реплик (столько же хранится): в длинном разговоре полная история
+    // упиралась бы в потолок тела запроса (lib/api-guard.ts), и ИИ молча уходил бы в скрипт до перезагрузки
+    prepareSendMessagesRequest: ({ id, messages: all, body, trigger, messageId }) => {
+      const lastUser = [...all].reverse().find((m) => m.role === 'user')
+      lastUserTextRef.current = lastUser?.parts.map((p) => (p.type === 'text' ? p.text : '')).join(' ') ?? ''
+      // реплика отправлена в этой сессии: только такие просьбы «запомни / забудь» исполняются правилом без модели
+      if (lastUser) sentUserIdsRef.current.add(lastUser.id)
+      // забытое кот не видит: реплики о забытой теме старше просьбы не уходят модели (lib/forgotten.ts)
+      const hidden = hiddenFromModel(all)
+      // старая часть разговора идёт конспектом, дословно — только реплики после него (lib/chat-summary.ts)
+      const summary = peekSummary()
+      return {
+        body: {
+          ...body,
+          id,
+          messages: fitMessages(afterSummary(all, summary).filter((m) => !hidden.has(m.id)).slice(-30)),
+          summary: summary && summary.lines.length > 0 ? { lines: summary.lines, madeOn: summary.at.slice(0, 10) } : undefined,
+          trigger,
+          messageId,
+        },
+      }
+    },
+  })
+  const { messages, sendMessage, status, addToolOutput, setMessages, regenerate, stop } = useChat({
     ...(boot && boot.chat.length > 0 ? { messages: boot.chat } : {}),
-    transport: new DefaultChatTransport({
-      api: '/api/companion',
-      body: () => {
-        const memory = memoryRef.current
-        sentFactIdsRef.current = memory?.factIds ?? []
-        // id фактов — внутренняя связь устройства, серверу и модели не нужна
-        // напоминания в боте подключены и включены — кот вправе сказать «напишу в Telegram»
-        const tg = peekTgState()
-        return { mode, memory: memory && { ...memory, factIds: undefined, skillIds: undefined }, clientHour: new Date().getHours(), reminders: tg.linked && tg.active ? 'on' : 'off' }
-      },
-      // На сервер — только последние 30 реплик (столько же хранится): в длинном разговоре полная история
-      // упиралась бы в потолок тела запроса (lib/api-guard.ts), и ИИ молча уходил бы в скрипт до перезагрузки
-      prepareSendMessagesRequest: ({ id, messages: all, body, trigger, messageId }) => {
-        const lastUser = [...all].reverse().find((m) => m.role === 'user')
-        lastUserTextRef.current = lastUser?.parts.map((p) => (p.type === 'text' ? p.text : '')).join(' ') ?? ''
-        // реплика отправлена в этой сессии: только такие просьбы «запомни / забудь» исполняются правилом без модели
-        if (lastUser) sentUserIdsRef.current.add(lastUser.id)
-        // забытое кот не видит: реплики о забытой теме старше просьбы не уходят модели (lib/forgotten.ts)
-        const hidden = hiddenFromModel(all)
-        // старая часть разговора идёт конспектом, дословно — только реплики после него (lib/chat-summary.ts)
-        const summary = peekSummary()
-        return {
-          body: {
-            ...body,
-            id,
-            messages: afterSummary(all, summary).filter((m) => !hidden.has(m.id)).slice(-30),
-            summary: summary && summary.lines.length > 0 ? { lines: summary.lines, madeOn: summary.at.slice(0, 10) } : undefined,
-            trigger,
-            messageId,
-          },
-        }
-      },
-    }),
+    transport,
     sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithToolCalls,
     // Graceful degradation: LLM недоступен (нет ключа, лимит, сеть) —
     // напарник отвечает скриптовым мозгом из своей памяти. Никогда не молчит.
-    onError() {
+    async onError() {
+      // «меня укусила собака»: шаги на эту минуту лежат в куске простых планов, он уже скачан в простое (lib/simple-plan-load.ts)
+      const [, urgent] = await Promise.all([soon(getTalk), soon(loadSimplePlan).then((m) => m?.urgentPlan)])
       setMessages((prev) => {
         const lastUser = [...prev].reverse().find((m) => m.role === 'user')
         const userText =
@@ -278,15 +260,17 @@ export function CompanionChat({
             .filter((p) => p.type === 'text')
             .map((p) => (p.type === 'text' ? p.text : ''))
             .join(' ') ?? ''
-        // кризис обвязка смотрит по двум последним репликам («не хочу» / «жить»): заготовка — так же
+        // беду обвязка смотрит по двум последним репликам («не хочу» / «жить»): заготовка — так же, одной проверкой на
+        // весь продукт (lib/care.ts)
         const lastTwo = prev
           .filter((m) => m.role === 'user')
           .slice(-2)
           .map((m) => m.parts.map((p) => (p.type === 'text' ? p.text : '')).join(' '))
-        const reply = checkInput(lastTwo).crisis ? { text: CRISIS_REPLY } : scriptedReply(userText, memoryRef.current, new Date().getHours())
+        const care = (talk ?? plain).careOf(userText) ?? (talk?.checkInput(lastTwo).crisis ? CARE.life : null)
+        const reply = care ? { text: care.line } : talk ? talk.scriptedReply(userText, memoryRef.current, new Date().getHours(), botCalls(), urgent) : { text: NO_LINK }
 
         const parts: (typeof prev)[number]['parts'] = [{ type: 'text', text: reply.text }]
-        if (reply.startStep) {
+        if ('startStep' in reply && reply.startStep) {
           parts.push({
             type: 'tool-startFocus',
             toolCallId: `scripted-${Date.now()}`,
@@ -326,7 +310,10 @@ export function CompanionChat({
         const parsed = savePlanInput.safeParse(coerceToolInput(toolCall.input))
         if (!parsed.success) return done(false)
         const { task, firstStep, startTime } = parsed.data
-        savePlan({ task, firstStep, startTime })
+        // «напомни сегодня в шесть» — модель могла оставить от этого только «18:00»: день берём из слов человека (№2)
+        const said = lastUserTextRef.current
+        soon(getTalk)
+          .then(() => savePlan({ task, firstStep, startTime, forDate: planDate(startTime, new Date(), talk ? talk.saidWhen(said) : said) }))
           .then(async () => {
             const fresh = await buildMemoryContext()
             memoryRef.current = fresh
@@ -370,15 +357,9 @@ export function CompanionChat({
         const answer = (output: string) => void addToolOutput({ tool: 'recall', toolCallId: toolCall.toolCallId, output })
         const episodes = searchArchive(parsed.data.query, new Set(messagesRef.current.map((m) => m.id)))
         if (episodes.length === 0) return answer(RECALL_NONE)
-        fetch('/api/recall', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          credentials: 'same-origin',
-          body: JSON.stringify({ query: parsed.data.query, episodes: episodes.map(({ at, lines }) => ({ at, lines })) }),
-        })
-          .then((r) => (r.ok ? (r.json() as Promise<{ summary?: unknown }>) : null))
-          .then((d) => answer(typeof d?.summary === 'string' ? d.summary : rawRecall(episodes)))
-          .catch(() => answer(rawRecall(episodes)))
+        void post<{ summary?: unknown }>('/api/recall', { query: parsed.data.query, episodes: episodes.map(({ at, lines }) => ({ at, lines })) }, { ms: 12_000 }).then((d) =>
+          answer(typeof d?.summary === 'string' ? d.summary : rawRecall(episodes)),
+        )
       }
     },
   })
@@ -397,6 +378,46 @@ export function CompanionChat({
 
   const bottomRef = useRef<HTMLDivElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
+
+  // правила едут следом за экраном и котом, а по первому касанию сразу. Первая реплика раньше них встаёт в ленту сразу и ждёт ответа чуть дольше обычного:
+  // уйдёт человек, не дождавшись, — она сохранена, и кот ответит при возвращении (answerUnanswered)
+  const [held, setHeld] = useState(false)
+  const goneRef = useRef(false)
+  useEffect(() => {
+    goneRef.current = false
+    const stop = atTouch(() => getTalk().then(() => true))
+    return () => {
+      stop()
+      goneRef.current = true
+    }
+  }, [])
+  /** правила приехали, или ждать их больше незачем; false — человек ушёл с экрана */
+  async function rulesHere(): Promise<boolean> {
+    setHeld(true)
+    await soon(getTalk)
+    if (goneRef.current) return false
+    setHeld(false)
+    return true
+  }
+
+  // Человек написал и ушёл с Дома, пока кот отвечал: реплика сохранена, а ответа нет (аудит 12.11: «кот не отвечает
+  // на неё сам»). При открытии Дома кот отвечает на такую реплику — один раз за открытие и только при самом
+  // открытии: реплику, пришедшую из второй вкладки, уже обслуживает та вкладка. На вчерашний вопрос не отвечаем:
+  // человек давно в другом настроении, ответ «из ниоткуда» хуже тишины
+  const answeredOnOpenRef = useRef(false)
+  function answerUnanswered(list: readonly (typeof messages)[number][], at: Readonly<Record<string, string>>) {
+    if (answeredOnOpenRef.current) return
+    answeredOnOpenRef.current = true
+    const last = list.at(-1)
+    if (!last || last.role !== 'user') return
+    if (tooOld(at[last.id])) return
+    void rulesHere().then((here) => {
+      if (!here) return
+      const own = ownAnswer(ownWords(last), ownWords(list.filter((m) => m.role === 'user').at(-2)))
+      if (own === null) void regenerate()
+      else setMessages((prev) => [...prev, scripted(own)])
+    })
+  }
 
   // «Он тебя помнит»: разговор переживает перезагрузку страницы.
   // Восстанавливаем последние сообщения при открытии чата.
@@ -423,20 +444,6 @@ export function CompanionChat({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // Человек написал и ушёл с Дома, пока кот отвечал: реплика сохранена, а ответа нет (аудит 12.11: «кот не отвечает
-  // на неё сам»). При открытии Дома кот отвечает на такую реплику — один раз за открытие и только при самом
-  // открытии: реплику, пришедшую из второй вкладки, уже обслуживает та вкладка. На вчерашний вопрос не отвечаем:
-  // человек давно в другом настроении, ответ «из ниоткуда» хуже тишины
-  const answeredOnOpenRef = useRef(false)
-  function answerUnanswered(list: readonly (typeof messages)[number][], at: Readonly<Record<string, string>>) {
-    if (answeredOnOpenRef.current) return
-    answeredOnOpenRef.current = true
-    const last = list.at(-1)
-    if (!last || last.role !== 'user') return
-    const said = at[last.id]
-    if (said && Date.now() - Date.parse(said) > UNANSWERED_MAX_MS) return
-    void regenerate()
-  }
   useEffect(() => {
     if (boot) answerUnanswered(boot.chat, boot.times)
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -591,6 +598,26 @@ export function CompanionChat({
    * происходит на монтировании, новая реплика — всегда позже.
    */
   const initialPhaseOverRef = useRef(false)
+  // человек сам нажал «отправить» — это уже разговор, сколько бы ни прошло: набранное ждёт в поле с прошлого раза, и ответ
+  // с кнопкой звонка уезжал под поле ввода
+  // said — слова самого человека, без цитаты, на которую он отвечает
+  const say = async (text: string, said = text) => {
+    initialPhaseOverRef.current = true
+    const mine = { id: `own-${Date.now()}`, role: 'user' as const, parts: [{ type: 'text' as const, text }] }
+    const before = ownWords(messages.findLast((m) => m.role === 'user'))
+    const early = !talk && !isTrouble(said)
+    if (early) {
+      setMessages((prev) => [...prev, mine])
+      if (!(await rulesHere())) return
+      // пока реплика ждала, человек написал о беде: ответ с кнопкой звонка уже стоит, поверх него ничего не нужно
+      const list = messagesRef.current
+      if (list.some((m) => m.id === mine.id) && list.at(-1)?.id !== mine.id) return
+    }
+    const own = ownAnswer(said, before)
+    if (own === null) return void (early ? regenerate() : sendMessage({ text }))
+    if (status === 'submitted' || status === 'streaming') await stop()
+    setMessages((prev) => [...prev, ...(early ? [] : [mine]), scripted(own)])
+  }
   useEffect(() => {
     const t = window.setTimeout(() => {
       initialPhaseOverRef.current = true
@@ -677,8 +704,11 @@ export function CompanionChat({
     if (!lastAssistant) return
     if (!seenHistoryRef.current) {
       seenHistoryRef.current = true
-      lastAssistantIdRef.current = lastAssistant.id
-      return
+      // в пустой переписке первая реплика кота — уже ответ, а не история: раньше диктор её не читал и кот на неё не отзывался (29.12)
+      if (!sentUserIdsRef.current.size) {
+        lastAssistantIdRef.current = lastAssistant.id
+        return
+      }
     }
     if (lastAssistant.id === lastAssistantIdRef.current) return
     lastAssistantIdRef.current = lastAssistant.id
@@ -711,12 +741,7 @@ export function CompanionChat({
     const msg = messages.find((m) => m.id === id)
     pendingAnnounceIdRef.current = null
     if (!msg) return
-    setAnnounceText(
-      msg.parts
-        .filter((p) => p.type === 'text')
-        .map((p) => (p.type === 'text' ? p.text : ''))
-        .join(' '),
-    )
+    setAnnounceText(plainText(msg.parts.map((p) => (p.type === 'text' ? p.text : '')).filter(Boolean).join(' ')))
   }, [messages, status])
 
   // Ушёл вверх по переписке — показываем возврат вниз. Стандартная
@@ -802,7 +827,7 @@ export function CompanionChat({
   // фазу 'streaming' не проходит вообще — без него очаг молчал бы ровно там,
   // где чат работает без ключа к модели, то есть в большинстве случаев.
   const speaking =
-    status === 'submitted' || status === 'streaming' || reactingId !== null
+    held || status === 'submitted' || status === 'streaming' || reactingId !== null
   useEffect(() => {
     if (speaking) document.body.setAttribute('data-companion-speaking', '')
     else document.body.removeAttribute('data-companion-speaking')
@@ -810,7 +835,7 @@ export function CompanionChat({
   }, [speaking])
 
   // После скриптового ответа статус может быть 'error' — чат должен жить дальше
-  const canSend = status === 'ready' || status === 'error'
+  const canSend = !held && (status === 'ready' || status === 'error')
   // Отправка из ChatComposer. Стабильная ссылка (через ref): поле не перерисовывается от каждого куска ответа.
   // Цитату передаём модели как контекст, а не как украшение в UI: ответ «на это» бессмыслен, если напарник не
   // знает, на что именно.
@@ -818,7 +843,7 @@ export function CompanionChat({
   useEffect(() => {
     sendRef.current = (input: string) => {
       const text = replyTo ? `> ${replyTo.text.replace(/\n/g, ' ')}\n\n${input}` : input
-      sendMessage({ text })
+      say(text, input)
       setReplyTo(null)
     }
   })
@@ -831,9 +856,9 @@ export function CompanionChat({
   // повторяется под каждым пузырём подряд. Реальные мессенджеры схлопывают
   // это по времени: показывают метку только когда она реально изменилась
   // (плюс всегда на самом последнем сообщении, чтобы «когда мы говорили в
-  // последний раз» было видно однозначно). lastShownClock — счётчик,
+  // последний раз» было видно однозначно). lastShown — счётчик,
   // сбрасывающийся на каждый рендер (не state), ровно для этой цели.
-  let lastShownClock: string | null = null
+  const lastShown: { clock: string | null } = { clock: null }
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       {/* Диктор молчал про новые реплики целиком — announceText обновляется
@@ -950,7 +975,7 @@ export function CompanionChat({
                     onClick={() => {
                       if (!canSend) return
                       hapticStart()
-                      sendMessage({ text: chip })
+                      say(chip)
                     }}
                     disabled={!canSend}
                     // подсказки — часть экрана, стоят с первого кадра вместе с приветствием (16.11; раньше приходили
@@ -1003,14 +1028,14 @@ export function CompanionChat({
               todayKey(new Date(thisTime)) !== todayKey(new Date(prevTime))
 
             // Схлопываем повтор одной и той же минуты подряд (см. комментарий
-            // у lastShownClock выше) — но последнее сообщение в ленте всегда
+            // у lastShown выше) — но последнее сообщение в ленте всегда
             // получает метку, иначе непонятно, когда шёл разговор в последний раз.
             const clockLabel = thisTime ? formatClock(thisTime) : null
-            if (showDayDivider) lastShownClock = null
+            if (showDayDivider) lastShown.clock = null
             const isLastMessageOverall = mi === messages.length - 1
             const showTimestamp =
-              isLastOfGroup && !!thisTime && (isLastMessageOverall || clockLabel !== lastShownClock)
-            if (showTimestamp) lastShownClock = clockLabel
+              isLastOfGroup && !!thisTime && (isLastMessageOverall || clockLabel !== lastShown.clock)
+            if (showTimestamp) lastShown.clock = clockLabel
 
             return (
             <div
@@ -1041,9 +1066,11 @@ export function CompanionChat({
               >
               {message.parts.map((part, i) => {
                 if (part.type === 'text') {
+                  // под проверенным ответом о беде — кнопки звонка: и у модели, и без неё, и у старых сообщений
+                  const calls = isUser ? [] : callsIn(part.text)
                   return (
+                    <Fragment key={i}>
                     <motion.div
-                      key={i}
                       className="flex w-full items-start gap-2"
                       // Нюанс «своей стороны» (iMessage/Telegram): реплика
                       // едва подъезжает СО СТОРОНЫ своего отправителя (8px —
@@ -1097,6 +1124,8 @@ export function CompanionChat({
                         reduceMotion={!!reduceMotion}
                       />
                     </motion.div>
+                    <CallButtons calls={calls} small className="mt-1 max-w-[85%]" />
+                    </Fragment>
                   )
                 }
 
@@ -1145,9 +1174,7 @@ export function CompanionChat({
                         size="sm"
                         className="cta-sheen h-11 gap-1.5 font-semibold"
                         onClick={() =>
-                          router.push(
-                            `/app/session?step=${encodeURIComponent(firstStep)}&d=${d}`,
-                          )
+                          router.push(focusHref(firstStep, { d }))
                         }
                       >
                         <Play className="size-3.5" aria-hidden="true" />
@@ -1235,7 +1262,7 @@ export function CompanionChat({
               вообще (exit требует контекста AnimatePresence) — пузырь просто
               обрывался кадром, пока настоящий ответ не появлялся рядом. */}
           <AnimatePresence>
-          {status === 'submitted' && (
+          {(status === 'submitted' || held) && (
             <motion.div
               key="typing"
               className="flex items-center gap-2"
@@ -1308,6 +1335,7 @@ export function CompanionChat({
         textareaRef={textareaRef}
         placeholder={placeholder}
         canSend={canSend}
+        always={isTrouble}
         replyTo={replyTo}
         onCancelReply={cancelReply}
         onSend={send}

@@ -1,5 +1,5 @@
 import { EMPHASIS_LIMIT, ownMarkup } from '@/lib/emphasis'
-import { checkOutput, plainWords, stripGreeting, stripPetNames, undash, type OutputOpts, type OutputViolation } from '../guards/output'
+import { checkOutput, plainWords, stripGreeting, stripPetNames, undash, withoutPromises, type OutputOpts, type OutputViolation } from '../guards/output'
 
 /**
  * Проверка ответа ПО ХОДУ печати (чат печатает ответ по мере генерации).
@@ -110,6 +110,18 @@ export class SentenceGuard {
     if (!verdict.ok && this.opened && SKIPPABLE.has(verdict.reason) && checkOutput(this.released.trim() || 'а', this.opts).ok) {
       this.pending = this.pending.slice(cut)
       return { kind: 'hold' }
+    }
+    // «…Завтра в 10 напишу тебе. Спокойной ночи!», а напоминание никто не поставил: ответ уже на экране, и обещание
+    // уходит из него одно, остальное человек дочитает
+    if (!verdict.ok && verdict.reason === 'claim' && this.opened && this.opts.claim) {
+      const left = withoutPromises(chunk, this.opts.claim.allowed).trim()
+      // обещание стояло первым — пробел перед ним остаётся следующему предложению
+      const kept = `${/^\s*/.exec(chunk)![0]}${left}`
+      if (left && kept !== chunk && checkOutput(this.released + kept, this.opts).ok) {
+        this.pending = ''
+        this.released += kept
+        return { kind: 'release', text: kept }
+      }
     }
     if (!verdict.ok) return { kind: 'violation', reason: verdict.reason }
     this.pending = this.pending.slice(cut)

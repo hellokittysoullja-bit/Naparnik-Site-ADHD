@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { breakHref, findsLabel, homeChips, homeExample, homeFallbackTask, homeHint, homeSphere } from '@/lib/home-step'
+import { breakHref } from '@/lib/break-task'
+import { findsLabel, homeChips, homeExample, homeFallbackTask, homeHint, homeSphere } from '@/lib/home-step'
 
 describe('Дом: строка над кнопкой по двум ответам знакомства', () => {
   it('оба ответа — своя строка из 25', () => {
@@ -27,7 +28,9 @@ describe('Дом: подсказки сфер, кнопка, находки', ()
   })
   it('«Разломать на шаг» ведёт в Фокус с делом и сразу запущенным дроблением', () => {
     expect(breakHref('Открыть файл')).toBe('/app/session?step=%D0%9E%D1%82%D0%BA%D1%80%D1%8B%D1%82%D1%8C+%D1%84%D0%B0%D0%B9%D0%BB&break=1')
-    expect(breakHref('x'.repeat(300))).toMatch(/^\/app\/session\?step=x{120}&break=1$/)
+    // длинное дело: в адресе начало, весь текст Фокус берёт из «Дел» по номеру (№67)
+    expect(breakHref('x'.repeat(400))).toMatch(/^\/app\/session\?step=x{300}&break=1$/)
+    expect(breakHref('Открыть файл', 'abc')).toMatch(/&deal=abc$/)
   })
   it('ответы знакомства на Доме: подсвеченная сфера, пример в поле, дело для пустого поля', () => {
     expect(homeSphere({ sphere: 'study' })).toBe('study')

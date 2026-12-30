@@ -52,7 +52,8 @@ const isLinked = () => {
 }
 
 async function call<T>(init?: RequestInit, all = false): Promise<T | null> {
-  const res = await fetch(`/api/vault${all ? '?all=1' : ''}`, { credentials: 'same-origin', cache: 'no-store', ...init })
+  // срок: молчащая сеть иначе остановила бы очередь копий до перезагрузки (lib/post.ts)
+  const res = await fetch(`/api/vault${all ? '?all=1' : ''}`, { credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(20_000), ...init })
   if (res.status === 404) throw new Error('off')
   if (!res.ok) return null
   return res.status === 204 ? ({} as T) : ((await res.json()) as T)

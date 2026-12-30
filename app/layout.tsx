@@ -3,6 +3,7 @@ import { VisitBeacon } from "@/components/visit-beacon";
 import { CookieNotice } from "@/components/cookie-notice";
 import type { Metadata, Viewport } from "next";
 import { SITE_URL } from "@/lib/site";
+import { BACK_BOOT } from "@/lib/back-boot";
 import { tgBootScript } from "@/lib/tg-webapp-boot";
 import { TgWebApp } from "@/components/tg-webapp";
 import { MemoryVault } from "@/components/memory-vault";
@@ -70,8 +71,9 @@ export default function RootLayout({
       className="bg-background"
     >
       <head>
-        {/* мини-апп в Telegram (lib/tg-webapp-boot.ts): самым первым, до любой отрисовки; вне Telegram — ничего */}
-        <script dangerouslySetInnerHTML={{ __html: tgBootScript() }} />
+        {/* мини-апп в Telegram (lib/tg-webapp-boot.ts): самым первым, до любой отрисовки; вне Telegram — ничего. Слушатель
+            «назад» (lib/back-boot.ts) — раньше роутера, поэтому тоже здесь */}
+        <script dangerouslySetInnerHTML={{ __html: `${tgBootScript()};${BACK_BOOT}` }} />
         {/* Первый кадр — только целиком разобранной страницей (16.11, покадровый аудит): HTML приходит и разбирается
             порциями, и браузер рисовал кадр, когда разобрана только часть — пустой фон, фон без экрана, половина
             карточек. Эта строка просит не рисовать, пока не разобрана метка #first-frame в самом конце содержимого (до

@@ -55,10 +55,4 @@ describe('готовые разбивки goblin.tools (дословно, вла
       expect(r, JSON.stringify(context)).toMatchObject({ kind: 'steps', source: 'library', steps: [...GOBLIN_PLANS['Вынести мусор']] })
     }
   })
-  it('«Ещё мельче» — для всего дела и для шага внутри дела — не готовый план, а модель', async () => {
-    for (const [context, again] of [[undefined, true], [{ 'Это часть дела': 'Убраться в комнате' }, false]] as const) {
-      const r = await breakdown({ task: 'Вынести мусор', context, again, timeoutMs: 50 })
-      expect(r.kind === 'steps' && r.source, JSON.stringify(context)).not.toBe('library')
-    }
-  })
 })

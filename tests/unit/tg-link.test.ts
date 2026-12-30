@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
+import { CRISIS_REPLY } from '@/lib/ai/crisis'
 import { applyPlan, handleUpdate, hourOf, recentHistory, reminderText, reschedule, T, tick, type CatReply, type Deps } from '@/lib/tg/bot'
 import { deviceOf, isToken, linkCode, startLink } from '@/lib/tg/link'
-import { beginLink, cleanPlan, linkStatus, pushPlan, unlink } from '@/lib/tg/site'
+import { beginLink, cleanPlan, linkStatus, PlanSchema, pushPlan, unlink } from '@/lib/tg/site'
 import { HISTORY_MAX, LINK_TTL_S, MemoryStore, type TgUser } from '@/lib/tg/store'
 
 /**
@@ -58,7 +59,7 @@ describe('привязка сайта к чату', () => {
     expect(u.plan).toEqual({ task: 'Диплом', firstStep: 'Открыть файл диплома', startTime: '10:00' })
     expect(u.hour).toBe(10)
     expect(u.device).toBe(deviceOf(token))
-    expect(r.texts().at(-1)).toBe('Готово, мы на связи. Напишу в 10:00 по Москве и позову на шаг «Открыть файл диплома».')
+    expect(r.texts().at(-1)).toBe('Готово, мы на связи. Напишу сегодня в 10:00 по Москве и позову на шаг «Открыть файл диплома».')
     expect(await linkStatus(r.store, token)).toEqual({ linked: true, hour: 10, active: true })
     // напоминание стоит на 10:00 по Москве того же дня (сейчас 9:00)
     expect(r.store.dueAt.get(CHAT)).toBe(T0 + HOUR)
@@ -127,13 +128,19 @@ describe('сайт передаёт боту новый план', () => {
     const u = await r.user()
     expect(u.plan?.firstStep).toBe('Открыть таблицу')
     expect(u.hour).toBe(19)
-    expect(r.store.dueAt.get(CHAT)).toBe(T0 + 10 * HOUR)
+    // минуты не теряются (30.12): раньше «19:30» приходило в 19:00
+    expect(r.store.dueAt.get(CHAT)).toBe(T0 + 10.5 * HOUR)
   })
-  it('время вне разрешённых часов или словами: шаг меняется, час остаётся прежним', async () => {
+  it('поздний план придёт в свой час, а «раз в день» остаётся прежним; ночью — прежний час; «вечером» — это семь', async () => {
     const r = await linked()
+    // 30.12: сайт показывал план на 23:00 и «Напомню в Telegram», а бот звал в десять утра
     expect(await r.push({ firstStep: 'Собрать сумку', startTime: '23:00' })).toMatchObject({ ok: true, hour: 10 })
-    expect(await r.push({ firstStep: 'Собрать сумку', startTime: 'вечером' })).toMatchObject({ ok: true, hour: 10 })
     expect((await r.user()).hour).toBe(10)
+    expect(r.store.dueAt.get(CHAT)).toBe(T0 + 14 * HOUR)
+    expect(await r.push({ firstStep: 'Собрать сумку', startTime: '3:00' })).toMatchObject({ ok: true, hour: 10 })
+    expect(r.store.dueAt.get(CHAT)).toBe(T0 + HOUR)
+    expect(await r.push({ firstStep: 'Собрать сумку', startTime: 'вечером' })).toMatchObject({ ok: true, hour: 19 })
+    expect(r.store.dueAt.get(CHAT)).toBe(T0 + 10 * HOUR)
   })
   it('чужой или пустой жетон ничего не меняет', async () => {
     const r = await linked()
@@ -195,9 +202,23 @@ describe('разговор с котом в боте', () => {
   it('кот сохранил план: «записал, напишу в 10» говорит код по сохранённому, и напоминание стоит', async () => {
     const r = rig(T0, cat({ text: '', plan: { task: 'Курсовая', firstStep: 'Открыть черновик', startTime: '10:00' } }))
     await r.msg('давай завтра в десять')
-    expect(r.texts().at(-1)).toBe('Записал. Напишу в 10:00 по Москве и позову на шаг «Открыть черновик».')
+    // сейчас девять утра: «завтра» человека модель в плане потеряла, и бот звал через час (№2, 29.12)
+    expect(r.texts().at(-1)).toBe('Записал. Напишу завтра в 10:00 по Москве и позову на шаг «Открыть черновик».')
     expect((await r.user()).hour).toBe(10)
+    expect(r.store.dueAt.get(CHAT)).toBe(T0 + 25 * HOUR)
+  })
+  it('день не назван — ближайший такой час', async () => {
+    const r = rig(T0, cat({ text: '', plan: { task: 'Курсовая', firstStep: 'Открыть черновик', startTime: '10:00' } }))
+    await r.msg('давай в десять')
+    expect(r.texts().at(-1)).toBe('Записал. Напишу сегодня в 10:00 по Москве и позову на шаг «Открыть черновик».')
     expect(r.store.dueAt.get(CHAT)).toBe(T0 + HOUR)
+  })
+  it('ответ «завтра в 10» на «во сколько позвать?» — это завтра, а не через час', async () => {
+    const r = rig(T0, cat({ text: '', plan: { task: 'Курсовая', firstStep: 'Открыть черновик' } }))
+    await r.msg('займусь курсовой')
+    await r.msg('завтра в 10')
+    expect((await r.user()).hour).toBe(10)
+    expect(r.store.dueAt.get(CHAT)).toBe(T0 + 25 * HOUR)
   })
   it('план без понятного времени: бот спрашивает час и ждёт его', async () => {
     const r = rig(T0, cat({ text: 'Хороший план.', plan: { task: 'Курсовая', firstStep: 'Открыть черновик', startTime: 'после пар' } }))
@@ -213,9 +234,10 @@ describe('разговор с котом в боте', () => {
   })
   it('кризисный текст при недоступном коте: бережный ответ обвязки, а не шаги', async () => {
     const r = rig(T0, cat(null))
-    r.deps.breakdown = async () => ({ steps: [], fallback: true, care: 'Мне очень жаль, что тебе так плохо. Позвони 112.' })
+    // до разбивки дело не доходит вовсе: проверка беды стоит в боте первой (29.12)
+    r.deps.breakdown = async () => ({ steps: ['Шаг'], fallback: false })
     await r.msg('не хочу жить')
-    expect(r.texts()).toEqual(['Мне очень жаль, что тебе так плохо. Позвони 112.'])
+    expect(r.texts()).toEqual([CRISIS_REPLY])
     expect((await r.user()).task).toBeUndefined()
   })
   it('разговор не копится: не больше двенадцати реплик и не старше суток', async () => {
@@ -269,7 +291,7 @@ describe('время из плана', () => {
   ])('%s → %s', (text, hour) => expect(hourOf(text)).toBe(hour))
   it('план без шага не применяется', () => {
     const u = { id: 1, createdAt: 0, tz: 180, ignored: 0, lastActive: 0, variant: 0 } as TgUser
-    expect(applyPlan(u, { task: 'Дело' })).toBeNull()
+    expect(applyPlan(u, { task: 'Дело' }, { now: T0 })).toBeNull()
     expect(u.plan).toBeUndefined()
   })
 })
@@ -360,6 +382,52 @@ describe('проверка 13.11: чужие и кривые входы', () => 
     expect(await linkStatus(r.store, r.token, r.now())).toMatchObject({ active: false })
   })
 
+  it('план на завтра не зовёт сегодня, что бы ни было с часом (№2)', async () => {
+    const DAY = 24 * HOUR
+    const r = await linked()
+    // девять утра 3 ноября; прежний час — 10:00
+    await r.push({ firstStep: 'Шаг', startTime: 'Завтра вечером', forDate: '2026-11-04' })
+    expect(r.store.dueAt.get(CHAT)).toBe(T0 + DAY + 10 * HOUR)
+    await r.push({ firstStep: 'Шаг', startTime: 'Завтра утром', forDate: '2026-11-04' })
+    expect(r.store.dueAt.get(CHAT)).toBe(T0 + DAY)
+    // время бот не понял — прежний час, но день всё равно завтрашний
+    await r.push({ firstStep: 'Шаг', startTime: 'после пар', forDate: '2026-11-04' })
+    expect(r.store.dueAt.get(CHAT)).toBe(T0 + DAY)
+    await r.push({ firstStep: 'Шаг', startTime: 'Сегодня вечером', forDate: '2026-11-03' })
+    expect(r.store.dueAt.get(CHAT)).toBe(T0 + 10 * HOUR)
+    // пока ждём завтрашний план, сегодняшний час никого не зовёт
+    await r.push({ firstStep: 'Шаг', startTime: '11:00', forDate: '2026-11-04' })
+    r.setNow(T0 + 3 * HOUR)
+    expect(await tick(r.deps)).toBe(0)
+    await r.msg('/start')
+    expect(r.store.dueAt.get(CHAT)).toBe(T0 + DAY + 2 * HOUR)
+    r.setNow(T0 + DAY + 2 * HOUR)
+    expect(await tick(r.deps)).toBe(1)
+    // дальше — как обычно, каждый день в тот же час
+    expect(r.store.dueAt.get(CHAT)).toBe(T0 + 2 * DAY + 2 * HOUR)
+  })
+  it('«Сегодня вечером», нажатое в восемь вечера, — ближайший целый час, а не прошедшие семь', async () => {
+    const r = await linked()
+    r.setNow(T0 + 11 * HOUR + 600_000)
+    await r.push({ firstStep: 'Шаг', startTime: 'Сегодня вечером', forDate: '2026-11-03' })
+    expect((await r.user()).hour).toBe(21)
+    expect(r.store.dueAt.get(CHAT)).toBe(T0 + 12 * HOUR)
+  })
+  it('битый день плана не теряет сам план и не откладывает напоминание на годы', async () => {
+    const r = await linked()
+    for (const forDate of ['2199-01-01', '2026-13-45', '2020-01-01', '']) {
+      const plan = PlanSchema.parse({ firstStep: `Шаг «${forDate}»`, startTime: '11:00', forDate })
+      expect(await r.push(plan), forDate).toMatchObject({ ok: true, active: true })
+      expect((await r.user()).plan?.firstStep).toBe(`Шаг «${forDate}»`)
+      expect(r.store.dueAt.get(CHAT), forDate).toBe(T0 + 2 * HOUR)
+    }
+  })
+  it('план старой версии сайта без дня: «завтра в 11» — всё равно завтра', async () => {
+    const r = await linked()
+    await r.push({ firstStep: 'Шаг', startTime: 'завтра в 11' })
+    expect(r.store.dueAt.get(CHAT)).toBe(T0 + 26 * HOUR)
+  })
+
   it('план с сайта возвращает ежедневный режим: «редко» (раз в 7 дней) не откладывает обещанное «завтра в 11»', async () => {
     const r = await linked()
     const u = await r.user()
@@ -387,8 +455,8 @@ describe('проверка 13.11: чужие и кривые входы', () => 
     expect(seen).toEqual(['запиши', 'давай потом решим'])
     expect((await r.user()).awaiting ?? null).toBeNull()
     await r.msg('запиши')
-    await r.msg('в 23')
-    expect(r.texts().at(-1)).toBe(T.badHour)
+    await r.msg('в 2 ночи')
+    expect(r.texts().at(-1)).toBe(T.night)
     await r.msg('в 10:00')
     expect((await r.user()).hour).toBe(10)
   })

@@ -7,6 +7,7 @@ import { CatProps } from "@/components/cat-props";
 import { loadRigImages, preloadRigImages, RigRenderer } from "@/lib/rig/renderer";
 import { DOLL_LAYERS } from "@/lib/rig/doll-layers";
 import { asset } from "@/lib/asset-versions";
+import { catFirst } from "@/lib/idle";
 import type { RigData } from "@/lib/rig/types";
 
 /**
@@ -56,6 +57,7 @@ export function loadDoll(): Promise<Rig | null> {
         return null;
       }
     })();
+    catFirst(loading);
   }
   return loading;
 }

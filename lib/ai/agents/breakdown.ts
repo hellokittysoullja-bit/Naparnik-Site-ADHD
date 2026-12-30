@@ -8,8 +8,16 @@ import { GOBLIN_PLANS } from './breakdown-goblin'
 import { GOBLIN_MINUTES } from './breakdown-minutes'
 import { calibratePlan, estimateStep } from './step-time'
 import { TASK_ALIASES } from './breakdown-aliases'
-import { buildMatcher } from './breakdown-match'
+import { buildMatcher, normalize } from './breakdown-match'
+import { dangerIn, dangerPlan, safePlan } from './breakdown-danger'
+import { lemmas } from './russian-words'
+import { blankTitle, nameless } from '@/lib/break-task'
+import { careOf, feelingOf, type CareKey } from '@/lib/care'
+import { startsWithVerb } from '@/lib/infinitive'
+import { coresOf } from '@/lib/lines'
+import { knowsVerb, simpleFiner, simplePlan } from '@/lib/simple-plan'
 import { ALL_TEMPLATES } from '@/lib/templates'
+import { urgentIn, urgentPlan } from '@/lib/urgent'
 
 type Ready = { steps: string[]; minutes?: number[]; wait?: boolean[] }
 /**
@@ -37,16 +45,81 @@ const READY = buildMatcher<Ready>([
     return plan ? aliases.map((a): [string, Ready] => [a, plan]) : []
   }),
 ], { understand: true })
+/**
+ * Спросить базу — единственная дверь. Слова без дела («дело», «задача», «что-то») она не ищет: поиск принимал их за описку в
+ * «Дела», и в списке ложилась карточка «Дело» с планом на завтра (№64). У немногих план есть (blankTitle) — с названием из базы
+ */
+function find(task: string): ReturnType<typeof READY.find> {
+  const title = blankTitle(task)
+  if (!title) return nameless(task) ? null : READY.find(task)
+  const hit = READY.find(title)
+  // «не могу начать» — жалоба: карточка зовётся названием из базы. «Сделать хоть что-то» — слова человека, и они остаются
+  return hit && { ...hit, corrected: true, typo: nameless(task) }
+}
 /** готовая разбивка дела, если оно есть в базе (с исправлением написания) */
-export const readyPlan = (task: string) => READY.find(task)
+export function readyPlan(task: string) {
+  const hit = find(task)
+  if (hit) return hit
+  // «Кухня: помыть плиту», «Диплом (глава 2)»: план берём по делу внутри, а название остаётся словами человека.
+  // Опечатку помечаем, только если под ней беда («Дома: вызаать скрую»)
+  for (const t of coresOf(task)) {
+    const own = find(t)
+    if (own) return { ...own, typo: own.typo && careOf(own.title) !== null }
+  }
+  return null
+}
+
+/**
+ * План, который известен без модели, — одна дверь для разбивки, «Не могу начать», «Оценить время», переписки и бота (29.12).
+ * Случилось что-то («укусила собака») — план на эту минуту (lib/urgent.ts), если сама база не знает именно этот случай
+ * («потерял паспорт»): поиск по базе переводит прошедшее время в дело, и «удалила переписку» становилась планом
+ * «Удалить переписку». Записано делом («обработать рану») — у базы свой, выверенный план, и он главнее (30.12). Опасное своими
+ * руками — путь к мастеру или врачу
+ */
+/** срочный план важнее дела базы: случилось, а не задумано, и сама база не про этот случай */
+export const urgentWins = (task: string, title: string) => !startsWithVerb(task) && urgentIn(task) !== null && urgentIn(title) === null
+
+export type KnownPlan = Ready & { title: string; typo: boolean; from: 'base' | 'urgent' | 'danger' }
+export function knownPlan(task: string): KnownPlan | null {
+  const hit = readyPlan(task)
+  if (hit && !urgentWins(task, hit.title)) return { ...hit.value, title: hit.title, typo: hit.typo, from: 'base' }
+  const own = { title: ownWords(task), typo: false }
+  const now = urgentPlan(task)
+  if (now) return { steps: now.steps, minutes: now.minutes, ...own, from: 'urgent' }
+  const danger = dangerPlan(task)
+  return danger && { steps: danger.steps, minutes: danger.minutes, ...own, from: 'danger' }
+}
 
 /** синоним → дело, к которому он ведёт («Посуда» → «Помыть посуду»): компилятору нужно действие, а не слово */
 const ALIAS_OF = new Map<string, string>()
 for (const [title, aliases] of Object.entries(TASK_ALIASES)) for (const a of aliases) if (!ALIAS_OF.has(a)) ALIAS_OF.set(a, title)
 /** название дела из базы, которым поиск узнал фразу (синоним заменён своим делом) */
-export function readyTitle(task: string): string | null {
-  const hit = READY.find(task)
-  if (!hit) return null
+export const readyTitle = (task: string): string | null => readyHit(task)?.title ?? null
+/**
+ * `typo` — фразу узнали, только исправив опечатку: тогда название из базы лучше слов человека. `exact` — фраза стоит в базе
+ * теми же словами, названием или выверенным синонимом («лампочка перегорела» → «Поменять лампочку»). `found` — та самая запись базы
+ */
+export function readyHit(task: string): { title: string; typo: boolean; exact: boolean; found: string } | null {
+  const hit = find(task)
+  return hit ? { title: titleOf(hit), typo: hit.typo, exact: !hit.corrected || bagOf(task) === bagOf(hit.title), found: hit.title } : null
+}
+let exactMap: Map<string, string> | null = null
+/** те же слова в любом порядке: «зуб болит» и «болит зуб» */
+const bagOf = (t: string) => normalize(t).split(' ').sort().join(' ')
+/** дело, если фраза стоит в базе теми же словами (названием или синонимом): мгновенно, без поиска похожих */
+export function exactTitle(task: string): string | null {
+  const blank = blankTitle(task)
+  if (blank || nameless(task)) return blank ?? null
+  if (!exactMap) {
+    exactMap = new Map()
+    for (const title of [...BY_TITLE.keys(), ...ALIAS_OF.keys()]) {
+      const key = bagOf(title)
+      if (!exactMap.has(key)) exactMap.set(key, titleOf({ title }))
+    }
+  }
+  return exactMap.get(bagOf(task)) ?? null
+}
+function titleOf(hit: { title: string }): string {
   // само дело базы — как есть («Вынести мусор», хотя «Вынести» — синоним того же дела)
   if (BY_TITLE.has(hit.title)) return hit.title
   const whole = ALIAS_OF.get(hit.title)
@@ -90,6 +163,7 @@ export const BREAKDOWN_SYSTEM = `Ты разбиваешь дела на шаг�
 - Не пиши адреса сайтов и ссылки: «сайт налоговой», «приложение Госуслуг», а не nalog.ru или gosuslugi.ru
 - Шаги про это дело, с его предметами, программами, людьми и местами. Не пиши общих шагов вроде «Подготовиться», «Определить цели», «Собраться с мыслями»
 - Большое и долгое дело (курсовая, диплом, экзамен, переезд, ремонт, найти работу, выучить язык, похудеть, свадьба, свой бизнес) не сужай до сегодняшнего кусочка: дай 5-8 крупных этапов, которые ведут до самого результата (переехал и разобрал коробки, сдал экзамен, вышел на работу, сыграли свадьбу). Первый этап маленький и делается сегодня, остальные доводят дело до конца; каждый этап человек потом разобьёт ещё
+- Опасное человек своими руками НЕ делает: проводка и розетки, газ, крыша и любая высота, разборка техники, тормоза и двигатель, смешивание едкой химии, уколы, удаление родинок и зубов, доза и отмена лекарств. Такое дело доводи до конца через мастера, сервис или врача: записать, что не так, найти, договориться, проверить работу
 - Если в деле есть ожидание (стирка, духовка, суп варится, загрузка, ответ человека), шаг, который можно сделать в это время, начни словами «Пока ждёшь:»
 - В конце каждой строки через вертикальную черту поставь честную оценку в минутах числом
 - Если в данных есть «Это часть дела», разбей ТОЛЬКО этот шаг на 3-5 шагов мельче его самого, внутри всего дела. Шаги из «Соседние шаги» не повторяй: они уже в плане
@@ -203,8 +277,9 @@ export function parseSteps(text: string): string[] | null {
 }
 
 export type BreakdownResult =
-  | { kind: 'steps'; steps: string[]; minutes?: (number | undefined)[]; wait?: boolean[]; source: 'model' | 'fallback' | 'library'; /** правильное название дела из базы (человек написал с опечаткой) */ title?: string }
-  | { kind: 'care'; reply: string }
+  | { kind: 'steps'; steps: string[]; minutes?: (number | undefined)[]; wait?: boolean[]; source: 'model' | 'fallback' | 'library' | /** нейросеть молчит: простой план по глаголу (lib/simple-plan.ts) */ 'simple'; /** правильное название дела из базы (человек написал с опечаткой) */ title?: string }
+  /** не дело, а беда или чувство: слова кота; care — вид беды (кнопки звонка), у чувства его нет (lib/care.ts) */
+  | { kind: 'care'; reply: string; care?: CareKey }
   /** модель не поняла дело (набор букв): экран честно просит написать словами вместо общих шагов «для любого дела» */
   | { kind: 'unclear' }
 
@@ -233,6 +308,35 @@ const ownWords = (task: string) => {
   return t.charAt(0).toUpperCase() + t.slice(1)
 }
 
+/** Без модели дело читаем сами: знакомый глагол, слово из словаря или латиница; набор букв — «Не понял дело» */
+const makesSense = (task: string) =>
+  knowsVerb(task) || task.toLowerCase().split(/[^\p{L}]+/u).some((w) => w.length > 2 && (lemmas(w).size > 0 || /^[a-z]{3,}$/.test(w)))
+
+/**
+ * Модель не ответила: баланс кончился, сбой, годного плана нет (29.12, №164). Раньше человек видел «не вышло, ещё раз» — и
+ * с пустым балансом так отвечало каждое дело не из базы. «Ещё мельче»: у шага бывает свой готовый план («Помыть посуду»
+ * внутри «Прибраться»), у большого шага — план по глаголу; маленькому честно говорим «не вышло»
+ */
+function withoutModel(input: { task: string; again?: boolean; context?: Record<string, string | undefined> }): BreakdownResult {
+  const task = asTask(input.task)
+  const whole = input.context?.['Это часть дела']
+  if (whole || input.again) {
+    const hit = whole ? readyHit(task) : null
+    if (whole && hit && !hit.typo) {
+      const found = readyPlan(hit.title)?.value
+      const near = new Set([task, ...(input.context?.['Соседние шаги'] ?? '').split('; ')].map((s) => s.trim().toLowerCase()))
+      const keep = (found?.steps ?? []).map((_, i) => i).filter((i) => !near.has(found!.steps[i].toLowerCase()))
+      if (found && keep.length >= PLAN_MIN) {
+        return { kind: 'steps', steps: keep.map((i) => found.steps[i]), minutes: keep.map((i) => found.minutes?.[i]), source: 'library' }
+      }
+    }
+    const p = simpleFiner(task, estimateStep(task, whole))
+    return p ? { kind: 'steps', ...p, source: 'simple' } : { kind: 'steps', steps: BREAKDOWN_FALLBACK, source: 'fallback' }
+  }
+  const p = makesSense(task) ? simplePlan(task) : null
+  return p ? { kind: 'steps', ...p, source: 'simple', title: ownWords(input.task) } : { kind: 'unclear' }
+}
+
 export async function breakdown(input: {
   ctx?: TurnContext
   task: string
@@ -244,17 +348,38 @@ export async function breakdown(input: {
   signal?: AbortSignal
   /** «Ещё мельче»: человек уже видел план из базы и просит другой — его пишет модель */
   again?: boolean
+  /** прямо перед моделью: здесь маршрут считает лимит — ответы без модели (база, беда, мастер) лимит не тратят */
+  beforeModel?: () => void
 }): Promise<BreakdownResult> {
+  // беда раньше базы (29.12, №50, 51): «Вызвать скорую» есть в базе, и человек получал план из восьми шагов, где
+  // номер — второй. Проверка без модели и без сети, одна на весь продукт
+  const care = careOf(input.task)
+  if (care) return { kind: 'care', reply: care.line, care: care.key }
   // дело есть в базе готовых планов (владелец 16.11) — план сразу, без модели, одинаково везде: Дом, Фокус, «Дела»,
   // знакомство, бот (22.11, владелец: «база 1:1 везде, где разбивка»). Раньше «мало сил» из знакомства и настройка
   // размера шагов уводили мимо базы к модели — и без модели у таких людей не дробилось вообще ничего. Мимо базы —
   // только «Ещё мельче»: для всего дела (again) и для одного шага внутри дела
   const c = input.context
   if (!(input.again || c?.['Это часть дела'])) {
-    const hit = readyPlan(input.task)
+    const plan = knownPlan(input.task)
+    // поиск по базе узнаёт и опечатки, и другие слова («вызаать скрую» → «Вызвать скорую»): беда — и по его названию тоже
+    const found = plan?.from === 'base' ? careOf(plan.title) : null
+    if (found) return { kind: 'care', reply: found.line, care: found.key }
     // название из базы — только если человек ошибся в написании; написал иначе — дело остаётся его словами (22.11)
-    if (hit) return { kind: 'steps', ...hit.value, steps: [...hit.value.steps], source: 'library', title: hit.typo ? hit.title : ownWords(input.task) }
+    if (plan) {
+      const { steps, minutes, wait } = plan
+      return { kind: 'steps', steps: [...steps], minutes, wait, source: 'library', title: plan.typo ? plan.title : ownWords(input.task) }
+    }
+    // «устал», «всё достало» — не дело: тёплая строка, а не план и не «Не понял дело» (№53)
+    const feeling = feelingOf(input.task)
+    if (feeling) return { kind: 'care', reply: feeling }
+    // «дело», «что-то», «не знаю»: придумывать за человека нечего — ни модели, ни нам
+    if (nameless(input.task)) return { kind: 'unclear' }
   }
+  // опасное — через мастера или врача, без модели (№52)
+  const danger = dangerPlan(input.task)
+  if (danger) return { kind: 'steps', steps: danger.steps, minutes: danger.minutes, source: 'library', title: ownWords(input.task) }
+  input.beforeModel?.()
   const ctx = input.ctx ?? newTurn({ task: 'breakdown' })
   const snapshot = await prefetchWithin(input.memory ?? NoMemory, ctx)
   const { value, outcome } = await runTurn<BreakdownResult>({
@@ -267,7 +392,7 @@ export async function breakdown(input: {
     examples: !examplesOn() || input.context?.['Это часть дела'] ? undefined : examplesBlock(input.task),
     data: dataMessage({ Дело: asTask(input.task), ...input.context }),
     userTexts: [input.task],
-    // ≤ 3 с на всё (владелец 16.11): годный план приходит за 1–1,5 с; не пришёл — честное «не вышло, ещё раз»
+    // ≤ 3 с на всё (владелец 16.11): годный план приходит за 1–1,5 с; не пришёл — простой план (withoutModel)
     timeoutMs: input.timeoutMs ?? 3000,
     // страховой запрос по второму маршруту, если первый не дал годного плана за 1,3 с (медиана ответа 1,3 с)
     hedgeAfterMs: 1300,
@@ -285,7 +410,10 @@ export async function breakdown(input: {
     signal: input.signal,
   })
   if (value.kind !== 'steps') return value
-  if (outcome !== 'model') return { ...value, source: 'fallback' }
+  if (outcome !== 'model') return withoutModel(input)
+  // модель всё же написала опасный шаг («подключить провода») — её план не показываем, вместо него путь к мастеру
+  const risky = dangerIn(value.steps)
+  if (risky) return { kind: 'steps', ...safePlan(risky), source: 'library', title: ownWords(input.task) }
   // шагам, которым модель не поставила минуты, — время самого похожего шага базы (step-time.ts): время есть везде
   const deal = input.context?.['Это часть дела'] ?? input.task
   return { ...value, minutes: value.steps.map((st, i) => value.minutes?.[i] ?? estimateStep(st, deal)) }

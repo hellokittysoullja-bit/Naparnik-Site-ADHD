@@ -1,9 +1,10 @@
+import { startOf, TASK_MAX } from '@/lib/break-task'
 import { z } from 'zod'
 import { stripInvisible } from '@/lib/ai/guards/normalize'
 import { checkOutput } from '@/lib/ai/guards/output'
 import { factRejection } from '@/lib/ai/memory/write-guard'
 import { randomBytes } from 'node:crypto'
-import { applyPlan, link, newUser, recentHistory, withChatLock, type Deps } from './bot'
+import { applyPlan, link, newUser, touch, withChatLock, type Deps } from './bot'
 import { deviceOf, isToken, LINK_PREFIX, startLink } from './link'
 import type { Store, TgUser } from './store'
 
@@ -15,12 +16,14 @@ import type { Store, TgUser } from './store'
  * длина режется, а дело с кризисом, ссылкой, телефоном, невидимыми символами или «указаниями коту» в бот не уходит
  * вовсе. Врач, документы, деньги — обычные дела человека, они проходят.
  */
-const text = (max: number) => z.string().trim().min(1).transform((s) => s.slice(0, max))
+const text = (max: number) => z.string().trim().min(1).transform((s) => startOf(s, max))
 
 export const PlanSchema = z.object({
-  task: text(200).optional(),
-  firstStep: text(160).optional(),
+  task: text(TASK_MAX).optional(),
+  firstStep: text(TASK_MAX).optional(),
   startTime: text(40).optional(),
+  /** день плана по часам человека; чужой вид — без дня, сам план не теряется */
+  forDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().catch(undefined),
   /** смещение от UTC в минутах (как у бота: Москва = 180) */
   tz: z.number().int().min(-720).max(840).optional(),
 })
@@ -61,8 +64,8 @@ export async function userOf(store: Store, token: unknown): Promise<TgUser | nul
 
 export type LinkStatus = { linked: false } | { linked: true; hour: number | null; active: boolean }
 
-/** придёт ли следующее напоминание само: не «Стоп», не пауза, час выбран */
-const isActive = (u: TgUser, now: number) => !u.stopped && !u.quiet && u.hour != null && !(u.pausedUntil && u.pausedUntil > now)
+/** придёт ли следующее напоминание само: не «Стоп», не пауза, а впереди обещанное или свой час «раз в день» */
+const isActive = (u: TgUser, now: number) => !u.stopped && !u.quiet && (u.hour != null || Boolean(u.promised?.length)) && !(u.pausedUntil && u.pausedUntil > now)
 
 export async function linkStatus(store: Store, token: unknown, now = Date.now()): Promise<LinkStatus> {
   const u = await userOf(store, token)
@@ -92,12 +95,8 @@ async function pushPlanNow(store: Store, token: unknown, plan: SitePlan, resched
   const p = cleanPlan(plan)
   if (!p.firstStep) return { ok: false, linked: true, hour: null, active: false }
   if (typeof p.tz === 'number') u.tz = Math.round(p.tz / 30) * 30
-  applyPlan(u, p, { resume: false })
-  u.lastActive = now
-  u.ignored = 0
-  u.quiet = false
-  u.history = recentHistory(u, now)
-  await store.saveUser(u)
+  touch(u, now)
+  applyPlan(u, p, { now, resume: false })
   await reschedule(u)
   return { ok: true, linked: true, hour: u.hour ?? null, active: isActive(u, now) }
 }

@@ -15,7 +15,7 @@ export type Blocker = 'where' | 'phone' | 'fear' | 'boring' | 'tired'
 export type Motive = 'relief' | 'people' | 'safety' | 'rest' | 'proof'
 export type Cost = 'q15' | 'hour' | 'two' | 'allday' | 'unknown'
 
-export const FIRST_MINUTES = 2
+export { FIRST_MINUTES } from './break-task'
 
 /** Шаги знакомства: пять вопросов, «твоя цифра», первый шаг, план, договор (сборка — между шагом и планом) */
 export const STEP_SPHERE = 1

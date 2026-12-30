@@ -119,12 +119,6 @@ export function homeFallbackTask(sphere: Sphere | null, profile: HomeProfile): s
   return defaultStep(sphere, asBlocker(profile?.blocker))
 }
 
-/** Адрес «Разломать на шаг»: Фокус с делом в поле и сразу запущенным дроблением */
-export function breakHref(step: string): string {
-  const q = new URLSearchParams({ step: step.trim().slice(0, 120), break: '1' })
-  return `/app/session?${q.toString()}`
-}
-
 export function findsLabel(n: number): string {
   const tens = n % 100
   const ones = n % 10

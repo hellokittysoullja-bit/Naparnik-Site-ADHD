@@ -1,9 +1,10 @@
 'use client'
 
-import { memo, useEffect, useRef, useState, type RefObject } from 'react'
+import { memo, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { ArrowUp, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { clearDraft, readDraft, saveDraft } from '@/lib/draft'
 import { hapticStart } from '@/lib/haptics'
 import { SPRING_SNAPPY } from '@/lib/motion'
 
@@ -15,10 +16,13 @@ import { SPRING_SNAPPY } from '@/lib/motion'
  */
 export type ReplyTarget = { text: string; isUser: boolean }
 
+const DRAFT = 'chat'
+
 export const ChatComposer = memo(function ChatComposer({
   textareaRef,
   placeholder,
   canSend,
+  always,
   replyTo,
   onCancelReply,
   onSend,
@@ -27,6 +31,8 @@ export const ChatComposer = memo(function ChatComposer({
   textareaRef: RefObject<HTMLTextAreaElement | null>
   placeholder?: string
   canSend: boolean
+  /** слова, которые уходят и тогда, когда кот ещё отвечает на прошлые: беда не ждёт очереди */
+  always: (text: string) => boolean
   replyTo: ReplyTarget | null
   onCancelReply: () => void
   onSend: (text: string) => void
@@ -35,6 +41,11 @@ export const ChatComposer = memo(function ChatComposer({
 }) {
   const reduceMotion = useReducedMotion()
   const [input, setInput] = useState('')
+  // недописанная реплика ждёт на месте: заглянул на другой экран, закрыл приложение (№34)
+  useLayoutEffect(() => {
+    const left = readDraft(DRAFT)
+    if (left) setInput(left)
+  }, [])
   // Счётчик отправок — ключ для "запуска" стрелки: старая улетает вверх,
   // новая приходит снизу. Реальный отклик на КЛЮЧЕВОЕ редкое действие
   // (не команда с клавиатуры сотни раз в день — Эмиль здесь не запрещает).
@@ -68,16 +79,18 @@ export const ChatComposer = memo(function ChatComposer({
   // Микрофона нет (владелец 19.11: диктовка была заглушкой) — справа в поле только стрелка, и только когда есть текст,
   // как в Telegram. Её появление анимируется лишь после ввода: в первом кадре поле пустое и ничего не «выпрыгивает»
   const hasText = input.trim() !== ''
+  const open = hasText && (canSend || always(input))
   const swapIn = reduceMotion ? false : { scale: 0.6, opacity: 0 }
   const swapOut = reduceMotion ? { opacity: 0 } : { scale: 0.6, opacity: 0 }
 
   function submit() {
-    if (!input.trim() || !canSend) return
+    if (!open) return
     // Подтверждение телом в момент отправки: действие получает отклик
     // раньше, чем придёт ответ по сети.
     hapticStart()
     onSend(input)
     setInput('')
+    clearDraft(DRAFT)
     setSendCount((c) => c + 1)
   }
 
@@ -150,7 +163,10 @@ export const ChatComposer = memo(function ChatComposer({
         <textarea
           ref={textareaRef}
           value={input}
-          onChange={(e) => setInput(e.target.value)}
+          onChange={(e) => {
+            setInput(e.target.value)
+            saveDraft(DRAFT, e.target.value)
+          }}
           onKeyDown={(e) => {
             if (
               e.key === 'Enter' &&
@@ -205,7 +221,7 @@ export const ChatComposer = memo(function ChatComposer({
               <Button
                 type="submit"
                 size="icon"
-                disabled={!canSend}
+                disabled={!open}
                 aria-label="Отправить"
                 className="size-8 shrink-0 rounded-full"
               >

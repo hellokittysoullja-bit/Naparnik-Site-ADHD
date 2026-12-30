@@ -11,6 +11,9 @@ import { aboutAny, contentWords } from '@/lib/ai/memory/stems'
 import { addForgotten } from '@/lib/forgotten'
 import { clearArchive, forgetInArchive } from '@/lib/chat-archive'
 import { clearSummary, forgetInSummary } from '@/lib/chat-summary'
+import { clearAllDrafts } from '@/lib/draft'
+import { dayKey, nextDay } from '@/lib/plan-when'
+import { startOf } from '@/lib/break-task'
 import { pushPlanToTg } from '@/lib/tg-link'
 import { activeSkills, applySkillOps, curate, relevantSkills, type Skill, type SkillOp, type SkillOpResult } from '@/lib/ai/memory/skills'
 
@@ -204,12 +207,7 @@ function write(key: string, value: unknown): boolean {
   return stored
 }
 
-export function todayKey(d = new Date()): string {
-  const y = d.getFullYear()
-  const m = String(d.getMonth() + 1).padStart(2, '0')
-  const day = String(d.getDate()).padStart(2, '0')
-  return `${y}-${m}-${day}`
-}
+export const todayKey = dayKey
 
 export function tomorrowKey(): string {
   const d = new Date()
@@ -233,14 +231,13 @@ export async function getPlan(): Promise<Plan | null> {
   return peekPlan()
 }
 
-export async function savePlan(input: {
-  task: string
-  firstStep: string
-  startTime?: string
-  forDate?: string
-}): Promise<Plan> {
+/**
+ * Время названо — день обязателен: «Сегодня вечером» без дня ложилось на завтра (№2). Считает его тот, кто слышал слова
+ * (planDate в lib/when.ts, nextTimeDay в lib/plan-when.ts); ни времени, ни дня — план на завтра
+ */
+export async function savePlan(input: { task: string; firstStep: string } & ({ startTime: string | undefined; forDate: string } | { startTime?: undefined; forDate?: string })): Promise<Plan> {
   const plan: Plan = {
-    forDate: input.forDate ?? tomorrowKey(),
+    forDate: input.forDate ?? nextDay(),
     task: input.task,
     firstStep: input.firstStep,
     startTime: input.startTime,
@@ -249,7 +246,7 @@ export async function savePlan(input: {
   // запись не легла — плана нет: вызывающий (инструмент savePlan) ответит модели отказом, кот не скажет «записал»
   if (!write(KEYS.plan, plan)) throw new Error('storage')
   // браузер связан с ботом — бот позовёт на первый шаг в названное время (lib/tg-link.ts); нет — ничего не происходит
-  void pushPlanToTg({ task: plan.task, firstStep: plan.firstStep, startTime: plan.startTime })
+  void pushPlanToTg({ task: plan.task, firstStep: plan.firstStep, startTime: plan.startTime, forDate: plan.forDate })
   return plan
 }
 
@@ -278,8 +275,9 @@ export async function recordStart(input: {
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     date: todayKey(),
     startedAt: new Date().toISOString(),
-    // потолок длины: подпись старта уходит в промпт напарника и на кнопки «Повторить» — не простыня из ссылки
-    label: input.label.trim().slice(0, 200),
+    // слова целиком: «Повторить» и «Продолжить» берут шаг отсюда, и обрезка на 200 знаках теряла конец надиктованного. Коту
+    // уходит только начало (memoryForRequest), на экранах длинное показывается коротко
+    label: startOf(input.label.trim(), 4000),
     fromPlan: input.fromPlan ?? false,
     minutes: input.minutes ?? 0,
     ...(input.planned ? { planned: input.planned } : {}),
@@ -422,12 +420,31 @@ export type ActiveSession = {
   pauseNote?: string
   /** номер дела в «Делах», чей это шаг: одинаковые шаги бывают в разных делах (29.12) */
   deal?: string
+  /** сколько минут выбрали до старта: «+5» — только про эту сессию, следующий шаг его не наследует (29.12) */
+  planned?: number
+  /** время, которое человек выбрал сам: его берут шаги без своей оценки, и после обновления страницы тоже */
+  own?: number
+  /** шаг из плана: план закроется, когда время пойдёт, даже если страницу обновили до «Поехали» */
+  plan?: boolean
 }
 
 /** Сколько секунд сессии прошло: ожидание «Поехали» и пауза не считаются */
 export function sessionElapsed(s: ActiveSession, now = Date.now()): number {
   if (s.waiting) return 0
   return ((typeof s.pausedAt === 'number' ? s.pausedAt : now) - s.startedAt) / 1000
+}
+
+/**
+ * Что показать у «Фокуса» в меню, пока человек на другом экране: сколько осталось, пауза или «время вышло, кот ждёт
+ * ответа» (№6). Раньше на паузе стояли минуты, как будто время идёт, а когда оно выходило, метка просто исчезала.
+ * Тот же расчёт — в скрипте первого кадра (lib/app-prepaint.ts), сверяет tests/unit/app-prepaint.test.ts
+ */
+export type SessionBadge = { kind: 'left'; minutes: number } | { kind: 'pause' } | { kind: 'up' }
+export function sessionBadge(s: ActiveSession | null, now = Date.now()): SessionBadge | null {
+  if (!s || s.waiting) return null
+  if (typeof s.pausedAt === 'number') return { kind: 'pause' }
+  const minutes = Math.ceil((s.minutes * 60 - sessionElapsed(s, now)) / 60)
+  return minutes > 0 ? { kind: 'left', minutes } : { kind: 'up' }
 }
 
 const isActiveSession: Guard<ActiveSession> = (v): v is ActiveSession =>
@@ -664,9 +681,13 @@ export function forgetEverything(): void {
   write(KEYS.skillShown, null)
   try {
     window.localStorage.removeItem(STEP_QUEUE_KEY)
+    // открытая разбивка и следующий шаг с финала — тоже слова человека (lib/focus-plan.ts, lib/next-up.ts)
+    window.localStorage.removeItem('naparnik:focusPlan')
+    window.localStorage.removeItem('naparnik:nextUp')
   } catch {
     /* нечего чистить */
   }
+  clearAllDrafts()
 }
 
 // ---------- Навыки кота о человеке (lib/ai/memory/skills.ts) ----------
@@ -878,6 +899,20 @@ export type MemoryContext = {
   recentFinds: Array<Pick<IslandFindEntry, 'name' | 'rarity' | 'date'>>
   /** Имя, которое человек дал существу (null — ещё не назвал) */
   companionName: string | null
+}
+
+/**
+ * Тот же снимок в запрос к коту: без id устройства, длинные слова — началом. Сервер берёт столько же (lib/ai/memory/schema.ts),
+ * а целиком они не поместились бы в запрос, и кот остался бы без памяти вовсе
+ */
+export function memoryForRequest(m: MemoryContext = peekMemoryContext()) {
+  return {
+    ...m,
+    factIds: undefined,
+    skillIds: undefined,
+    plan: m.plan && { ...m.plan, task: startOf(m.plan.task), firstStep: startOf(m.plan.firstStep) },
+    recentStarts: m.recentStarts.map((s) => ({ ...s, label: startOf(s.label) })),
+  }
 }
 
 export async function buildMemoryContext(): Promise<MemoryContext> {

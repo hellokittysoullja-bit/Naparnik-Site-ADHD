@@ -87,13 +87,20 @@ self.addEventListener('notificationclick', (event) => {
 // Без сети раньше не открывалось ничего, даже таймер — хотя всё, что нужно сессии, уже лежит на устройстве (память в
 // localStorage). Схема та же, что у веб-приложений Google и Twitter Lite:
 //  - страницы и данные экранов — «сначала сеть»: при сети всё ровно как раньше, свежий ответ просто кладётся в кэш;
-//    нет сети — отдаём последнюю сохранённую копию;
+//    нет сети, она молчит дольше 4 секунд или сервер лёг — отдаём последнюю сохранённую копию;
 //  - статика с хэшем или версией в адресе (/_next/static, ?v=…) — «сначала кэш»: она не меняется никогда;
 //  - /api и чужие адреса не трогаем вовсе (ИИ без сети и так не работает, а кэш ответа ИИ был бы враньём);
-//  - предзагрузка навигации: сеть запрашивается параллельно с запуском воркера, страница не ждёт его.
+//  - предзагрузка навигации: сеть запрашивается параллельно с запуском воркера, страница не ждёт его;
+//  - экран, открытый нажатием, страницу у сервера не запрашивал, и копии у него не было (30.12): обновил в метро или телефон
+//    выгрузил вкладку — и вместо идущего таймера ошибка браузера. Поэтому приложение просит сохранить страницы экранов
+//    заранее (components/app-scroll.tsx): раз в полдня, в простое, вместе с их кодом и тем, что он подгрузит потом.
 const PAGES = 'naparnik-pages-v1'
 const STATIC = 'naparnik-static-v1'
 const KEEP = [PAGES, STATIC]
+const HOUR = 3_600_000
+/** ответ получен давнее срока (или неизвестно когда) */
+const olderThan = (res, ms) => !(Date.now() - Date.parse(res.headers.get('date') ?? '') < ms)
+const isPage = (res) => /text\/html/.test(res.headers.get('content-type') ?? '')
 
 self.addEventListener('install', () => self.skipWaiting())
 self.addEventListener('activate', (event) =>
@@ -111,19 +118,123 @@ function isStatic(url) {
   return url.pathname.startsWith('/_next/static/') || url.searchParams.has('v')
 }
 
-async function networkFirst(event) {
+/** Сохранённая копия экрана: та же самая страница или та же без хвоста адреса. Данные экрана не сохранены, а страница его есть —
+ *  отказываем, и приложение само открывает страницу обычным переходом (так Next поступает при любом обрыве) */
+async function copyOf(request) {
   const cache = await caches.open(PAGES)
-  try {
-    const res = (await event.preloadResponse) || (await fetch(event.request))
+  const same = await cache.match(request)
+  if (same) return same
+  const page = (await cache.matchAll(new URL(request.url).pathname, { ignoreSearch: true })).find(isPage)
+  return page && request.mode !== 'navigate' ? Response.error() : page
+}
+/** копии нет, сети тоже: лучше Дом, чем ошибка браузера */
+async function homeFor(request) {
+  if (request.mode !== 'navigate' || !/^\/(?:app\/.*)?$/.test(new URL(request.url).pathname)) return undefined
+  return (await (await caches.open(PAGES)).match('/app')) ? Response.redirect('/app') : undefined
+}
+
+/** Сеть «есть, но молчит» (метро, чужой вайфай): дольше этого человек ждать не должен, если копия уже на телефоне. Замолчала
+ *  только что — следующие экраны открываются сразу, пока она не ответит */
+const PATIENCE = 4000
+let silentAt = 0
+
+async function networkFirst(event) {
+  const { request } = event
+  let saved
+  let answered = false
+  const fresh = (async () => {
+    const res = (await event.preloadResponse) || (await fetch(request))
+    answered = true
+    silentAt = 0
+    // сервер лёг: у копии экран рабочий, у него — страница ошибки
+    if (res.status >= 500) return (await copyOf(request)) || res
     // перенаправления и ошибки не кэшируем: копия должна быть настоящей страницей
-    if (res && res.ok && res.type === 'basic' && !res.redirected) cache.put(event.request, res.clone()).catch(() => {})
+    if (res && res.ok && res.type === 'basic' && !res.redirected) {
+      const copy = res.clone()
+      saved = caches.open(PAGES).then((cache) => cache.put(request, copy))
+    }
     return res
+  })()
+  // опоздавший ответ всё равно ляжет в копию
+  event.waitUntil(fresh.then(() => saved).catch(() => {}))
+  try {
+    const late = new Promise((go) => setTimeout(go, Date.now() - silentAt < 30_000 ? 300 : PATIENCE)).then(() => (answered ? undefined : copyOf(request))).catch(() => undefined)
+    const first = (await Promise.race([fresh, late])) || (await fresh)
+    if (!answered) silentAt = Date.now()
+    return first
   } catch (err) {
-    const hit = (await cache.match(event.request)) || (event.request.mode === 'navigate' ? await cache.match(new URL(event.request.url).pathname, { ignoreSearch: true }) : undefined)
-    if (hit) return hit
+    const copy = (await copyOf(request)) || (await homeFor(request))
+    if (copy) return copy
     throw err
   }
 }
+
+/** Код и страницы прошлых версий сайта копились бы на телефоне вечно: старше двух месяцев — прочь, нужное тут же вернётся */
+async function sweep(cache) {
+  for (const req of await cache.keys()) if (olderThan(await cache.match(req), 60 * 24 * HOUR)) await cache.delete(req)
+}
+
+/** Что код страницы подгрузит потом: листы, итог сессии, словарь. Сохранить уже загруженное мало (30.12): у каждой страницы свой файл
+ *  даже для одного и того же листа, и открытая нажатием берёт один, а после обновления просит другой. Без сети «Готовые»
+ *  не открывались. Имена этих файлов лежат в самом коде страницы */
+const laterIn = (code, from) => [...code.matchAll(/static\/chunks\/[\w.~-]+\.(?:js|css)/g)].map(([file]) => from.replace(/static\/chunks\/[^?]+/, file))
+
+/** Код страницы со всем, что он подгрузит. Нет своего файла — ошибка: такую копию сохранять нельзя; нет отложенного — обойдёмся */
+async function keepCode(own, files) {
+  const seen = new Set(own)
+  let first = true
+  for (let round = [...seen]; round.length; first = false) {
+    const next = await Promise.all(
+      round.map(async (u) => {
+        let res = await files.match(u)
+        if (!res) {
+          res = await fetch(u)
+          if (res.ok) await files.put(u, res.clone())
+          else if (first) throw new Error(u)
+        }
+        return res.ok && /\.js(?:\?|$)/.test(u) ? laterIn(await res.text(), u) : []
+      }),
+    )
+    round = [...new Set(next.flat())].filter((u) => !seen.has(u))
+    round.forEach((u) => seen.add(u))
+  }
+}
+
+/** Копия с этой меткой полная: код и всё, что он подгрузит, на телефоне. Копия, которую человек открыл сам (networkFirst), — без
+ *  метки: он мог уйти раньше, чем скачались листы, и её ещё проверят */
+const WHOLE = 'x-naparnik-whole'
+
+async function keepPages(paths) {
+  const pages = await caches.open(PAGES)
+  const files = await caches.open(STATIC)
+  let swept = false
+  for (const path of paths) {
+    try {
+      const had = await pages.match(path)
+      const fresh = had && !olderThan(had, 12 * HOUR)
+      if (fresh && had.headers.has(WHOLE)) continue
+      const res = fresh ? had : await fetch(path)
+      if (!fresh && (!res.ok || res.type !== 'basic' || res.redirected || !isPage(res))) continue
+      if (!swept) await Promise.all([sweep(files), sweep(pages)])
+      swept = true
+      // страница без своего кода мертва: сначала код, потом она сама
+      const html = await res.text()
+      const own = [...html.matchAll(/(?:src|href)="(\/[^"]+)"/g)].map((m) => m[1].replaceAll('&amp;', '&')).filter((u) => isStatic(new URL(u, self.location.origin)))
+      await keepCode(own, files)
+      const headers = new Headers(res.headers)
+      headers.set(WHOLE, '1')
+      // текст уже распакован: про сжатие и прежнюю длину в копии ни слова
+      for (const h of ['content-encoding', 'content-length', 'transfer-encoding']) headers.delete(h)
+      await pages.put(path, new Response(html, { headers }))
+    } catch (err) {
+      if (err instanceof TypeError) return // сеть пропала — попросят в следующий раз
+    }
+  }
+}
+self.addEventListener('message', (event) => {
+  const keep = event.data && event.data.keep
+  if (Array.isArray(keep)) event.waitUntil(keepPages([...new Set(keep)].filter((p) => /^\/app(?:\/[a-z/]*)?$/.test(p))))
+})
 
 async function cacheFirst(request) {
   const cache = await caches.open(STATIC)
