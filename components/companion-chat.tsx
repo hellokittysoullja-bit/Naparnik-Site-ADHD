@@ -560,28 +560,34 @@ export function CompanionChat({
    * происходит на монтировании, новая реплика — всегда позже.
    */
   const initialPhaseOverRef = useRef(false)
-  // правила едут сразу за первым кадром; первая реплика раньше них ждёт доли секунды, второе нажатие её не повторит
+  // правила едут сразу за первым кадром. Первая реплика раньше них встаёт в ленту сразу и ждёт ответа чуть дольше обычного:
+  // уйдёт человек, не дождавшись, — она сохранена, и кот ответит при возвращении (answerUnanswered)
   const [held, setHeld] = useState(false)
-  useEffect(() => void getTalk().catch(() => {}), [])
+  const goneRef = useRef(false)
+  useEffect(() => {
+    goneRef.current = false
+    void getTalk().catch(() => {})
+    return () => void (goneRef.current = true)
+  }, [])
   // человек сам нажал «отправить» — это уже разговор, сколько бы ни прошло: набранное ждёт в поле с прошлого раза, и ответ
   // с кнопкой звонка уезжал под поле ввода
   // said — слова самого человека, без цитаты, на которую он отвечает
   const say = async (text: string, said = text) => {
     initialPhaseOverRef.current = true
-    if (!talk) {
+    const id = Date.now()
+    const mine = { id: `own-${id}`, role: 'user' as const, parts: [{ type: 'text' as const, text }] }
+    const early = !talk
+    if (early) {
+      setMessages((prev) => [...prev, mine])
       setHeld(true)
       await soon(getTalk)
+      if (goneRef.current) return
       setHeld(false)
     }
     // «напомни завтра в 10»: умеет ли кто-то позвать, знает код, а не модель, поэтому и отвечает он, сразу и без сети (№165)
     const own = !talk || talk.careOf(said) ? null : talk.aboutReminders(said, botCalls())
-    if (!own) return void sendMessage({ text })
-    const id = Date.now()
-    setMessages((prev) => [
-      ...prev,
-      { id: `own-${id}`, role: 'user', parts: [{ type: 'text', text }] },
-      { id: `scripted-${id}`, role: 'assistant', parts: [{ type: 'text', text: own.text }] },
-    ])
+    if (!own) return void (early ? regenerate() : sendMessage({ text }))
+    setMessages((prev) => [...prev, ...(early ? [] : [mine]), { id: `scripted-${id}`, role: 'assistant', parts: [{ type: 'text', text: own.text }] }])
   }
   useEffect(() => {
     const t = window.setTimeout(() => {
@@ -792,7 +798,7 @@ export function CompanionChat({
   // фазу 'streaming' не проходит вообще — без него очаг молчал бы ровно там,
   // где чат работает без ключа к модели, то есть в большинстве случаев.
   const speaking =
-    status === 'submitted' || status === 'streaming' || reactingId !== null
+    held || status === 'submitted' || status === 'streaming' || reactingId !== null
   useEffect(() => {
     if (speaking) document.body.setAttribute('data-companion-speaking', '')
     else document.body.removeAttribute('data-companion-speaking')
@@ -1227,7 +1233,7 @@ export function CompanionChat({
               вообще (exit требует контекста AnimatePresence) — пузырь просто
               обрывался кадром, пока настоящий ответ не появлялся рядом. */}
           <AnimatePresence>
-          {status === 'submitted' && (
+          {(status === 'submitted' || held) && (
             <motion.div
               key="typing"
               className="flex items-center gap-2"

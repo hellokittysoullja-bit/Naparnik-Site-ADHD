@@ -58,8 +58,7 @@ describe('одно правило — одно место в коде', () => {
     expect(having(client, /next\/dynamic|React\.lazy\(/)).toEqual([])
     const bare = client.flatMap((f) => code(f).split('\n').filter((l) => /(?<![\w.])import\(/.test(l) && !/typeof import|lazyPart|lazyCode/.test(l)).map((l) => `${f}: ${l.trim()}`))
     // три загрузки без сети просто не случаются: мост Telegram, копия в сейф и простой план (его берёт askBreak с запасом)
-    expect(bare.map((l) => l.split(':')[0]).sort()).toEqual(['components/memory-vault.tsx', 'components/tg-webapp.tsx', 'hooks/use-care-check.ts', 'lib/simple-plan-load.ts'])
-    expect(code('hooks/use-care-check.ts')).toMatch(/lazyCode\(async \(\) => \{\s*check \?\?= \(await import\(/)
+    expect(bare.map((l) => l.split(':')[0]).sort()).toEqual(['components/memory-vault.tsx', 'components/tg-webapp.tsx', 'lib/simple-plan-load.ts'])
   })
   it('правила понимания слов не едут в первой загрузке экрана: их берут через lib/words.ts и lazyCode', () => {
     // правила растут с каждым найденным случаем: в общем пакете каждый новый открывал бы Фокус и «Дела» позже

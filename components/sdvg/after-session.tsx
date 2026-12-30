@@ -7,7 +7,7 @@ import copy from '@/content/sdvg-copy.ru.json'
 import { SPHERES, TYPES, type ProcType, type SdvgSphere } from '@/lib/sdvg'
 import { downloadIcs } from '@/lib/calendar'
 import { CatAnswer } from '@/components/cat-answer'
-import { useCareCheck } from '@/hooks/use-care-check'
+import { useWords } from '@/lib/words'
 
 /**
  * После первой сессии из теста (research/14-lead-magnets/owner-asrs-bridge.md): празднование, план «если — то» на
@@ -55,7 +55,7 @@ export function AfterSession() {
   const options = copy.after.options
   const times = copy.after.times
   // беда вместо «когда» — помощь под полем (№50): в план и в календарь эти слова не идут
-  const careOf = useCareCheck()
+  const { careOf } = useWords(true)
   const care = useMemo(() => careOf(cue), [careOf, cue])
   const chosen = care ? '' : cue.trim()
   const chosenTime = time === times[3] ? ownTime : time

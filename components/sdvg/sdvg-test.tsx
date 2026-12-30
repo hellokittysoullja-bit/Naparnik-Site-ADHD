@@ -10,11 +10,11 @@ import asrs from '@/content/asrs-ru.json'
 import catLines from '@/content/cat-lines.ru.json'
 import { CatNotebook } from '@/components/sdvg/cat-notebook'
 import { CatAnswer } from '@/components/cat-answer'
-import { useCareCheck } from '@/hooks/use-care-check'
 import { notebookPage, notesOf } from '@/lib/sdvg-notebook'
 import { withAttribution } from '@/lib/visitor'
 import { clearDraft, readDraft, saveDraft } from '@/lib/draft'
 import { trackEvent } from '@/lib/events'
+import { usePress, useWords } from '@/lib/words'
 import {
   EMPTY,
   SPHERES,
@@ -72,7 +72,7 @@ export function SdvgTest({ article }: { article?: ReactNode } = {}) {
   const [state, setState] = useState<SdvgState>(EMPTY)
   const [resume, setResume] = useState<{ url: string; n: number } | null>(null)
   const [name, setName] = useState('')
-  const careOf = useCareCheck()
+  const { careOf } = useWords(true)
   const nameCare = useMemo(() => careOf(name), [careOf, name])
   const [calcLine, setCalcLine] = useState(0)
   const [copied, setCopied] = useState(false)
@@ -219,6 +219,17 @@ export function SdvgTest({ article }: { article?: ReactNode } = {}) {
       /* отмена системного меню — ничего не делаем */
     }
   }
+
+  const keepName = usePress(() => {
+    if (nameCare) return
+    try {
+      window.localStorage.setItem(NAME_KEY, name.trim())
+    } catch {
+      /* имя просто не запомнится */
+    }
+    clearDraft(NAME_DRAFT)
+    go({})
+  })
 
   let face: MascotExpression = 'calm'
   let action: MascotAction = 'idle'
@@ -412,19 +423,7 @@ export function SdvgTest({ article }: { article?: ReactNode } = {}) {
           {nameCare ? (
             <CatAnswer reply={nameCare.line} care={nameCare} typing />
           ) : (
-            <Primary
-              onClick={() => {
-                try {
-                  window.localStorage.setItem(NAME_KEY, name.trim())
-                } catch {
-                  /* имя просто не запомнится */
-                }
-                clearDraft(NAME_DRAFT)
-                go({})
-              }}
-            >
-              {copy.name.button}
-            </Primary>
+            <Primary onClick={keepName}>{copy.name.button}</Primary>
           )}
           <button type="button" className="h-11 text-muted-foreground" onClick={() => (setName(''), clearDraft(NAME_DRAFT), go({}))}>
             {copy.name.skip}

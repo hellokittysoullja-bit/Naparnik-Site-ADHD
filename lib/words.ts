@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ClipboardEvent } from 'react'
 import { CARE, type Care, type CareKey } from './care-lines'
 import { NO_DEALS } from './dump-lines'
+import { whenIdle } from './idle'
 import { lazyCode } from './lazy-part'
 
 /**
@@ -68,14 +69,15 @@ const listen = (tell: () => void) => {
   waiting.add(tell)
   return () => void waiting.delete(tell)
 }
-/** Правила для экрана; пока едут — простые */
-export function useWords(): Words {
+/** Правила для экрана; пока едут — простые. `later` — экрану, где до своих слов далеко (тест СДВГ): сеть нужнее первому экрану */
+export function useWords(later = false): Words {
   useEffect(() => {
     const load = () => void loadWords().catch(() => {})
-    load()
+    if (later) whenIdle(load)
+    else load()
     window.addEventListener('online', load)
     return () => window.removeEventListener('online', load)
-  }, [])
+  }, [later])
   return useSyncExternalStore(listen, words, () => plain)
 }
 
