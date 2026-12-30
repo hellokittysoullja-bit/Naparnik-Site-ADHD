@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { breakHref, findsLabel, homeChips, homeExample, homeFallbackTask, homeHint, homeSphere } from '@/lib/home-step'
+import { breakHref } from '@/lib/break-task'
+import { findsLabel, homeChips, homeExample, homeFallbackTask, homeHint, homeSphere } from '@/lib/home-step'
 
 describe('Дом: строка над кнопкой по двум ответам знакомства', () => {
   it('оба ответа — своя строка из 25', () => {

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { PawPrint, Sprout, Zap } from "lucide-react";
 import { focusHref, inField, keepWhole, upsertDeals } from "@/lib/deals";
-import { BREAK_TOO_SHORT, breakable, startOf } from "@/lib/break-task";
+import { BREAK_TOO_SHORT, breakable, breakHref, startOf } from "@/lib/break-task";
 import type { Care } from "@/lib/care-lines";
 import { useBackClose } from "@/lib/back-stack";
 import { clearDraft, readDraft, saveDraft } from "@/lib/draft";
@@ -21,7 +21,6 @@ import { registerServiceWorker } from "@/lib/checkin";
 import { peekFinds, peekProfile, peekStarts } from "@/lib/memory";
 import { brightnessOf } from "@/lib/fire";
 import {
-  breakHref,
   findsLabel,
   homeChips,
   homeExample,

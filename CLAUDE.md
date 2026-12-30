@@ -798,9 +798,13 @@ squash) хвоста ветки, и следующий PR из-за этого �
   (7) **Копия на новый телефон** — файл из «Мира» и после первой сессии (`lib/backup.ts`): возврат только добавляет, ключи устройства не едут; одно
   дело с двух телефонов складывается по шагам. Битая запись в памяти теряет поле, а не дело (`records` в `lib/deals.ts`).
   (8) **Кусок экрана, который грузится позже,** — только `lazyPart` (`lib/lazy-part.ts`): без сети он пропадает сам, а не роняет экран.
+  (9) **Правила слов едут следом за экраном,** а не вместе с ним (30.12: ~50 КБ, Фокус и «Дела» открывались на 0,5 с позже на 3G). На экранах — только
+  `lib/words.ts`: `useWords()` (перерисует, когда приедут), `usePress()` (нажатие раньше них подождёт), `useWordsFor()` (экран, который решает, чем
+  открыться, по словам из адреса); переписка — `lib/talk.ts`. Пока их нет, отвечают простые (`plain`): прямые слова о беде и деление по строкам. Прямой
+  `import` тяжёлых правил с экрана роняет `tests/unit/everywhere.test.ts`. Слова кота и номера — отдельно и сразу: `lib/care-lines.ts`, `lib/dump-lines.ts`.
   Тесты: `tests/unit/{care,care-frames,care-typos,tg-care,urgent,dump,lines,hangs,verb-plans,breakdown-real-words,breakdown-danger,same-step,when,
   remind-ask,promise,tg-call,tg-remind,backup}.test.ts` (в последних двух случайные проверки: робот `tests/helpers/tg-robot.ts` болтает с ботом и сверяет слова с расписанием),
-  `e2e/{care,session-next,own-words,back-closes,deal-steps,memory-copy,no-empty-promises,tg-safe-top}.spec.ts`. На настоящем телефоне не проверено.
+  `e2e/{care,words-late,session-next,own-words,back-closes,deal-steps,memory-copy,no-empty-promises,tg-safe-top}.spec.ts`. На настоящем телефоне не проверено.
 - **Проверки:** `pnpm check` (tsc + eslint + vitest), `pnpm test:e2e` (Playwright против прод-сборки, `e2e/`),
   CI — `.github/workflows/ci.yml`. Сборка больше не игнорирует ошибки типов. Каждый найденный баг — тест в `e2e/`
   или `tests/unit/`, который на старой сборке падает (проверено для всех текущих).

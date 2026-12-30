@@ -18,6 +18,10 @@ export function stepHref(step: string, more: Record<string, string | number | nu
   for (const [k, v] of Object.entries(more)) if (v !== null && v !== undefined && v !== '') q.set(k, String(v))
   return `/app/session?${q.toString()}`
 }
+/** Адрес «Разломать на шаг»: Фокус с делом в поле и сразу запущенным дроблением. `deal` — номер дела, если оно уже лежит */
+export const breakHref = (step: string, deal?: string): string => stepHref(step, { break: 1, deal })
+/** Первая в жизни сессия (из знакомства) — две минуты. Лежит здесь, а не в lib/onboarding.ts: Фокусу тексты знакомства не нужны */
+export const FIRST_MINUTES = 2
 
 /** Дело, которое можно отдать на разламывание: не короче 3 знаков и хотя бы две буквы («ок», «2+2» — нет; «пол» — да) */
 export function breakable(text: string): boolean {

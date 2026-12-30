@@ -1,4 +1,3 @@
-import { stepHref } from './break-task'
 import { defaultStep, type Blocker, type Motive, type Sphere } from './onboarding'
 /**
  * Дом «Привал» (research/22-chat-and-home/E-home-design.md §10–12, согласовано владельцем 13.11): у всех один экран —
@@ -119,9 +118,6 @@ export const homeExample = (sphere: Sphere | null) => EXAMPLES[sphere ?? 'unsure
 export function homeFallbackTask(sphere: Sphere | null, profile: HomeProfile): string {
   return defaultStep(sphere, asBlocker(profile?.blocker))
 }
-
-/** Адрес «Разломать на шаг»: Фокус с делом в поле и сразу запущенным дроблением. `deal` — номер дела, если оно уже лежит */
-export const breakHref = (step: string, deal?: string): string => stepHref(step, { break: 1, deal })
 
 export function findsLabel(n: number): string {
   const tens = n % 100

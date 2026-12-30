@@ -66,7 +66,7 @@ import {
   updateStartMinutes,
   type IslandFindEntry,
 } from '@/lib/memory'
-import { BREAK_TOO_SHORT, BREAK_UNCLEAR, breakable, startOf, TASK_MAX } from '@/lib/break-task'
+import { BREAK_TOO_SHORT, BREAK_UNCLEAR, breakable, FIRST_MINUTES, startOf, TASK_MAX } from '@/lib/break-task'
 import {
   drawFind,
   elementNameForStartNumber,
@@ -80,7 +80,6 @@ import { hapticDone, hapticReaction, hapticReward, hapticStart, hapticThreshold 
 import { celebrateCat, nextBreakCount, playLogReveal, preloadReveal, wordCount } from '@/components/break-reveal/log-reveal'
 import { NoteDeco, WaitLog, WoodWords } from '@/components/break-reveal/note-parts'
 import { trimLabel } from '@/lib/utils'
-import { FIRST_MINUTES } from '@/lib/onboarding'
 import { trackEvent } from '@/lib/events'
 import { withAttribution } from '@/lib/visitor'
 import { keepAwake } from '@/lib/keep-awake'
