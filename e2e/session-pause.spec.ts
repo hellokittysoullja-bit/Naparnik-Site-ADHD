@@ -91,5 +91,11 @@ test('бота выключили или чат отвязали: кот сра�
   await page.addInitScript(() => localStorage.setItem('naparnik:tg', JSON.stringify({ token: 'жетон', state: { available: true, linked: true } })))
   await open(page, 'night')
   await pause(page).click()
-  await expect(page.getByText('Можешь отдохнуть. Не закрывай меня, и я напомню.')).toBeVisible()
+  const honest = page.getByText('Можешь отдохнуть. Не закрывай меня, и я напомню.')
+  await expect(honest).toBeVisible()
+  // после обновления страницы обещание не возвращается: номера напоминания в памяти нет
+  await page.reload()
+  await expect(go(page)).toBeVisible()
+  await expect(honest).toBeVisible()
+  await expect(page.getByText('Можешь отдохнуть, я напомню.')).toHaveCount(0)
 })

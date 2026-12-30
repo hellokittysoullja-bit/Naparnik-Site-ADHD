@@ -8,6 +8,7 @@ import { checkInput } from '@/lib/ai/guards/input'
 import { scriptedReply } from '@/lib/scripted-companion'
 import { urgentPlan } from '@/lib/urgent'
 import { cancelIn, pendingIn, remindIn, saidWhen, timerIn, unremindIn, wakeIn, type RemindAsk, type Unremind } from '@/lib/remind-ask'
+import { fromChat } from '@/lib/dump'
 import { dealIn } from '@/lib/has-deal'
 import { idleCommands } from './ready'
 import { plainText } from '@/lib/emphasis'
@@ -1145,7 +1146,7 @@ async function onMessage(msg: TgUpdate['message'], d: Deps): Promise<void> {
   const chat = msg.chat.id
   const now = d.now()
   // фото с подписью — подпись и есть сообщение
-  const text = (msg.text ?? msg.caption ?? '').trim()
+  const text = fromChat((msg.text ?? msg.caption ?? '').trim())
   // кнопки под постом канала (lib/tg/post-buttons.ts): служебная команда админа, разговор и запись не трогает
   if (/^\/(button|buttons|кнопка|кнопки)(@\w+)?(\s|$)/i.test(text)) return void (await d.send('sendMessage', { chat_id: chat, text: await postButtons(d.send, chat, text), link_preview_options: { is_disabled: true } }))
   let u = await d.store.getUser(chat)

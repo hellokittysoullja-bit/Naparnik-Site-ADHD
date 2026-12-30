@@ -85,7 +85,7 @@ import { trackEvent } from '@/lib/events'
 import { withAttribution } from '@/lib/visitor'
 import { keepAwake } from '@/lib/keep-awake'
 import { lazyCode, lazyPart, warm } from '@/lib/lazy-part'
-import { botCalls, warmTgState } from '@/lib/tg-link'
+import { botCalls, peekTgState, warmTgState } from '@/lib/tg-link'
 import {
   addCard,
   addThought,
@@ -1184,7 +1184,7 @@ function FocusScreens() {
   // Момент паузы лежит в памяти: закрыл приложение — время всё равно стоит
   const pausedAtRef = useRef<number | null>(restored?.pausedAt ?? null)
   const [paused, setPaused] = useState(!!restored?.pausedAt)
-  const [rest, setRest] = useState(() => (restored?.pausedAt && botCalls() ? PAUSE_LINE : PAUSE_STAY))
+  const [rest, setRest] = useState(() => (restored?.pauseNote ? PAUSE_LINE : PAUSE_STAY))
   const pauseNoteRef = useRef<Promise<string | null>>(Promise.resolve(restored?.pauseNote ?? null))
   // пауза дольше 10 минут — кот зовёт обратно; вернулся к такой паузе — зовёт сразу
   const [calling, setCalling] = useState(() => !!restored?.pausedAt && Date.now() - restored.pausedAt >= PAUSE_REMIND_MS)
@@ -1789,15 +1789,14 @@ function FocusScreens() {
     // цифры — ровно на миг паузы: после закрытия приложения будут те же самые
     setSecondsLeft(Math.max(0, Math.ceil(totalRef.current - (at - startedAtRef.current) / 1000)))
     void keepSession()
-    const promised = botCalls()
-    setRest(promised ? PAUSE_LINE : PAUSE_STAY)
+    setRest(botCalls() && peekTgState().active ? PAUSE_LINE : PAUSE_STAY)
     pauseNoteRef.current = pauseNotes().then((m) => m.askPauseNote()).catch(() => null)
-    // номер напоминания — в память: закрыл приложение, вернулся и продолжил — отменить его всё ещё можно
     void pauseNoteRef.current.then((note) => {
       if (pausedAtRef.current !== at) return
+      // номер напоминания — в память: закрыл приложение, вернулся и продолжил — отменить его всё ещё можно
       if (note) void keepSession(note)
-      // чат отвязали, бота выключили, сети нет — обещание поправляем сразу
-      else if (promised) setRest(PAUSE_STAY)
+      // обещание — по ответу бота: чат отвязали, «стоп», сети нет — напомнит только открытый экран
+      setRest(note ? PAUSE_LINE : PAUSE_STAY)
     })
   }
   function plusFive() {

@@ -88,7 +88,7 @@ describe('поле и записки', () => {
   it('битая мысль не уносит «Дела»', () => {
     const { data } = installStorage()
     data.set('naparnik:thoughts', JSON.stringify([null, 4, { id: 'a' }, { id: 'b', text: 'спросить', at: 1 }, { text: 'без номера' }]))
-    expect(getThoughts().map((t) => t.text)).toEqual(['спросить'])
+    expect(getThoughts().map((t) => t.text)).toEqual(['спросить', 'без номера'])
     data.set('naparnik:thoughts', '{"a":1}')
     expect(getThoughts()).toEqual([])
   })

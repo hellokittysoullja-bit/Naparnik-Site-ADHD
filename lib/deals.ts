@@ -31,7 +31,7 @@ export type Deal = {
   auto?: number
 }
 /** Карточка после сессии (у Shimmer — «Win / Action / Insight»): что получилось, что дальше, что понял */
-export type WinCard = { id: string; at: number; win: string; next?: string; insight?: string; minutes?: number }
+export type WinCard = { id: string; at?: number; win: string; next?: string; insight?: string; minutes?: number }
 export type Thought = { id: string; text: string; at: number }
 
 const DEALS_KEY = 'naparnik:deals'
@@ -79,23 +79,45 @@ export function inField(text: string, split: (t: string) => string[]): string[] 
 }
 const same = sameText
 
-/** Битый шаг (оборванная запись, файл копии из чужих рук) выбрасывается один: дело и экран «Дел» остаются */
-export function getDeals(): Deal[] {
-  const d = read<Deal[]>(DEALS_KEY, [])
-  if (!Array.isArray(d)) return []
-  const deals = d.filter((x) => x && typeof x.title === 'string' && Array.isArray(x.steps))
-  for (const x of deals) x.steps = x.steps.filter((s) => s && typeof s.text === 'string')
+const isText = (v: unknown): v is string => typeof v === 'string' && v.trim() !== ''
+const isAmount = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v > 0
+/**
+ * Записи памяти, какими бы они ни пришли: оборванные, из старой версии, из файла копии. Слова человека (`words`) остаются
+ * всегда; поле, которое ни на что не похоже, убирается одно, нет номера — номером становятся слова. Раньше дело с чужой
+ * пометкой «когда» считалось, но на экране его не было. Правит на месте
+ */
+function records<T extends { id: string }>(list: unknown, words: keyof T, fields: { [K in keyof T]?: (v: unknown) => boolean }): T[] {
+  if (!Array.isArray(list)) return []
+  const good = list.filter((x): x is T => x !== null && typeof x === 'object' && isText(x[words]))
+  for (const x of good) {
+    for (const k in fields) if (x[k] !== undefined && !fields[k]!(x[k])) delete x[k]
+    if (!isText(x.id)) x.id = plain(String(x[words]))
+  }
+  return good
+}
+const stepsOf = (d: { steps?: unknown }): DealStep[] =>
+  Array.isArray(d.steps) ? d.steps.filter((s) => s && isText(s.text)).map((s) => (s.minutes === undefined || isAmount(s.minutes) ? s : { ...s, minutes: undefined })) : []
+/** и память телефона, и файл копии (lib/backup.ts) читают дела только так */
+export function asDeals(list: unknown): Deal[] {
+  const deals = records<Deal>(list, 'title', { minutes: isAmount, wait: isAmount, when: (v) => DAY_PARTS.some((p) => p.key === v) })
+  for (const d of deals) d.steps = stepsOf(d)
   return deals
 }
+export const getDeals = (): Deal[] => asDeals(read<unknown>(DEALS_KEY, []))
 
 export const dealDone = (d: Deal) => d.steps.length > 0 && d.steps.every((s) => s.done)
 const openSteps = (d: Deal) => d.steps.filter((s) => !s.done)
 const bare = ({ text, minutes }: DealStep): DealStep => (minutes === undefined ? { text } : { text, minutes })
+/** шаги законченного дела для нового раза: те же, без отметок; дело, которое отмечали целиком, снова без шагов */
+export const anew = (d: Deal): DealStep[] => (isWhole(d) ? [] : d.steps.map(bare))
 const printOf = (steps: readonly DealStep[]) => {
   let h = 7
   for (const s of steps) for (const c of `${plain(s.text)}\n`) h = (h * 31 + (c.codePointAt(0) ?? 0)) | 0
   return h
 }
+
+/** В плане есть что-то от человека: сделанный шаг, свои слова, убранный или добавленный шаг. Иначе это план кота, как был */
+export const isOwn = (d: Deal) => d.auto !== printOf(d.steps) || d.steps.some((s) => s.done)
 
 /** План дела, с которым ещё есть что делать: шаги, которые ждут, и сколько уже сделано */
 export type LivePlan = {
@@ -103,7 +125,6 @@ export type LivePlan = {
   title: string
   steps: DealStep[]
   done: number
-  /** в плане есть что-то от человека: сделанный шаг, свои слова, убранный или добавленный шаг */
   own: boolean
   /** дело закончено, план — для нового раза: отметки снимет upsertDeal(title) */
   again?: true
@@ -112,8 +133,7 @@ function livePlan(d: Deal | undefined): LivePlan | null {
   const steps = d ? openSteps(d) : []
   // дело из одного шага с тем же названием — ещё не план: его и просят разломать
   if (!d || !steps.length || (d.steps.length === 1 && same(steps[0].text, d.title))) return null
-  const done = d.steps.length - steps.length
-  return { id: d.id, title: d.title, steps, done, own: done > 0 || d.auto !== printOf(steps) }
+  return { id: d.id, title: d.title, steps, done: d.steps.length - steps.length, own: isOwn(d) }
 }
 /**
  * План по названию дела; дела нет или оно ещё не разломано — null. Законченное дело берут снова (посуда, отчёт): если его
@@ -123,7 +143,7 @@ export function planOf(title: string): LivePlan | null {
   const d = getDeals().find((x) => same(x.title, title))
   if (!d || !dealDone(d)) return livePlan(d)
   if (d.steps.length < 2 || d.auto === printOf(d.steps)) return null
-  return { id: d.id, title: d.title, steps: d.steps.map(bare), done: 0, own: true, again: true }
+  return { id: d.id, title: d.title, steps: anew(d), done: 0, own: true, again: true }
 }
 /** План дела по номеру (кнопка в «Делах», следующий шаг) */
 export const planById = (id: string | null | undefined): LivePlan | null => (id ? livePlan(getDeals().find((d) => d.id === id)) : null)
@@ -196,7 +216,7 @@ export function upsertDeal(title: string, steps: DealStep[] = []): Deal {
     // шаги могли смениться — время, посчитанное для старых, не показываем
     delete found.estimated
     delete found.wait
-  } else if (again) found.steps = found.steps.map(bare)
+  } else if (again) found.steps = anew(found)
   if (again) found.createdAt = Date.now()
   write(DEALS_KEY, [found, ...deals.filter((d) => d !== found)])
   return found
@@ -213,7 +233,7 @@ export function upsertDeals(titles: readonly string[]): boolean {
     if (!t.trim() || top.some((d) => same(d.title, t))) continue
     const found = before.find((d) => same(d.title, t))
     if (found && dealDone(found)) {
-      found.steps = found.steps.map(bare)
+      found.steps = anew(found)
       found.createdAt = Date.now()
     }
     top.push(found ?? { id: uid(), title: t.trim(), steps: [], createdAt: Date.now() })
@@ -462,10 +482,7 @@ export function editDeal(id: string, title: string, steps: StepDraft[]): 'ok' | 
   return 'ok'
 }
 
-export function getThoughts(): Thought[] {
-  const t = read<Thought[]>(THOUGHTS_KEY, [])
-  return Array.isArray(t) ? t.filter((x) => x && typeof x.text === 'string' && typeof x.id === 'string') : []
-}
+export const getThoughts = (): Thought[] => records<Thought>(read<unknown>(THOUGHTS_KEY, []), 'text', {})
 export function addThought(text: string) {
   const said = text.trim()
   if (said) write(THOUGHTS_KEY, [{ id: uid(), text: said, at: Date.now() }, ...getThoughts()])
@@ -573,8 +590,12 @@ export function shortDuration(min: number): string {
 const MINE_KEY = 'naparnik:my-ready'
 export type MyReady = { key: string; title: string; icon: string; steps: { text: string; minutes: number }[] }
 export function getMyReady(): MyReady[] {
-  const v = read<MyReady[]>(MINE_KEY, [])
-  return Array.isArray(v) ? v.filter((x) => x && typeof x.title === 'string' && Array.isArray(x.steps) && x.steps.length > 0) : []
+  const v = read<unknown>(MINE_KEY, [])
+  return (Array.isArray(v) ? v : []).filter((x) => x && isText(x.title) && stepsOf(x).length > 0).map((x) => ({
+    ...x,
+    key: isText(x.key) ? x.key : `mine-${plain(x.title)}`,
+    steps: stepsOf(x).map((s) => ({ text: s.text, minutes: s.minutes ?? 0 })),
+  }))
 }
 export function saveMyReady(deal: Deal): boolean {
   if (isWhole(deal)) return false
@@ -622,10 +643,7 @@ export function dealIcon(title: string): string {
   return ICON_WORDS.find(([, re]) => re.test(t))?.[0] ?? 'spark'
 }
 
-export function getCards(): WinCard[] {
-  const c = read<WinCard[]>(CARDS_KEY, [])
-  return Array.isArray(c) ? c.filter((x) => x && typeof x.win === 'string') : []
-}
+export const getCards = (): WinCard[] => records<WinCard>(read<unknown>(CARDS_KEY, []), 'win', { at: isAmount, next: isText, insight: isText, minutes: isAmount })
 export function addCard(card: Omit<WinCard, 'id' | 'at'>): WinCard {
   const full: WinCard = { ...card, id: uid(), at: Date.now() }
   write(CARDS_KEY, [full, ...getCards()].slice(0, 30))

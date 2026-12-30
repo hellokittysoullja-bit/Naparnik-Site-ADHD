@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { hasMemory, makeCopy, mergeCopy, readCopy, returnCopy } from '@/lib/backup'
-import { getDeals, markStepDone, upsertDeal } from '@/lib/deals'
+import { getDeals, markStepDone, sameIdea, sameText, upsertDeal, type Deal, type DealStep } from '@/lib/deals'
 import { peekStarts } from '@/lib/memory'
 import { installStorage } from './storage-stub'
 
@@ -116,7 +116,7 @@ describe('на новом телефоне уже что-то есть', () => {
       put2({ deals: [deal('o1', 'диплом.', [true, true, false]), deal('n2', 'Купить хлеб', [false]), deal('o3', 'Паспорт', [])] }),
     )
     const deals = read(m, 'deals') as ReturnType<typeof deal>[]
-    expect(deals.map((d) => [d.id, d.title, d.steps.filter((s) => s.done).length])).toEqual([['n1', 'диплом.', 2], ['n2', 'Купить хлеб', 1], ['o3', 'Паспорт', 0]])
+    expect(deals.map((d) => [d.id, d.title, d.steps.filter((s) => s.done).length])).toEqual([['n1', 'Диплом', 2], ['n2', 'Купить хлеб', 1], ['o3', 'Паспорт', 0]])
   })
   it('имя, знакомство, план и настройки — здешние; счётчики — большие', () => {
     const here = put2({ onboarding: { sphere: 'work' }, companionName: 'Уголёк', plan: { task: 'Отчёт', firstStep: 'Открыть', forDate: '2026-12-30' }, breaks: 2, ridgeSeen: 9 })
@@ -150,6 +150,107 @@ describe('на новом телефоне уже что-то есть', () => {
     returnCopy(text)
     expect(getDeals().map((d) => [d.title, d.steps.filter((s) => s.done).length])).toEqual([['Новое дело', 0], ['Диплом', 2], ['Помыть посуду', 0]])
     expect(peekStarts()).toHaveLength(2)
+  })
+})
+
+/**
+ * Одно дело на двух телефонах. Раньше побеждало то, где отметок больше, целиком — и шаги, дописанные на этом телефоне, пропадали.
+ * Запись: «+ сделан», «- ждёт»; `кот` — план, который человек не трогал; `в 9` — когда дело положили (или взяли снова)
+ */
+describe('шаги одного дела с двух телефонов', () => {
+  const parse = (s: string): Deal => {
+    const [, at = '1', by = ''] = /^(?:в (\d+))? ?(кот)?/.exec(s) ?? []
+    const steps: DealStep[] = [...s.matchAll(/([+-])([^+-]+)/g)].map(([, sign, text]) => ({ text: text.trim(), ...(sign === '+' && { done: true }) }))
+    if (!by) return { id: 'x', title: 'Уборка', createdAt: Number(at), steps }
+    // план кота: таким его кладёт сам продукт
+    installStorage()
+    return { ...upsertDeal('Уборка', steps), id: 'x', createdAt: Number(at) }
+  }
+  const show = (d: Deal) => d.steps.map((s) => `${s.done ? '+' : '-'}${s.text}`).join(' ')
+  const mem = (d: Deal) => ({ 'naparnik:deals': JSON.stringify([d]) })
+  const join = (mine: Deal, old: Deal): Deal => {
+    const out = mergeCopy(mem(mine), mem(old))
+    const got = out['naparnik:deals'] ? (JSON.parse(out['naparnik:deals']) as Deal[]) : [mine]
+    expect(got).toHaveLength(1)
+    // та же копия второй раз ничего не меняет
+    expect(mergeCopy(mem(got[0]), mem(old))).toEqual({})
+    return got[0]
+  }
+  it.each([
+    // своё дописанное остаётся, сделанное там — сделано и здесь, а чего здесь нет — встаёт на своё место
+    ['+раковина -плита -позвать Лену', '+раковина +плита -пол', '+раковина +плита -пол -позвать Лену'],
+    ['-раковина -свой шаг', '+раковина', '+раковина -свой шаг'],
+    ['+раковина +плита -пол', '+раковина -плита -пол', '+раковина +плита -пол'],
+    ['-раковина -плита', '+пыль -раковина -плита', '+пыль -раковина -плита'],
+    ['-плита', '-раковина -плита', '-плита -раковина'],
+    // те же слова чуть иначе — один шаг, и слова здешние
+    ['-Помыть раковину -плита', '+помыть раковину. -плита', '+Помыть раковину -плита'],
+    ['-Вытереть чёрный стол -плита', '+Вытереть стол -плита', '+Вытереть чёрный стол -плита'],
+    // один и тот же шаг дважды
+    ['-ведро -пол -ведро', '+ведро -пол -ведро', '+ведро -пол -ведро'],
+    // ничего общего: сделанное там, потом здешнее, потом то, что ждало там
+    ['-окна -шторы', '+раковина -плита', '+раковина -окна -шторы -плита'],
+    // план кота, который никто не трогал, своему не помеха — ни здесь, ни в копии
+    ['кот -раковина -плита', '-окна -шторы', '-окна -шторы'],
+    ['-окна -шторы', 'кот -раковина -плита', '-окна -шторы'],
+    ['кот -окна -шторы', 'кот -раковина -плита', '-окна -шторы'],
+    ['кот -раковина -плита', '+раковина -плита', '+раковина -плита'],
+    // план только с одной стороны
+    ['', '+раковина -плита', '+раковина -плита'],
+    ['+раковина -плита', '', '+раковина -плита'],
+    ['', '', ''],
+    ['', '+Уборка', '+Уборка'],
+    ['-раковина -плита', '+Уборка', '-раковина -плита'],
+    // закончено здесь — старая копия не начинает заново; закончено там — закончено
+    ['+раковина +плита', '+раковина -плита', '+раковина +плита'],
+    ['+раковина', '+раковина -плита', '+раковина'],
+    ['-раковина -плита', '+раковина +плита', '+раковина +плита'],
+    ['+Уборка', '-раковина -плита', '+Уборка'],
+    // взяли снова после того, как закончили: новый раз, прошлые отметки не его
+    ['в 9 -раковина -плита', 'в 2 +раковина +плита', '-раковина -плита'],
+    ['в 9', 'в 2 +раковина +плита', '-раковина -плита'],
+    ['в 9', 'в 2 +Уборка', ''],
+    ['в 2 +раковина +плита', 'в 9 -раковина -плита', '-раковина -плита'],
+    ['в 2 +раковина +плита', 'в 9', '-раковина -плита'],
+    ['в 2 +раковина +плита', 'в 9 +раковина -окна', '+раковина -окна'],
+  ])('здесь «%s», в копии «%s» → «%s»', (mine, old, want) => {
+    expect(show(join(parse(mine), parse(old)))).toBe(want)
+  })
+  it('время шага из копии пригождается, своё не заменяется, а сумма для прежних шагов не показывается', () => {
+    const got = join(
+      { ...parse('-раковина -плита -свой'), estimated: true, wait: 60, steps: [{ text: 'раковина' }, { text: 'плита', minutes: 9 }, { text: 'свой' }] },
+      { ...parse(''), steps: [{ text: 'раковина', minutes: 3, done: true }, { text: 'плита', minutes: 20 }, { text: 'пол' }] },
+    )
+    expect(got).toMatchObject({ title: 'Уборка', steps: [{ text: 'раковина', minutes: 3, done: true }, { text: 'плита', minutes: 9 }, { text: 'пол' }, { text: 'свой' }] })
+    expect(got.estimated ?? got.wait).toBeUndefined()
+  })
+  it('непонятная запись в файле не мешает: слова берутся, мусор нет', () => {
+    const out = mergeCopy({}, { 'naparnik:deals': JSON.stringify([null, 'x', { title: 'Паспорт' }, { title: ' ' }, { id: 'z', title: 'Отчёт', when: 'скоро', steps: [null, { text: 'Открыть', minutes: 'час' }, {}] }]) })
+    installStorage().data.set('naparnik:deals', out['naparnik:deals'])
+    expect(getDeals().map((d) => [d.title, d.when, d.steps])).toEqual([['Паспорт', undefined, []], ['Отчёт', undefined, [{ text: 'Открыть' }]]])
+  })
+  it('любые два списка: ни один свой шаг и ни одна отметка не пропали, порядок здешних шагов прежний', () => {
+    const WORDS = ['раковина', 'плита', 'пол', 'окна', 'шторы', 'пыль', 'полка', 'зеркало', 'Помыть раковину', 'помыть раковины', 'Вытереть стол', 'Вытереть чёрный стол']
+    let seed = 7
+    const rnd = (n: number) => (seed = (seed * 48271) % 2147483647) % n
+    const list = () => Array.from({ length: 2 + rnd(6) }, () => ({ text: WORDS[rnd(WORDS.length)], ...(rnd(3) === 0 && { done: true }) }))
+    const like = (a: string, b: string) => sameText(a, b) || sameIdea(a, b) || sameIdea(b, a)
+    for (let i = 0; i < 3000; i++) {
+      const [mine, old] = [list(), list()]
+      const deal = (steps: DealStep[]): Deal => ({ id: 'x', title: 'Уборка', createdAt: 1, steps })
+      const got = join(deal(mine), deal(old)).steps
+      const at = `${show(deal(mine))} | ${show(deal(old))} → ${show(deal(got))}`
+      const finished = mine.every((s) => s.done)
+      let from = 0
+      for (const s of mine) {
+        const k = got.findIndex((g, j) => j >= from && g.text === s.text && (!s.done || g.done))
+        expect(k, `пропал или уехал здешний «${s.text}»: ${at}`).toBeGreaterThanOrEqual(from)
+        from = k + 1
+      }
+      if (finished) expect(got, at).toEqual(mine)
+      else for (const s of old) expect(got.some((g) => like(g.text, s.text) && (!s.done || g.done)), `пропал «${s.text}» из копии: ${at}`).toBe(true)
+      expect(got.length, at).toBeLessThanOrEqual(mine.length + old.length)
+    }
   })
 })
 

@@ -59,6 +59,8 @@ export async function askBreak(ask: BreakAsk): Promise<BreakAnswer> {
   const abort = () => stop.abort()
   const timer = setTimeout(abort, ask.waitMs ?? WAIT_MS)
   ask.signal?.addEventListener('abort', abort, { once: true })
+  // отменили раньше, чем спросили: события уже не будет
+  if (ask.signal?.aborted) abort()
   try {
     const res = await fetch('/api/breakdown', {
       method: 'POST',

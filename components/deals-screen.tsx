@@ -560,8 +560,7 @@ export function DealsScreen() {
               >
                 <p className="line-clamp-3 text-[13px] font-bold leading-[1.25] [overflow-wrap:anywhere]">{c.win}</p>
                 <p className="mt-auto font-mono text-[10px] font-semibold uppercase tracking-wider opacity-75">
-                  {new Date(c.at).toLocaleDateString("ru-RU", { day: "numeric", month: "short" })}
-                  {c.minutes ? ` · ${c.minutes} мин` : ""}
+                  {[c.at && new Date(c.at).toLocaleDateString("ru-RU", { day: "numeric", month: "short" }), c.minutes && `${c.minutes} мин`].filter(Boolean).join(" · ")}
                 </p>
               </li>
             ))}

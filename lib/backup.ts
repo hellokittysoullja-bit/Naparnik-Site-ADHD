@@ -1,4 +1,4 @@
-import { sameText, unsaved, type Deal } from './deals'
+import { anew, asDeals, dealDone, isOwn, isWhole, sameIdea, sameText, unsaved, type Deal, type DealStep } from './deals'
 import { isForgotten, peekForgotten, type Tomb } from './forgotten'
 import { tgBridge } from './tg-webapp'
 import { CORE, syncable } from './tg-cloud'
@@ -90,23 +90,79 @@ export function readCopy(text: string): Memory | 'foreign' | 'broken' {
   return data
 }
 
-const doneIn = (d: Deal) => d.steps.filter((s) => s?.done).length
-const isDeal = (v: unknown): v is Deal => isRow(v) && typeof v.title === 'string' && Array.isArray(v.steps)
+/**
+ * Шаги одного дела с двух телефонов. Ни один не пропадает: раньше побеждало дело, где сделано больше, и шаги, дописанные
+ * здесь, исчезали. Отметка «сделано» не снимается; тот же шаг остаётся в здешних словах. Сделанное из копии встаёт на своё
+ * место, а ждущее — за тем шагом, после которого стояло; не после чего — в конец: следующим останется здешний шаг
+ */
+function joinSteps(mine: DealStep[], old: DealStep[]): DealStep[] {
+  const out = mine.map((s) => ({ ...s }))
+  const free = new Set(out)
+  const twins = new Map<DealStep, DealStep>()
+  // одинаковых шагов в деле бывает два: сначала сделанный к сделанному, а ждущий к ждущему (с конца: делают сверху вниз) —
+  // иначе с каждым возвратом отметок становилось бы больше
+  for (const like of [sameText, sameIdea])
+    for (const level of [true, false])
+      for (const o of level ? [...old].reverse() : old) {
+        const left = [...free].filter((s) => like(s.text, o.text) && (!level || !s.done === !o.done))
+        const m = twins.has(o) ? undefined : left.at(level ? -1 : 0)
+        if (!m) continue
+        twins.set(o, m)
+        free.delete(m)
+      }
+  const last: DealStep[] = []
+  let after = -1
+  let met = false
+  for (const o of old) {
+    const m = twins.get(o)
+    if (m) {
+      if (o.done) m.done = true
+      if (o.minutes && !m.minutes) m.minutes = o.minutes
+      after = out.indexOf(m)
+      met = true
+    } else if (o.done || met) out.splice(++after, 0, { ...o })
+    else last.push({ ...o })
+  }
+  return [...out, ...last]
+}
 
-/** одно дело на двух телефонах — одно дело: остаётся то, где сделано больше; номер — здешний, на него смотрит идущая сессия */
+/** план и время, посчитанное для него, — из копии; номер (на него смотрит идущая сессия) и название — здешние */
+const withPlan = (m: Deal, { steps, auto, estimated, minutes, wait }: Deal): Deal => ({ ...m, steps, auto, estimated, minutes, wait })
+
+/** Одно дело на двух телефонах — одно дело */
+function joinDeal(m: Deal, o: Deal): Deal {
+  // одно закончено, а другое взяли уже потом (посуда, отчёт) — ждёт новый раз, и отметки прошлого к нему не относятся
+  const [past, now] = dealDone(m) ? [m, o] : [o, m]
+  if (dealDone(past) && !dealDone(now) && now.createdAt > past.createdAt) {
+    const plan = isWhole(now) ? { ...past, steps: anew(past) } : now
+    return { ...withPlan(m, plan), createdAt: now.createdAt }
+  }
+  // закончено здесь — старая копия не начинает его заново
+  if (dealDone(m)) return m
+  // план есть только с одной стороны, или на другой его предложил кот, а человек в нём ничего не трогал
+  if (isWhole(o)) return isWhole(m) && dealDone(o) ? { ...m, steps: o.steps } : m
+  if (isWhole(m) || !isOwn(m)) return isOwn(o) || isWhole(m) ? withPlan(m, o) : m
+  if (!isOwn(o)) return m
+  const steps = joinSteps(m.steps, o.steps)
+  // шагов прибавилось — время, посчитанное для прежних, не показываем
+  return steps.length > m.steps.length ? { ...m, steps, estimated: undefined, wait: undefined } : { ...m, steps }
+}
+
 function joinDeals(mine: Deal[], old: Deal[]): Deal[] {
-  const twin = (a: Deal) => (b: Deal) => a.id === b.id || sameText(a.title, b.title)
-  const kept = mine.map((m) => {
-    const o = old.find(twin(m))
-    return o && doneIn(o) > doneIn(m) ? { ...o, id: m.id } : m
-  })
-  return [...kept, ...old.filter((o) => !mine.some(twin(o)))]
+  const out = [...mine]
+  for (const o of old) {
+    const byId = out.findIndex((m) => m.id === o.id)
+    const at = byId >= 0 ? byId : out.findIndex((m) => sameText(m.title, o.title))
+    if (at >= 0) out[at] = joinDeal(out[at], o)
+    else out.push(o)
+  }
+  return out
 }
 
 const idOf = (x: unknown) => String((isRow(x) && (x.id ?? x.startId ?? x.key)) || JSON.stringify(x))
 
 function joinLists(key: string, mine: unknown[], old: unknown[]): unknown[] {
-  if (key === 'naparnik:deals') return joinDeals(mine.filter(isDeal), old.filter(isDeal))
+  if (key === 'naparnik:deals') return joinDeals(asDeals(mine), asDeals(old))
   const have = new Set(mine.map(idOf))
   const extra = old.filter((x) => !have.has(idOf(x)))
   if (NEW_FIRST.has(key)) return [...mine, ...extra]

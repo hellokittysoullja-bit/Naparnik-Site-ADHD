@@ -3,7 +3,7 @@ import { nameless, startOf } from './break-task'
 import { careOf, feelingOf, isFeeling, type CareKey } from './care'
 import { goesOn, hangs, leads } from './hangs'
 import { startsWithVerb } from './infinitive'
-import { DOT, LIST_MARK, MORE, dress, goesWith, hideGroups, partsOf } from './lines'
+import { DOT, LIST_MARK, MORE, dress, goesWith, hideGroups, isMarked, markMessages, partsOf } from './lines'
 
 /**
  * Слова человека → записи в «Дела» (29.12, №65–68). Правило одно на весь продукт: написанное не пропадает. Каждая строка
@@ -30,15 +30,21 @@ export function asWritten(line: string): string {
  * Список, вставленный в поле для одного дела (Дом, Фокус): однострочное поле само склеивает строки пробелом, и десять дел
  * становились одним. Между строками встаёт «;» — разбор снова видит каждую
  */
-export const inOneLine = (text: string) =>
-  partsOf(text.trim().replace(/\r/g, ''))
+export const inOneLine = (text: string) => rowsOf(markMessages(text.trim())).join('; ') || text.trim().replace(/\s+/g, ' ')
+/** строки текста, у каждой — своя метка и срок; приветствия и «ок» уходят */
+const rowsOf = (marked: string) =>
+  partsOf(marked)
+    .filter((p) => p.text && !HELLO.test(p.text))
     .map((p) => dress(p, p.text))
-    .filter(Boolean)
-    .join('; ')
+/** «[29.12, 10:15] Лена: купи хлеба» → «Лена: купи хлеба»; не переписка — текст как есть */
+export function fromChat(text: string, joiner = '; '): string {
+  const marked = markMessages(text)
+  return isMarked(marked) ? rowsOf(marked).join(joiner) || text : text
+}
 
 /** Вставка в однострочное поле: список остаётся списком, обычный текст вставит сам браузер (null) */
 export function pastedList(said: string, value: string, from: number | null, to: number | null): string | null {
-  if (!/\S\s*[\r\n]\s*\S/.test(said)) return null
+  if (!/\S\s*\n\s*\S/.test(markMessages(said))) return null
   return value.slice(0, from ?? value.length) + inOneLine(said) + value.slice(to ?? value.length)
 }
 /** Обработчик вставки для полей «одно дело»: Дом, Фокус, знакомство */
@@ -51,7 +57,7 @@ export function pasteInto(e: ClipboardEvent<HTMLInputElement>, set: (v: string) 
 }
 /** Что лежит в таком поле: первое дело — сейчас, остальные ждут в «Делах» (№67) */
 export const listOf = (text: string): string[] => {
-  const all = text.split(/;\s+/).map((t) => t.trim()).filter(Boolean)
+  const all = fromChat(text).split(/;\s+/).map((t) => t.trim()).filter(Boolean)
   const deals = all.filter((t) => !isFeeling(t))
   return deals.length ? deals : all.slice(0, 1)
 }
@@ -90,7 +96,7 @@ const lowerFirst = (t: string) => (/^[А-ЯЁ](?![А-ЯЁ])/.test(t) ? t.charAt(
 export const hideAll = (text: string, hide: (m: string) => string) =>
   hideGroups(
     hideDots(
-      text.replace(/[\uE000-\uF8FF]|\r/g, '').replace(LINK, (m) => {
+      markMessages(text).replace(LINK, (m) => {
         const tail = linkTail(m)
         return hide(m.slice(0, m.length - tail.length)) + tail
       }),
@@ -171,7 +177,8 @@ export function readDump(text: string, parse: (t: string) => string[] = splitDum
   if (!/[\p{L}\p{N}]/u.test(t)) return { items: [] }
   const care = careOf(t)
   if (care) {
-    const parts = t.split(/(?<=[\n.,;!?])/)
+    // в переписке у каждого сообщения впереди время и имя: сначала — по сообщениям, потом по знакам
+    const parts = fromChat(t, '\n').split(/(?<=[\n.,;!?])/)
     const calm = parts.filter((p) => !careOf(p))
     // беда видна только во всём тексте целиком — не делим и ничего не кладём
     const whole = calm.length === parts.length
