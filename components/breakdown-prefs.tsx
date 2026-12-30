@@ -132,7 +132,7 @@ export function BreakdownPrefs({
             )
           })}
         </ul>
-        <p className="mt-3 text-[13px] leading-snug text-muted-foreground">Просьбы лежат только на этом устройстве. Выключил, и я сразу говорю как раньше.</p>
+        <p className="mt-3 text-[13px] leading-snug text-muted-foreground">Просьбы лежат только на этом устройстве. Выключишь, и я снова говорю как раньше.</p>
       </section>
 
       <section className="mt-6">

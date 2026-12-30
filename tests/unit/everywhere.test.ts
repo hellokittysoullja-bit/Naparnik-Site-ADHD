@@ -103,3 +103,16 @@ describe('одно правило — одно место в коде', () => {
     expect(places.filter((f) => !/botCalls\(|canCall|\.calls\b|state\.active \?/.test(code(f)))).toEqual([])
   })
 })
+
+describe('слова для человека подходят любому человеку, а не только мужчине', () => {
+  // кнопки «Сделал», «Начал, но не закончил», «Готов начать» утвердил владелец (29.12): это слова самого человека, без «ты»
+  const said = [...screens, ...readdirSync(join(root, 'content')).filter((f) => /\.(?:ts|json)$/.test(f)).map((f) => join('content', f)), ...['stuck-steps', 'scripted-companion', 'onboarding', 'sdvg', 'midway', 'tg/bot'].map((f) => `lib/${f}.ts`)]
+  const male = /(?<!\p{L})(?:ты(?:\s+\p{L}+){0,2}\s+\p{L}*(?:[аеёиоуыя]л|лся|[её]кся|[её]гся)(?![\p{L}(])|(?:можно|проверить|поставить|сделать)\s+(?:\p{L}+\s+)?самому(?!\p{L}))/giu
+  const found = (f: string) => [...code(f).matchAll(male)].map((m) => `${f}: ${m[0]}`)
+  it('правило находит то, что ищет', () => {
+    const hits = (t: string) => [...t.matchAll(male)].length
+    for (const t of ['Ты начал. Дальше сам', 'ты тогда взялся за дело', 'какими ты их оставил', 'можно проверить самому', 'Ты сам ответил: «да»']) expect(hits(t), t).toBe(1)
+    for (const t of ['Ты начал(а). Это самое трудное', 'Рад тебя видеть', 'ты и начинаешь', 'Разломал на 8 шагов']) expect(hits(t), t).toBe(0)
+  })
+  it('ни на экранах, ни в ответах кота, ни в боте', () => expect(said.flatMap(found)).toEqual([]))
+})

@@ -1486,6 +1486,8 @@ function FocusScreens() {
   const dealIdRef = useRef(restored?.deal)
   /** старт пришёл из плана: план закроется, когда время пойдёт (у короткого шага — после «Поехали») */
   const planRef = useRef(restored?.plan)
+  // договорённость, с шагом которой пришли: разбивка убирает шаг из адреса, а закрыть надо именно её (30.12)
+  const [planStep] = useState(() => (searchParams.get('plan') === '1' ? prefilledStep : ''))
   async function begin(task_: string, mins: number) {
     // Старт записывается в момент старта: инициация — и есть валюта
     const fromPlan = !!planRef.current
@@ -1546,7 +1548,7 @@ function FocusScreens() {
     // разбивка — по названию
     // Написали другое, хотя открыли шаг дела: прежний шаг ждёт на месте, и после сессии кот ведёт обратно к нему
     dealIdRef.current = dealIdOf(task_, { id: fromDeal ?? origin?.deal ?? linkDeal, title: setup ? dealTitle : null }) ?? origin?.deal
-    planRef.current = setup && searchParams.get('plan') === '1' ? prefilledStep : undefined
+    planRef.current = setup && searchParams.get('plan') === '1' ? planStep || undefined : undefined
     askedRef.current = true
     hapticStart()
     wakeSound()
