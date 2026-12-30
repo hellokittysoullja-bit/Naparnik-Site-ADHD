@@ -1,4 +1,5 @@
 import { isLongWait } from './ai/agents/wait-steps'
+import { goesWith } from './resume'
 import { nameless, startOf, stepHref, TASK_MAX } from './break-task'
 import { plural } from './plural'
 import { tryOf } from './stuck-steps'
@@ -127,6 +128,8 @@ const printOf = (steps: readonly DealStep[]) => {
 
 /** В плане есть что-то от человека: сделанный шаг, свои слова, убранный или добавленный шаг. Иначе это план кота, как был */
 export const isOwn = (d: Deal) => d.auto !== printOf(d.steps) || d.steps.some((s) => s.done)
+/** дело без шагов или с планом кота как есть (сделанные шаги не мешают): срок у него бывает и по названию (lib/deal-time.ts) */
+export const asGiven = (d: Deal) => !d.steps.length || d.auto === printOf(d.steps)
 
 /** План дела, с которым ещё есть что делать: шаги, которые ждут, и сколько уже сделано */
 export type LivePlan = {
@@ -149,10 +152,16 @@ function livePlan(d: Deal | undefined): LivePlan | null {
  * шаги человек правил под себя, новый раз — тоже по ним, а не по готовым
  */
 export function planOf(title: string): LivePlan | null {
-  const d = getDeals().find((x) => same(x.title, title))
-  if (!d || !dealDone(d)) return livePlan(d)
+  const deals = getDeals()
+  const d = deals.find((x) => same(x.title, title))
+  if (!d || !dealDone(d)) return livePlan(d) ?? livePlan(begun(deals, title))
   if (d.steps.length < 2 || d.auto === printOf(d.steps)) return null
   return { id: d.id, title: d.title, steps: anew(d), done: 0, own: true, again: true }
+}
+/** «Дописать диплом», а «Написать диплом» уже начат и ждёт: это он и есть (№34). Подходят двое — не угадываем */
+function begun(deals: Deal[], title: string): Deal | undefined {
+  const fit = deals.filter((d) => d.steps.some((s) => s.done) && openSteps(d).length > 0 && goesWith(title, d.title))
+  return fit.length === 1 ? fit[0] : undefined
 }
 /** План дела по номеру (кнопка в «Делах», следующий шаг) */
 export const planById = (id: string | null | undefined): LivePlan | null => (id ? livePlan(getDeals().find((d) => d.id === id)) : null)
@@ -211,7 +220,7 @@ export const keptLine = (done: number): string =>
  */
 export function upsertDeal(title: string, steps: DealStep[] = []): Deal | null {
   const deals = getDeals()
-  const found = deals.find((d) => same(d.title, title))
+  const found = deals.find((d) => same(d.title, title)) ?? (steps.length ? undefined : begun(deals, title))
   if (!found) {
     if (nameless(title)) return null
     const deal: Deal = { id: uid(), title: title.trim(), steps, createdAt: Date.now(), ...(steps.length ? { auto: printOf(steps) } : {}) }
@@ -241,7 +250,8 @@ export function upsertDeals(titles: readonly string[]): boolean {
   const top: Deal[] = []
   for (const t of titles) {
     if (!t.trim() || nameless(t) || top.some((d) => same(d.title, t))) continue
-    const found = before.find((d) => same(d.title, t))
+    const found = before.find((d) => same(d.title, t)) ?? begun(before, t)
+    if (found && top.includes(found)) continue
     if (found && dealDone(found)) {
       found.steps = anew(found)
       found.createdAt = Date.now()
@@ -575,45 +585,8 @@ export function clearDealEstimate(id: string) {
   write(DEALS_KEY, deals)
 }
 
-/** Время всего дела — все шаги, и сделанные тоже: «сколько это дело занимает» (как у goblin.tools) */
-/** твоё время дела: сумма шагов без долгого ожидания (оно — `deal.wait`); у дела без шагов — оценка по названию */
-export function dealTotalMinutes(deal: Deal): number {
-  if (!deal.steps.length) return deal.minutes ?? 0
-  return Math.max(0, deal.steps.reduce((a, s) => a + (s.minutes ?? 0), 0) - (deal.wait ?? 0))
-}
-
 /** «1 шаг», «3 шага», «7 шагов» */
 export const stepsCount = (n: number) => `${n} ${plural(n, 'шаг', 'шага', 'шагов')}`
-
-/** «2 минуты», «1 час 57 минут», «3 дня и 8 часов» — как подписи goblin.tools, только по-русски */
-export function formatDuration(min: number): string {
-  const m = Math.max(1, Math.round(min))
-  if (m < 60) return `${m} ${plural(m, 'минута', 'минуты', 'минут')}`
-  const days = Math.floor(m / 1440)
-  if (days > 0) {
-    const h = Math.round((m - days * 1440) / 60)
-    const d = `${days} ${plural(days, 'день', 'дня', 'дней')}`
-    return h ? `${d} и ${h} ${plural(h, 'час', 'часа', 'часов')}` : d
-  }
-  const h = Math.floor(m / 60)
-  const rest = m - h * 60
-  const hs = `${h} ${plural(h, 'час', 'часа', 'часов')}`
-  return rest ? `${hs} ${rest} ${plural(rest, 'минута', 'минуты', 'минут')}` : hs
-}
-
-/** Коротко для узких подписей (Фокус, «Готовые шаги»): «45 мин», «1 ч 30 мин», «2 дн» */
-export function shortDuration(min: number): string {
-  const m = Math.max(1, Math.round(min))
-  if (m < 60) return `${m} мин`
-  if (m < 1440) {
-    const h = Math.floor(m / 60)
-    const rest = m - h * 60
-    return rest ? `${h} ч ${rest} мин` : `${h} ч`
-  }
-  const d = Math.floor(m / 1440)
-  const h = Math.round((m - d * 1440) / 60)
-  return h ? `${d} дн ${h} ч` : `${d} дн`
-}
 
 /** Свои готовые дела («Сохранить как готовое дело» в «Делах»): лежат на устройстве и встают первыми в «Готовых шагах» */
 const MINE_KEY = 'naparnik:my-ready'

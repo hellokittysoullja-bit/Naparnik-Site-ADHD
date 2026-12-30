@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useFirstFrameReady } from "@/lib/first-frame";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 import { Button } from "@/components/ui/button";
 import { ArrowRight, CalendarCheck, Play, Sparkles } from "lucide-react";
 import { CompanionChat } from "@/components/companion-chat";
@@ -47,7 +47,6 @@ import {
 import { lowerFirst, trimLabel } from "@/lib/utils";
 import { Bell, BellOff } from "lucide-react";
 import { GreetingSkeleton, RewardCardSkeleton } from "@/components/skeletons";
-import { SPRING_GESTURE } from "@/lib/motion";
 import { useClientMount } from "@/hooks/use-client-mount";
 
 type FirstWord = {
@@ -83,9 +82,6 @@ type FirstWord = {
  * противоречили друг другу. Одна константа делает это невозможным.
  */
 const NIGHT_UNTIL_HOUR = 5;
-
-/** начертания реплики кота и карточки под ней: от них зависит, сколько строк займёт реплика (lib/first-frame.ts) */
-const LETTERS = ["400 16px Manrope", "500 16px Manrope", "600 16px Manrope"];
 
 /**
  * Дневник отсутствия: напарник жил на острове, пока человека не было.
@@ -385,7 +381,7 @@ export function HomeScreen() {
   const [firstWord, setFirstWord] = useState<FirstWord | null>(initial?.firstWord ?? null);
   const [stats, setStats] = useState<Patterns | null>(initial?.stats ?? null);
   // переписка и карточка из памяти устройства: страница видна сразу с ними, без кадра скелетона (lib/first-frame.ts)
-  useFirstFrameReady(stats !== null, LETTERS);
+  useFirstFrameReady(stats !== null);
 
   // Endowment: названное существо становится «моим». Имя спрашиваем
   // после первого старта — когда ценность уже прожита, а не обещана.
@@ -631,47 +627,25 @@ export function HomeScreen() {
                 />
               </motion.div>
             </div>
-            {/*
-              Greeting: iMessage pattern — появляется ТОЛЬКО когда данные загружены.
-              Не на mount (иначе «…» fade-in = jank = negative prediction error).
-              Без въезда (16.11): экран держится скрытым, пока реплика не готова (lib/first-frame.ts).
-            */}
-            <AnimatePresence>
-              {firstWord ? (
-                <motion.div
-                  key="greeting"
-                  className="flex flex-col gap-1 pt-1"
-                  // без въезда: экран показывается, когда реплика уже есть (lib/first-frame.ts) — въезд сдвигал её на 5 px после показа
-                  initial={false}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={
-                    reduceMotion
-                      ? { duration: 0 }
-                      : SPRING_GESTURE
-                  }
-                >
-                  {/* реплика всегда целиком: сворачивание до трёх строк с «Дочитать» снял владелец 29.12 */}
-                  <p className="font-sans text-lg leading-snug">
-                    <EmphasisText text={firstWord.greeting} />
+            {/* Без `AnimatePresence` (30.12): он держал заглушку рядом ещё кадр, длинная реплика из-за неё вставала на строку
+                выше, и карточка под ней прыгала. Экран до реплики скрыт (lib/first-frame.ts) */}
+            {firstWord ? (
+              <div className="flex flex-col gap-1 pt-1">
+                {/* реплика всегда целиком: сворачивание до трёх строк с «Дочитать» снял владелец 29.12 */}
+                <p className="font-sans text-lg leading-snug">
+                  <EmphasisText text={firstWord.greeting} />
+                </p>
+                {/* Инструкция — системным шрифтом: голос кота и указание
+                    интерфейса разделены типографически */}
+                {firstWord.hint && (
+                  <p className="text-sm leading-relaxed text-muted-foreground">
+                    {firstWord.hint}
                   </p>
-                  {/* Инструкция — системным шрифтом: голос кота и указание
-                      интерфейса разделены типографически */}
-                  {firstWord.hint && (
-                    <p className="text-sm leading-relaxed text-muted-foreground">
-                      {firstWord.hint}
-                    </p>
-                  )}
-                </motion.div>
-              ) : (
-                /* #29 · Первый кадр: firstWord приходит из localStorage в
-                   useEffect, и до этого здесь была ПУСТОТА рядом с маскотом —
-                   экран выглядел сломанным именно в тот момент, когда человек
-                   решает, доверять ли продукту. Скелетон повторяет форму
-                   реплики (три строки рукописной высоты), поэтому появление
-                   текста не сдвигает раскладку. */
-                <GreetingSkeleton key="greeting-skeleton" />
-              )}
-            </AnimatePresence>
+                )}
+              </div>
+            ) : (
+              <GreetingSkeleton />
+            )}
           </div>
 
           {/* Вечерний договор в один тап: шаг уже известен продукту

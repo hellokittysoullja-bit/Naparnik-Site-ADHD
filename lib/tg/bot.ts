@@ -1,7 +1,7 @@
 import { splitMinutes } from '../ai/agents/wait-steps'
 import { postButtons } from './post-buttons'
 import { SPHERES, STEPS, FIRST_MINUTES, type Sphere } from '@/lib/onboarding'
-import { shortDuration } from '@/lib/deals'
+import { dealTime, OWN_PACE, shortDuration, stepTimeShort } from '@/lib/how-long'
 import { startOf, stepHref } from '@/lib/break-task'
 import { careOf, careText, CARE, feelingOf, type Care } from '@/lib/care'
 import { checkInput } from '@/lib/ai/guards/input'
@@ -78,7 +78,14 @@ export function breakCommand(text: string): string | null {
 
 /** Текст человека или модели в сообщении с разметкой HTML: <, > и & — как текст, а не теги */
 const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-const dur = (m: number) => shortDuration(m).replace(/ /g, '\u00a0')
+const NB = '\u00a0'
+const dur = (m: number) => shortDuration(m).replace(/ /g, NB)
+/** большое дело и дела без сроков — словами, часов бот не пишет (lib/how-long.ts); `whole` — считаем всё дело, а не остаток */
+const noHours = (title: string, steps: string[], minutes: number[], whole: boolean) => {
+  const t = dealTime(title, steps, minutes, 0, whole)
+  if (t?.text === OWN_PACE) return 'Часов тут не считаю: в своём темпе, по одному шагу'
+  return t?.more === 'по кусочку' ? `Это на ${t.text}, по кусочку. Сейчас хватит первого шага` : null
+}
 
 /**
  * Весь план (владелец 22.11, вид — 13.12), разметка HTML; минуты — только после «Оценить время» (жирные, с итогом и часом конца):
@@ -99,13 +106,16 @@ export function planText(title: string, steps: string[], timing?: PlanTiming, do
   const n = steps.length
   const lines = steps.map((s, i) => {
     const m = timing?.minutes[i]
-    const time = m ? `${MIN_SEP}<b>${dur(m)}</b>` : ''
+    const time = m ? `${MIN_SEP}<b>${stepTimeShort(s, m).replace(/ /g, NB)}</b>` : ''
     // жирный только первый шаг, перед ним палец (владелец 13.12)
     return i === 0 ? `${POINT}<b>1. ${esc(s)}</b>${FIRST}${time}` : `${i + 1}. ${esc(s)}${time}`
   })
   // долгое ожидание (сохнет ночь, ждать решения) — не твоё время: отдельно, и «управишься к» тогда не обещаем
+  const words = timing ? noHours(title, steps, timing.minutes, true) : null
   const total = timing
-    ? timing.wait
+    ? words
+      ? `\n⏱ ${words}`
+      : timing.wait
       ? `\n⏱ Твоей работы около ${dur(timing.total)}, и ждать ещё около ${dur(timing.wait)}`
       : `\n⏱ Всего около ${dur(timing.total)}${timing.at ? `. Начнёшь сейчас, управишься примерно к ${timing.at}` : ''}`
     : ''
@@ -141,7 +151,7 @@ export function parsePlanMessage(text: string | undefined): { title: string; ste
     if (!m) break
     if (Number(m[1]) !== steps.length + 1) return null
     // хвост «· 2 мин» прошлой оценки и пометка первого шага — не часть шага
-    let step = m[2].replace(/ · [\d\u00a0 чмин]+$/u, '')
+    let step = m[2].replace(/ · (?:[\d\u00a0 чмидн]+|несколько[\u00a0 ](?:часов|дней|недель|месяцев))$/u, '')
     if (step.endsWith(FIRST)) step = step.slice(0, -FIRST.length)
     steps.push(step.trim())
   }
@@ -169,6 +179,8 @@ export function estimateLine(d: Pick<Deps, 'estimate'>, u: TgUser, now: number):
   const rest = steps.slice(from)
   const { wait } = splitMinutes(rest, t.minutes.slice(from))
   const left = Math.max(1, t.minutes.slice(from).reduce((a, m) => a + m, 0) - wait)
+  const words = noHours(u.task, rest, t.minutes.slice(from), !from)
+  if (words) return `⏱ «${u.task}». ${words}`
   if (wait) return `⏱ До конца «${u.task}» твоей работы около ${shortDuration(left)}, и ждать ещё около ${shortDuration(wait)}`
   const end = new Date(now + (u.tz + left) * 60_000)
   const at = left >= 24 * 60 ? '' : `. Начнёшь сейчас, управишься примерно к ${String(end.getUTCHours()).padStart(2, '0')}:${String(end.getUTCMinutes()).padStart(2, '0')}`

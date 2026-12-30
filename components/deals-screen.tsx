@@ -24,8 +24,6 @@ import {
   DAY_PARTS,
   dealIcon,
   dealsCount,
-  dealTotalMinutes,
-  formatDuration,
   saveMyReady,
   isMyReady,
   dropMyReady,
@@ -50,6 +48,7 @@ import {
   type Thought,
   type WinCard,
 } from "@/lib/deals";
+import { timeOfDeal } from "@/lib/deal-time";
 import { peekStarts, todayKey } from "@/lib/memory";
 import { post } from "@/lib/post";
 
@@ -118,12 +117,12 @@ function PawTrail({ steps }: { steps: { done?: boolean }[] }) {
   );
 }
 
-/** Время дела после «Оценить» — плашка, как у goblin.tools, только по-русски */
-function TimePill({ minutes, big = false }: { minutes: number; big?: boolean }) {
+/** Время дела после «Оценить» — плашка, как у goblin.tools, только по-русски (слова — lib/how-long.ts) */
+function TimePill({ text, big = false }: { text: string; big?: boolean }) {
   return (
     <span className={`time-pill inline-flex items-center gap-1 rounded-full font-semibold tabular-nums ${big ? "h-7 px-2.5 text-[12.5px]" : "h-6 px-2 text-[11.5px]"}`}>
       <Clock className={big ? "size-3.5" : "size-3"} aria-hidden="true" />
-      {formatDuration(minutes)}
+      {text}
     </span>
   );
 }
@@ -166,7 +165,7 @@ function DealCard({ deal, i, current, onRemove }: { deal: Deal; i: number; curre
   const all = deal.steps.length > 0 && done === deal.steps.length;
   // дело без своих шагов отмечается целиком (№31): раньше, чтобы его вычеркнуть, надо было сначала разломать
   const whole = isWhole(deal);
-  const total = dealTotalMinutes(deal);
+  const time = deal.estimated ? timeOfDeal(deal) : null;
 
   const runEstimate = async () => {
     setBusy(true);
@@ -221,11 +220,11 @@ function DealCard({ deal, i, current, onRemove }: { deal: Deal; i: number; curre
             {whole ? (all ? "сделано" : "ещё не разломано") : all ? "все шаги сделаны" : `${done} из ${deal.steps.length}`}
             <ChevronDown className={`size-3 transition-transform duration-200 ${open ? "rotate-180" : ""}`} aria-hidden="true" />
           </span>
-          {deal.estimated && total > 0 && (
+          {time && (
             <span className="mt-1.5 flex flex-wrap items-center gap-1.5">
-              <TimePill minutes={total} big />
-              {/* долгое ожидание — не твоё время: «и ждать 3 дня» рядом, а не внутри суммы */}
-              {deal.wait ? <span className="text-[12px] font-medium text-muted-foreground">и ждать {formatDuration(deal.wait)}</span> : null}
+              <TimePill text={time.text} big />
+              {/* долгое ожидание — не твоё время: «и ждать 3 дня» рядом, а не внутри суммы; у большого дела — «по кусочку» */}
+              {time.more && <span className="text-[12px] font-medium text-muted-foreground">{time.more}</span>}
             </span>
           )}
           {deal.steps.length > 1 && <PawTrail steps={deal.steps} />}

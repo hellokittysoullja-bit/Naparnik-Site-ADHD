@@ -19,6 +19,7 @@ import { knowsVerb, simpleFiner, simplePlan } from '@/lib/simple-plan'
 import { ALL_TEMPLATES } from '@/lib/templates'
 import { urgentIn, urgentPlan } from '@/lib/urgent'
 import { anyPlan, simpleKind } from '@/lib/verb-plans'
+import { goesOn } from '@/lib/resume'
 
 type Ready = { steps: string[]; minutes?: number[]; wait?: boolean[] }
 /**
@@ -82,7 +83,10 @@ export const urgentWins = (task: string, title: string) => !startsWithVerb(task)
 
 export type KnownPlan = Ready & { title: string; typo: boolean; from: 'base' | 'urgent' | 'danger' }
 export function knownPlan(task: string): KnownPlan | null {
-  const hit = readyPlan(task)
+  const what = goesOn(task)
+  // «доготовить суп» узнавалось как опечатка в «сготовить суп», «доклеить обои» — как «поклеить обои», и план шёл с начала (№34)
+  const found = readyPlan(task)
+  const hit = found && what && !goesOn(found.title) ? null : found
   if (hit && !urgentWins(task, hit.title)) return { ...hit.value, title: hit.title, typo: hit.typo, from: 'base' }
   const own = { title: ownWords(task), typo: false }
   const now = urgentPlan(task)
@@ -91,14 +95,11 @@ export function knownPlan(task: string): KnownPlan | null {
   if (danger) return { steps: danger.steps, minutes: danger.minutes, ...own, from: 'danger' }
   // «дописать», «доделать», «закончить» — с места остановки: «Дописать диплом» начиналось с «Выбрать тему» (30.12, №34).
   // Подробности есть («дописать раздел диплома про методику») — сначала модель: она помнит человека; без неё план тот же, по глаголу
-  const said = task.trim().replace(/^(.+?)\s+(\S+)$/, (all, what: string, verb: string) => (FINISHING.test(verb) ? `${verb} ${what}` : all))
-  if (!FINISH.test(said) || said.split(/\s+/).filter((w) => !SMALL_WORD.test(w)).length > 3 || !/^finish/.test(simpleKind(said))) return null
-  const rest = anyPlan(said)
+  if (!what || what.split(' ').filter((w) => !SMALL_WORD.test(w)).length > 2 || !/^finish/.test(simpleKind(task))) return null
+  const rest = anyPlan(task)
   return { steps: rest.map((s) => s.text), minutes: rest.map((s) => s.minutes), ...own, from: 'base' }
 }
 const SMALL_WORD = /^(?:в|во|на|по|к|ко|с|со|о|об|про|для|из|у|и)$/i
-const FINISHING = /^(?:дописать|доделать|закончить|завершить|добить|дорисовать|доработать)$/i
-const FINISH = /^(?:дописать|доделать|закончить|завершить|добить|дорисовать|доработать)\s+(?!школ|институт|универ|колледж|звон|разговор|общени|день|спор|встреч|карьер|таракан|мух|комар|пач|бутыл)\S/i
 
 /** синоним → дело, к которому он ведёт («Посуда» → «Помыть посуду»): компилятору нужно действие, а не слово */
 const ALIAS_OF = new Map<string, string>()
@@ -174,6 +175,7 @@ export const BREAKDOWN_SYSTEM = `Ты разбиваешь дела на шаг�
 - Шаги про это дело, с его предметами, программами, людьми и местами. Не пиши общих шагов вроде «Подготовиться», «Определить цели», «Собраться с мыслями»
 - Большое и долгое дело (курсовая, диплом, экзамен, переезд, ремонт, найти работу, выучить язык, похудеть, свадьба, свой бизнес) не сужай до сегодняшнего кусочка: дай 5-8 крупных этапов, которые ведут до самого результата (переехал и разобрал коробки, сдал экзамен, вышел на работу, сыграли свадьбу). Первый этап маленький и делается сегодня, остальные доводят дело до конца; каждый этап человек потом разобьёт ещё
 - Опасное человек своими руками НЕ делает: проводка и розетки, газ, крыша и любая высота, разборка техники, тормоза и двигатель, смешивание едкой химии, уколы, удаление родинок и зубов, доза и отмена лекарств. Такое дело доводи до конца через мастера, сервис или врача: записать, что не так, найти, договориться, проверить работу
+- «Дописать», «доделать», «закончить», «завершить», «продолжить», «вернуться к …»: часть дела уже сделана. Начни с того, чтобы открыть начатое и найти, на чём всё остановилось, и веди от этого места до конца. Не начинай с выбора темы и подготовки с нуля
 - Если в деле есть ожидание (стирка, духовка, суп варится, загрузка, ответ человека), шаг, который можно сделать в это время, начни словами «Пока ждёшь:»
 - В конце каждой строки через вертикальную черту поставь честную оценку в минутах числом
 - Если в данных есть «Это часть дела», разбей ТОЛЬКО этот шаг на 3-5 шагов мельче его самого, внутри всего дела. Шаги из «Соседние шаги» не повторяй: они уже в плане

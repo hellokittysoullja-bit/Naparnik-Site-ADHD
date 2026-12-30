@@ -114,6 +114,7 @@ import {
   upsertDeals,
   waitOver,
 } from '@/lib/deals'
+import { clampMin, timerFor } from '@/lib/how-long'
 import { takeLine } from '@/lib/dump-lines'
 import type { Care } from '@/lib/care-lines'
 import { pasteInto, usePress, useWords, useWordsFor } from '@/lib/words'
@@ -128,7 +129,6 @@ import { nextTimeDay, nextTimes } from '@/lib/plan-when'
 // 5 минут — «просто начать» (этап 1, research/24 C: слепота ко времени, порог старта); оценка шага сама выбирает длительность
 const durations = [5, 15, 25, 45]
 const pickDuration = (m: number) => (m <= 5 ? 5 : m <= 15 ? 15 : m <= 25 ? 25 : 45)
-const clampMin = (m: number) => Math.max(1, Math.min(60, Math.round(m)))
 type BStep = { text: string; minutes?: number; wait?: boolean }
 
 /** дело из «Дел» — на экран разбивки: только шаги, которые ещё ждут (29.12, №21, 23). `at` — какой шаг на карточке */
@@ -467,7 +467,7 @@ function FocusScreens() {
     if (active && !(other && active.waiting)) {
       const d = durations.includes(prefilledDuration) ? prefilledDuration : undefined
       const wanted: Wanted | null = other
-        ? { step: prefilledStep, deal: linkId ?? undefined, minutes: d ?? (linked?.minutes ? clampMin(linked.minutes) : undefined), split: breakOnOpen }
+        ? { step: prefilledStep, deal: linkId ?? undefined, minutes: d ?? (linked?.minutes ? timerFor(linked.minutes, linked.text) : undefined), split: breakOnOpen }
         : null
       return { ...none, restored: active, wanted }
     }
@@ -479,7 +479,7 @@ function FocusScreens() {
     if (mine?.own) return { ...none, unstarted, kept: true, plan: planView(mine), again: mine.again ? mine.title : null }
     if (prefilledStep || breakAsked) {
       // время в адресе выбрали нарочно («15 минут» в переписке) — оно главнее оценки шага
-      const link = linked ? { step: linked.text, deal: linkId as string, minutes: prefilledDuration || !linked.minutes ? null : clampMin(linked.minutes) } : null
+      const link = linked ? { step: linked.text, deal: linkId as string, minutes: prefilledDuration || !linked.minutes ? null : timerFor(linked.minutes, linked.text) } : null
       return { ...none, unstarted, link }
     }
     // открытая разбивка после обновления страницы (`?view=plan`): тот же экран, без полена и конфетти (владелец 21.11).
@@ -603,7 +603,7 @@ function FocusScreens() {
     return step === null ? undefined : ownTime(step)
   })
   const [minutes, setMinutes] = useState(
-    restored ? (restored.planned ?? restored.minutes) : (chosen ?? (planMin ? clampMin(planMin) : (preset?.minutes ?? initialMinutes))),
+    restored ? (restored.planned ?? restored.minutes) : (chosen ?? (planMin ? timerFor(planMin, open.plan?.card.text ?? '') : (preset?.minutes ?? initialMinutes))),
   )
   // #7 · Default Effect: пока человек сам не тронул длительность, чип 25
   // мин помечен как рекомендованный, а не просто «уже выбранный системой».
@@ -638,7 +638,7 @@ function FocusScreens() {
     setTask(st.text)
     // в разбивке время — любое от 1 до 60 (круг, владелец 21.11): берём оценку шага как есть, без округления до 5/15/25/45.
     // Своё время, поставленное этому шагу, главнее оценки: заглянул в соседний шаг и вернулся — оно на месте
-    setMinutes(ownTime(st.text) ?? (st.minutes ? clampMin(st.minutes) : ownMinutes.current))
+    setMinutes(ownTime(st.text) ?? (st.minutes ? timerFor(st.minutes, st.text) : ownMinutes.current))
     if (st.minutes) setDurationTouched(true)
   }
   /** Дело уже разломано, и в плане есть работа человека: показываем его — без новой разбивки и без полена (№21, 23) */
@@ -830,8 +830,8 @@ function FocusScreens() {
     putStep(dealTitle, task, twin ? [] : [step], list)
     setBrokenSteps(list)
     setTask(step.text)
-    if (twin?.minutes) setMinutes(clampMin(twin.minutes))
-    return { text: step.text, steps: list, minutes: twin?.minutes ? clampMin(twin.minutes) : minutes }
+    if (twin?.minutes) setMinutes(timerFor(twin.minutes, twin.text))
+    return { text: step.text, steps: list, minutes: twin?.minutes ? timerFor(twin.minutes, twin.text) : minutes }
   }
   function selectStep(st: BStep) {
     const cur = commitEdit()
@@ -1806,7 +1806,7 @@ function FocusScreens() {
     // «Дел» (там вся цепочка). Старая очередь — только когда дела в «Делах» нет: у законченного дела следующего шага не бывает
     const after = part ? null : nextAfter(task, own?.id ?? dealIdRef.current)
     // у шага без своей оценки — время, которое выбрал человек, а не время прошлого шага (№4)
-    const timeOf = (m?: number) => (m ? clampMin(m) : ownMinutes.current)
+    const timeOf = (m?: number, step = '') => (m ? timerFor(m, step) : ownMinutes.current)
     const queue = own ? null : peekStepQueue()
     const next: NextUpView = wanted
       ? wantedNext(wanted)
@@ -1816,7 +1816,7 @@ function FocusScreens() {
           ? {
               kind: 'next',
               step: after.step?.text ?? null,
-              minutes: timeOf(after.step?.minutes),
+              minutes: timeOf(after.step?.minutes, after.step?.text),
               wait: after.wait?.text,
               deal: after.deal.id,
               queueTask: after.step && after.deal.title,

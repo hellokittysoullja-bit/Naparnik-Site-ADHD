@@ -16,7 +16,8 @@ describe('«Дела»: подписи и черта', () => {
   })
 })
 
-import { formatDuration, stepsCount } from '@/lib/deals'
+import { stepsCount } from '@/lib/deals'
+import { formatDuration } from '@/lib/how-long'
 
 describe('«Оценить время»: время по-русски', () => {
   it('время как у goblin.tools, только по-русски', () => {
