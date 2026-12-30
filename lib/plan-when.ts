@@ -47,6 +47,14 @@ export function dayName(day: string, wall: Date): string | null {
   return days > 0 && days < 7 ? weekdayOf(day) : `${dateOfDay(day).getUTCDate()} ${OF_MONTH[dateOfDay(day).getUTCMonth()]}`
 }
 
+/** Примерный час из слов плана: только чтобы утренняя договорённость шла раньше вечерней. Не сказано — днём */
+export function hourIn(words = ''): number {
+  const w = words.toLowerCase()
+  const part = w.includes('утр') ? 9 : w.includes('вечер') ? 19 : w.includes('ноч') ? 23 : 13
+  const said = /\d{1,2}/.exec(w)
+  return !said ? part : Number(said[0]) < 12 && part >= 19 ? Number(said[0]) + 12 : Number(said[0])
+}
+
 const TONIGHT = 'Сегодня вечером'
 /** варианты «Когда следующий раз?»: после девяти вечера и ночью «сегодня вечером» уже прошло */
 export const nextTimes = (now = new Date()): string[] => [

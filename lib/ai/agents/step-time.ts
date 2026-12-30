@@ -1,7 +1,7 @@
 import { GOBLIN_PLANS, goblinKey } from './breakdown-goblin'
 import { GOBLIN_MINUTES } from './breakdown-minutes'
 import { TASK_ALIASES } from './breakdown-aliases'
-import { isWaitStep, LONG_WAIT, RESULT, splitMinutes } from './wait-steps'
+import { isWaitStep, RESULT, slowWait, splitMinutes } from './wait-steps'
 export { isWaitStep, splitMinutes } from './wait-steps'
 
 /**
@@ -109,6 +109,50 @@ const sumIdf = (ts: string[], idf: Map<string, number>) => ts.reduce((a, t) => a
  * точности: оценить шаги дела, будто его плана в базе нет
  */
 export function estimateStep(text: string, deal?: string, skipPlan?: string): number {
+  return pieceOf(text) || Math.max(bySimilar(text, deal, skipPlan), slowWait(text, deal), chunkOf(text, deal))
+}
+
+/**
+ * Кусок большой работы (30.12): глава диплома получала 20 минут — как «Написать письмо», двадцать билетов — тоже двадцать.
+ * Глава и введение — по самой работе, билеты и вопросы — по их числу, ремонт — часы. 0 — обычный шаг
+ */
+function chunkOf(text: string, deal = ''): number {
+  const t = text.toLowerCase().replace(/ё/g, 'е')
+  const intro = /(?:^|\s)(?:введение|заключение|выводы)(?=\s|$)/.test(t)
+  if (/^(?:написать|писать|дописать|переписать|сделать|доделать|закончить)\s/.test(t) && (intro || /(?:^|\s)(?:глав[ауы]|раздел|основную часть|(?:теоретическ|практическ)\S+)(?=\s|$)/.test(t))) {
+    const work = `${deal} ${t}`.toLowerCase()
+    const [chapter, small] = /диплом|диссертац|вкр|магистерск|выпускн/.test(work) ? [1200, 240] : /курсов|книг|роман|монограф|учебник/.test(work) ? [600, 120] : [90, 40]
+    return intro ? small : chapter
+  }
+  const hands = HANDS.find(([re]) => re.test(t))
+  if (hands) return hands[1]
+  if (/^(?:кухня|ванная|комната|спальня|зал|гостиная|детская|коридор|прихожая|балкон)$/.test(t) && /убра|убор|прибра|поряд|чист/.test(deal.toLowerCase())) return 20
+  const many = /^(выучить|учить|повторить|прорешать|разобрать|решить|ответить на)\s.*(?:билет|вопрос|задач|параграф)/.exec(t)
+  if (!many) return 0
+  const range = /(\d+)\s*(?:[-–—]|до|по)\s*(\d+)/.exec(t)
+  const n = range ? Number(range[2]) - Number(range[1]) + 1 : Number(/\d+/.exec(t)?.[0] ?? 0)
+  return n > 1 && n <= 200 ? n * (many[1] === 'повторить' ? 5 : 15) : 0
+}
+
+/** ремонт руками: «Положить плитку» получала 12 минут, как «Положить ключи на место». Комната или ванная, не одна плитка */
+const HANDS: readonly [RegExp, number][] = [
+  [/^(?:снять|сбить|убрать|демонтировать|содрать)\s(?!.*(?:с|со)\s(?:\S+\s)?(?:плитк|кафел)).*(?:плитк|кафел)/, 120],
+  [/^(?:положить|уложить|класть|выложить|поклеить)\s.*(?:плитк|кафел)/, 240],
+  [/^(?:снять|содрать|ободрать)\s.*(?:обои|обоев)/, 60],
+  [/^(?:поклеить|наклеить|переклеить|клеить)\s.*(?:обои|обоев)/, 240],
+  [/^(?:положить|уложить|постелить|настелить)\s(?!.*подложк).*(?:ламинат|линолеум|паркет|ковролин)/, 180],
+  [/^(?:выровнять|зашпаклевать|шпаклевать|заштукатурить|оштукатурить|штукатурить)\s.*(?:стен|потол)/, 240],
+  [/^(?:покрасить|побелить|красить)\s.*(?:стены|потолок|комнату|забор)/, 120],
+  [/^(?:затереть|заделать)\s.*шв/, 60],
+]
+/** одна отвалившаяся плитка или дырка в стене — минуты, а не часы ремонта */
+const pieceOf = (text: string) =>
+  /^(?:приклеить|подклеить|положить|уложить|поклеить|наклеить|снять|зашпаклевать|заделать|замазать|закрасить|покрасить)\s(?:.*\s)?(?:одн[уо]|перв[уы]\S*|треснут|отвалив|отпавш|отклеив|кусо[кч]|уг[ао]л|участок|трещин|дырк)/.test(text.toLowerCase()) &&
+  /плитк|кафел|обо[ий]|стен|потол|трещин|дырк/.test(text.toLowerCase())
+    ? 20
+    : 0
+
+function bySimilar(text: string, deal?: string, skipPlan?: string): number {
   const ix = index()
   const q = stepTokens(text)
   if (!q.length) return 5

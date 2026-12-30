@@ -5,7 +5,7 @@ import { useFirstFrameReady } from "@/lib/first-frame";
 import { useClientMount } from "@/hooks/use-client-mount";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import Link from "next/link";
-import { BookmarkPlus, Check, ChevronDown, Clock, Clock3, Eraser, Hammer, Trash2, Moon, Pencil, Play, SlidersHorizontal, Sparkles, Sun, Sunrise, X } from "lucide-react";
+import { BookmarkMinus, BookmarkPlus, ChevronDown, Clock, Clock3, Eraser, Hammer, Trash2, Moon, Pencil, Play, SlidersHorizontal, Sparkles, Sun, Sunrise, X } from "lucide-react";
 import { MascotDoll } from "@/components/mascot-doll";
 import { DealIcon } from "@/components/deal-icon";
 import { DealEditor, EDITING } from "@/components/deal-editor";
@@ -27,12 +27,14 @@ import {
   dealTotalMinutes,
   formatDuration,
   saveMyReady,
+  isMyReady,
+  dropMyReady,
   clearDealEstimate,
   setDealEstimate,
   getCards,
   getDeals,
   getThoughts,
-  nextStepOf,
+  nextWork,
   removeDeal,
   removeThought,
   restoreDeal,
@@ -133,7 +135,7 @@ function DealCard({ deal, i, current, onRemove }: { deal: Deal; i: number; curre
   const [tools, setTools] = useState(false);
   const [busy, setBusy] = useState(false);
   const [toolNote, setToolNote] = useState<string | null>(null);
-  const [saved, setSaved] = useState(false);
+  const [ready, setReady] = useState(false);
   // ушёл посреди правки («Дом», обновление страницы) — вернулся в неё же, набранное на месте (№57)
   const [editing, setEditing] = useState(() => readDraft(EDITING) === deal.id);
   useBackClose(tools, () => setTools(false));
@@ -157,7 +159,9 @@ function DealCard({ deal, i, current, onRemove }: { deal: Deal; i: number; curre
   useEffect(() => {
     if (tools) menuRef.current?.scrollIntoView({ block: "nearest", behavior: reduce ? "auto" : "smooth" });
   }, [tools, reduce]);
-  const next = nextStepOf(deal);
+  // «Дождаться ответа» таймером не делают: кнопка ведёт к шагу, который ждёт рук
+  const { step, wait } = nextWork(deal.steps);
+  const next = step ?? wait;
   const done = deal.steps.filter((s) => s.done).length;
   const all = deal.steps.length > 0 && done === deal.steps.length;
   // дело без своих шагов отмечается целиком (№31): раньше, чтобы его вычеркнуть, надо было сначала разломать
@@ -249,6 +253,7 @@ function DealCard({ deal, i, current, onRemove }: { deal: Deal; i: number; curre
             onClick={() => {
               setTools((v) => !v);
               setToolNote(null);
+              setReady(isMyReady(deal));
             }}
             aria-expanded={tools}
             aria-label={`Инструменты: ${deal.title}`}
@@ -305,12 +310,15 @@ function DealCard({ deal, i, current, onRemove }: { deal: Deal; i: number; curre
                   type="button"
                   disabled={whole}
                   onClick={() => {
-                    if (saveMyReady(deal)) setSaved(true);
+                    if (ready) dropMyReady(deal.title);
+                    else saveMyReady(deal);
+                    setReady(!ready);
+                    setToolNote(ready ? "Убрано из готовых. Само дело на месте." : "Теперь лежит в «Готовых шагах».");
                   }}
                   className="tool-btn"
                 >
-                  {saved ? <Check className="size-4" strokeWidth={3} aria-hidden="true" /> : <BookmarkPlus className="size-4" aria-hidden="true" />}
-                  {saved ? "Лежит в «Готовых»" : "Сохранить как готовое дело"}
+                  {ready ? <BookmarkMinus className="size-4" aria-hidden="true" /> : <BookmarkPlus className="size-4" aria-hidden="true" />}
+                  {ready ? "Убрать из готовых" : "Сохранить как готовое дело"}
                 </button>
                 <span aria-hidden="true" className="my-0.5 h-px bg-white/8" />
                 <button type="button" onClick={onRemove} className="tool-btn tool-btn-danger">

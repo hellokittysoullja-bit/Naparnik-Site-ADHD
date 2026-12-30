@@ -1,4 +1,5 @@
 import { mentionsMedical } from '@/lib/ai/guards/output'
+import { lowerFirst } from '@/lib/utils'
 import { careOf, moodIn, mournsIn } from '@/lib/care'
 import { dealIn } from '@/lib/has-deal'
 import { pendingIn, remindIn, timerIn, unremindIn, type RemindAsk } from '@/lib/remind-ask'
@@ -403,7 +404,7 @@ export function scriptedReply(
         'Работаем. Я *тут*, если что.',
         'Да ладно тебе. Просто *приходи* ещё.',
         'Принято. *Остров* тоже доволен.',
-        'Это *ты* сделал, не я. Я только кнопку показал.',
+        'Это *твоя* работа, не моя. Я только кнопку показал.',
         '*Сочтёмся* находками. Что дальше?',
       ]),
     }
@@ -430,7 +431,7 @@ export function scriptedReply(
       return {
         text: pickFresh('confirmPlan', [
           `Тогда *без разгона*: «${plan.task}». Кнопка ниже, 15 минут, уйти можно раньше.`,
-          `Отлично. План уже лежит: ${plan.firstStep.toLowerCase()}. *Жми* и погнали.`,
+          `Отлично. План уже лежит: ${lowerFirst(plan.firstStep)}. *Жми* и погнали.`,
         ]),
         startStep: plan.firstStep,
         minutes: 15,
@@ -460,7 +461,7 @@ export function scriptedReply(
   if (matches(text, RX.distracted)) {
     return {
       text: pickFresh('distracted', [
-        'Ты уже сделал самое сложное, *заметил*. Дальше просто: телефон экраном вниз, и один крошечный шаг. Кнопка ниже.',
+        'Самое сложное уже есть: ты это *замечаешь*. Дальше просто: телефон экраном вниз, и один крошечный шаг. Кнопка ниже.',
         'Скролл не слабость. Это мозг ищет лёгкий дофамин. Дадим ему *честный*: 15 минут дела, потом находка на острове.',
         'Окей, без стыда: залип и залип. *Выныриваем* через кнопку, одно движение, и ты уже не в ленте.',
       ]),
@@ -586,7 +587,7 @@ export function scriptedReply(
   if (matches(text, RX.confused)) {
     return {
       text: pickFresh('confused', [
-        'Нормальный ответ. Тогда так: вспомни, о чём ты подумал «*потом сделаю*» за последние два дня. Вот оно и есть.',
+        'Нормальный ответ. Тогда так: вспомни, о чём за последние два дня было «*потом сделаю*». Вот оно и есть.',
         'Окей, подскажу примерами: «разобрать письма», «начать курсовую», «убраться на столе». Что из этого ближе, или *своё*?',
         'Давай *проще*: не «самое важное дело», а первое, что вызывает лёгкое «ыыы, не хочу». Его и назови.',
       ]),
@@ -654,7 +655,7 @@ export function scriptedReply(
     if (plan) {
       return {
         text: pickFresh('greetingPlan', [
-          `Приветик! Помню: «${plan.task}», *первый шаг*, ${plan.firstStep.toLowerCase()}. Готов ткнуть кнопку, или сначала поговорим?`,
+          `Приветик! Помню: «${plan.task}», *первый шаг*: ${lowerFirst(plan.firstStep)}. Жмём кнопку или сначала поговорим?`,
           `О, ты! А у нас договор лежит: «${plan.task}». Начнём *с малого*, кнопка ниже?`,
         ]),
         startStep: plan.firstStep,

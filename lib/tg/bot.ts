@@ -17,6 +17,7 @@ import { linkCode } from './link'
 import { daysTo, plusDays, wallAt, wallKey } from '@/lib/plan-when'
 import { onlyTime, readWhen, runsIn, saidDay, timeIn, timesIn, unsureDay } from '@/lib/when'
 import {
+  fromSite,
   again, askingOf, callAt, clockText, comeBack, comesOn, DAY, dealNow, distinct, everyText, findCalls, freshTopic, hear, hold, HOUR_MAX, HOUR_MIN,
   intervalDays, isSlot, list, MAX_CALLS, momentOf, nextAt, nextOwn, onWhen, over, planCall, promise, refit, same, shifted, skipDay, soonest, speaksOf,
   subject, tillText, unpause, usual, type Miss, type Slot,
@@ -507,8 +508,8 @@ export function applyPlan(u: TgUser, plan: PlanIn, opts: { now: number; resume?:
   takePlan(u, { ...plan, firstStep: plan.firstStep }, opts.now)
   const got = siteSlot(u, plan, opts.now)
   if (!isSlot(got)) {
-    // прежний план сайта заменён, а время нового пока неизвестно
-    u.promised = u.promised?.filter((c) => c.from !== 'site')
+    // прежний план об этом деле заменён, а время нового пока неизвестно
+    u.promised = u.promised?.filter((c) => !fromSite(c, u.plan!))
     u.callFrom = got.day
     return got
   }

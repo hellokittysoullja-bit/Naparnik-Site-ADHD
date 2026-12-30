@@ -130,7 +130,7 @@ export const SAME_AS: Record<string, string> = {
   пастельное: 'постельное', пастельный: 'постельный', одело: 'одеяло', отче: 'отчет', мытье: 'мыть', шитье: 'шить', бритье: 'брить',
 }
 
-import { ASPECT, NOUN_SAME, STUDY_HEADS, SUBJECTS, SUBJECT_TAIL, TIME_DETAILS, TIME_NUMBER, TIME_TAIL, VERB_SAME, studyRewrite, verbCandidates } from './breakdown-understand'
+import { ASPECT, NOUN_SAME, STUDY_HEADS, SUBJECTS, SUBJECT_TAIL, TIME_AFTER, TIME_DETAILS, TIME_NUMBER, TIME_TAIL, VERB_SAME, studyRewrite, verbCandidates } from './breakdown-understand'
 import { lemmas } from './russian-words'
 
 /**
@@ -298,6 +298,10 @@ export function buildMatcher<T>(entries: [string, T][], opts: { understand?: boo
     for (const d of [...DETAILS].sort((x, y) => y.length - x.length))
       for (let i = 0; i + d.length <= tw.length; i++) if (d.every((w, k) => tw[i + k] === w)) add(i, i + d.length)
     for (let i = 0; i < tw.length - 1; i++) {
+      if (tw[i] === 'через') {
+        const j = /^(?:\d{1,3}|пару|пол|полтора|несколько)$/.test(tw[i + 1]) ? i + 2 : i + 1
+        if (TIME_AFTER.test(tw[j] ?? '')) add(i, j + 1)
+      }
       if (!TIME_NUMBER.test(tw[i]) || !/^\d{1,2}$/.test(tw[i + 1])) continue
       let j = i + 2
       if (j < tw.length && /^\d{2}$/.test(tw[j])) j++

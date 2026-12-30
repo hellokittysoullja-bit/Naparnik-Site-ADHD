@@ -25,7 +25,7 @@ function audioCtx(): AudioContext | null {
   }
 }
 
-function note(ac: AudioContext, freq: number, at: number, dur: number, gain: number) {
+function note(ac: AudioContext, freq: number, at: number, dur: number, gain: number, out: AudioNode = ac.destination) {
   const osc = ac.createOscillator()
   const g = ac.createGain()
   osc.type = 'sine'
@@ -34,7 +34,7 @@ function note(ac: AudioContext, freq: number, at: number, dur: number, gain: num
   g.gain.linearRampToValueAtTime(gain, at + 0.02)
   g.gain.exponentialRampToValueAtTime(0.0001, at + dur)
   osc.connect(g)
-  g.connect(ac.destination)
+  g.connect(out)
   osc.start(at)
   osc.stop(at + dur + 0.05)
 }
@@ -110,6 +110,47 @@ export function playPauseCall() {
   note(ac, SCALE[2], t, 0.45, 0.09)
   note(ac, SCALE[3], t + 0.2, 0.45, 0.09)
   note(ac, SCALE[5], t + 0.4, 0.9, 0.08)
+}
+
+/** Разрешение на звук браузер даёт только в самом касании, а звонок нужен позже: просим его на «Начали» и «Поехали» */
+export const wakeSound = (): void => void audioCtx()
+
+/**
+ * Время вышло: три восходящих тона дважды, в четыре раза громче выдоха старта (30.12: конец сессии проходил почти
+ * неслышно). Это сигнал, а не украшение, поэтому «уменьшить движение» его не глушит. `at` — по часам звука
+ */
+function ring(ac: AudioContext, at: number): () => void {
+  const out = ac.createGain()
+  out.connect(ac.destination)
+  for (const from of [at, at + 1.2]) {
+    note(ac, SCALE[2], from, 0.5, 0.14, out)
+    note(ac, SCALE[3], from + 0.18, 0.5, 0.14, out)
+    note(ac, SCALE[5], from + 0.36, 1, 0.12, out)
+  }
+  return () => out.disconnect()
+}
+
+let planned: { at: number; stop: () => void } | null = null
+/** Сессия ушла в фоновую вкладку: её таймеры браузер будит раз в минуту, а часы звука идут точно — звонок ставим заранее */
+export function ringIn(seconds: number): void {
+  const ac = audioCtx()
+  if (!ac) return
+  hushRing()
+  const at = ac.currentTime + seconds
+  planned = { at, stop: ring(ac, at) }
+}
+/** Вернулся на экран: дальше звонит он сам. Прозвеневшее остаётся прозвеневшим — второй раз на то же время не зовём */
+export function hushRing(): void {
+  if (!planned || !ctx || ctx.currentTime >= planned.at) return
+  planned.stop()
+  planned = null
+}
+export function playTimeUp(): void {
+  const ac = audioCtx()
+  if (!ac) return
+  hushRing()
+  if (!planned) ring(ac, ac.currentTime + 0.02)
+  planned = null
 }
 
 /**

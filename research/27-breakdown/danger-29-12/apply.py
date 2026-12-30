@@ -2,7 +2,9 @@
 import json, re, sys
 sys.dont_write_bytecode = True
 sys.path.insert(0, sys.argv[1] if len(sys.argv) > 1 else 'research/27-breakdown/danger-29-12')
+import plans
 from plans import PLANS, STEPS
+MAYBE = getattr(plans, 'MAYBE', set())  # правки, которых у дела может и не быть
 GP = 'lib/ai/agents/breakdown-goblin.ts'
 MP = 'research/27-breakdown/minutes/minutes.json'
 src = open(GP, encoding='utf8').read()
@@ -23,7 +25,7 @@ for t, plan in PLANS.items():
 for (t, old), new in STEPS.items():
     steps = json.loads(line_of(t).group(1)); m = list(mins[t])
     if old not in steps:
-        assert new is None or new[0] in steps, (t, old)
+        assert new is None or new[0] in steps or (t, old) in MAYBE, (t, old)
         continue
     i = steps.index(old)
     if new is None: steps.pop(i); m.pop(i)

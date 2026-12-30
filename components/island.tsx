@@ -228,7 +228,7 @@ export function Island({ reread = 0, children }: { reread?: number; children?: R
   const loreTimerRef = useRef<number | null>(null)
   function tapIsland() {
     if (diary.length === 0) {
-      setLore('Пока тут тихо. Первый же старт — и у этого места появится первая история.')
+      setLore('Пока тут тихо. Первый же старт, и у этого места появится первая история.')
     } else {
       const entry = diary[Math.floor(Math.random() * diary.length)]
       /*
@@ -242,9 +242,9 @@ export function Island({ reread = 0, children }: { reread?: number; children?: R
        * кавычках: они снимают согласование по роду и падежу.
        */
       const templates = [
-        `«${entry.name}» — это был твой старт «${entry.label}». Я помню.`,
-        `Видишь «${entry.name}»? Это ты тогда взялся за «${entry.label}».`,
-        `«${entry.name}» здесь из-за тебя. Ты начал «${entry.label}».`,
+        `«${entry.name}» здесь с твоего старта «${entry.label}». Я помню.`,
+        `Видишь «${entry.name}»? Это твой старт «${entry.label}».`,
+        `«${entry.name}» здесь из-за тебя. В тот день был старт «${entry.label}».`,
       ]
       setLore(templates[Math.floor(Math.random() * templates.length)])
     }
@@ -266,14 +266,14 @@ export function Island({ reread = 0, children }: { reread?: number; children?: R
       <div className="flex flex-col gap-1">
         <h1 className="text-2xl font-bold tracking-tight">Остров</h1>
         <p className="text-sm leading-relaxed text-muted-foreground">
-          Каждый старт — новый кусочек. Ничего не сгорает и не откатывается.
+          С каждым стартом новый кусочек. Ничего не сгорает и не откатывается.
         </p>
       </div>
 
       <button
         type="button"
         onClick={tapIsland}
-        aria-label="Коснуться острова — напарник вспомнит историю"
+        aria-label="Коснуться острова: напарник вспомнит историю"
         className="glass glass-interactive press cursor-pointer overflow-hidden rounded-3xl text-left focus-visible:ring-2 focus-visible:ring-ring"
       >
         <svg
@@ -421,7 +421,7 @@ export function Island({ reread = 0, children }: { reread?: number; children?: R
         <div className="glass flex flex-col gap-2 rounded-2xl p-5">
           <p className="text-sm font-semibold">Видишь очертания? Это всё уже твоё.</p>
           <p className="text-sm leading-relaxed text-muted-foreground">
-            Дерево, костёр, домик, причал — они ждут. Первый же старт, даже минутный, зажжёт
+            Дерево, костёр, домик и причал ждут. Первый же старт, даже минутный, зажжёт
             первый росток.
           </p>
         </div>
@@ -442,7 +442,7 @@ export function Island({ reread = 0, children }: { reread?: number; children?: R
               название стоит прямым объектом в кавычках, а они снимают и род,
               и падеж — работает и для «Луна над островом». */}
           Видишь, что дышит? Следующий старт вырастит здесь «
-          {ISLAND_ELEMENT_NAMES[count]}». Коснись острова — вспомню, как что появилось.
+          {ISLAND_ELEMENT_NAMES[count]}». Коснись острова, и вспомню, как что появилось.
         </p>
       )}
 
@@ -516,14 +516,14 @@ export function Island({ reread = 0, children }: { reread?: number; children?: R
                   )}
                 </span>
                 <span className="text-sm leading-relaxed text-muted-foreground">
-                  {formatDate(entry.date)} — ты начал «{entry.label}»
+                  {formatDate(entry.date)}, старт «{entry.label}»
                 </span>
               </div>
             </li>
           ))}
           {diary.length > recentDiary.length && (
             <li className="rounded-xl border border-white/12 bg-white/[0.04] px-4 py-3 text-sm leading-relaxed text-muted-foreground backdrop-blur-sm">
-              И ещё {diary.length - recentDiary.length} записей раньше — всё это по-прежнему на
+              И ещё {diary.length - recentDiary.length} записей раньше. Всё это по-прежнему на
               острове.
             </li>
           )}

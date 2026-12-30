@@ -1,8 +1,9 @@
 'use client'
 
-import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Eye, EyeOff, Image as ImageIcon, NotebookPen, Pause, Play } from 'lucide-react'
 import { EmphasisText } from '@/components/emphasis-text'
+import { StepTitle } from '@/components/step-title'
 import { FocusCat } from '@/components/focus-cat'
 import { SoundChip, type SoundChoice } from '@/components/sound-chip'
 import { Sheet } from '@/components/ui/sheet'
@@ -135,9 +136,7 @@ export function FocusDay(p: FocusDayProps) {
           </div>
         </div>
 
-        <p className="day-task sui mt-[clamp(0.4rem,1.8dvh,1.1rem)]">
-          <span className="line-clamp-2 [overflow-wrap:anywhere]">{p.task}</span>
-        </p>
+        <StepTitle text={p.task} className="day-task mt-[clamp(0.4rem,1.8dvh,1.1rem)]" />
         {!p.hideDigits && (
           <div role="timer" className="day-digits sui">
             <OutlinedTime text={`${p.mm}:${p.ss}`} />
@@ -177,10 +176,11 @@ export function FocusDay(p: FocusDayProps) {
               <NotebookPen className="size-[20px]" aria-hidden="true" />
             </DayControl>
           </div>}
-          <button type="button" onClick={p.waiting ? p.onGo : p.onDone} onTouchStart={() => {}} className="day-done">
-            {p.waiting ? 'Поехали' : 'Сделал'}
-          </button>
-          <SessionAnswers timeUp={p.timeUp} onPart={p.onPart} onLater={p.onLater} />
+          <SessionAnswers timeUp={p.timeUp} onPart={p.onPart} onLater={p.onLater}>
+            <button type="button" onClick={p.waiting ? p.onGo : p.onDone} onTouchStart={() => {}} className="day-done">
+              {p.waiting ? 'Поехали' : 'Сделал'}
+            </button>
+          </SessionAnswers>
         </div>
       </div>
 
@@ -204,21 +204,33 @@ export function OutlinedTime({ text }: { text: string }) {
 }
 
 /**
- * Под «Сделал» (владелец 29.12). Пока время идёт — только «Сделаю позже»: отвлёкся — уходишь без вранья, шаг ждёт в «Делах».
- * Время вышло — ещё и «Начал, но не закончил»: дерево растёт, а шаг не отмечен.
+ * Ответы внизу сессии (владелец 29.12). Пока время идёт — «Сделал» и тихая «Сделаю позже»: отвлёкся — уходишь без вранья, шаг
+ * ждёт в «Делах». Время вышло — ещё и «Начал, но не закончил»: дерево растёт, а шаг не отмечен. Она встаёт НАД «Сделал»
+ * (30.12): прежние кнопки стоят на месте. Раньше она вставала под ним и поднимала его, и «Сделал», нажатое в последнюю
+ * секунду, попадало в неё. `children` — сама кнопка «Сделал»: у каждого экрана она своя
  */
-export function SessionAnswers({ timeUp, onPart, onLater }: { timeUp: boolean; onPart: () => void; onLater: () => void }) {
+export function SessionAnswers({ timeUp, onPart, onLater, children }: { timeUp: boolean; onPart: () => void; onLater: () => void; children: ReactNode }) {
   return (
-    <div className="sui w-full">
-      {timeUp && (
-        <button type="button" onClick={onPart} onTouchStart={() => {}} className="note-btn session-part">
-          Начал, но не закончил
-        </button>
-      )}
+    <>
+      {timeUp && <PartAnswer onPress={onPart} />}
+      {children}
       <button type="button" onClick={onLater} onTouchStart={() => {}} className="session-later">
         Сделаю позже
       </button>
-    </div>
+    </>
+  )
+}
+
+/** Появляется там, где только что были пауза и «+5»: палец, который тянулся к ним, в первые 0,8 с её не нажмёт */
+function PartAnswer({ onPress }: { onPress: () => void }) {
+  const since = useRef(Infinity)
+  useEffect(() => {
+    since.current = performance.now()
+  }, [])
+  return (
+    <button type="button" onClick={(e) => (e.detail === 0 || performance.now() - since.current > 800) && onPress()} onTouchStart={() => {}} className="note-btn session-part">
+      Начал, но не закончил
+    </button>
   )
 }
 

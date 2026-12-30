@@ -6,6 +6,8 @@ export type NextUp = {
   /** следующий шаг; null — дело закончено, но перерыв ещё идёт */
   step: string | null
   minutes: number
+  /** перед шагом — только ждать («Дождаться ответа»): кнопка зовёт на него, «когда дождёшься» */
+  wait?: string
   /** номер дела в «Делах» */
   deal?: string
   /** перерыв идёт до этого момента (Unix ms) */
@@ -27,7 +29,7 @@ export function parseNextUp(raw: unknown, now = Date.now()): NextUp | null {
   if (!num(o.minutes) || o.minutes < 1 || o.minutes > 60) return null
   const breakEnd = num(o.breakEnd) && o.breakEnd > now && o.breakEnd - now <= BREAK_MS ? o.breakEnd : undefined
   if (!step && !breakEnd) return null
-  return { step, minutes: o.minutes, at: o.at, ...(typeof o.deal === 'string' ? { deal: o.deal } : {}), ...(breakEnd ? { breakEnd } : {}) }
+  return { step, minutes: o.minutes, at: o.at, ...(typeof o.deal === 'string' ? { deal: o.deal } : {}), ...(step && typeof o.wait === 'string' && o.wait.trim() ? { wait: o.wait } : {}), ...(breakEnd ? { breakEnd } : {}) }
 }
 
 export function readNextUp(): NextUp | null {

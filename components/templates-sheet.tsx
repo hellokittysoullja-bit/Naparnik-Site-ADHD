@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from 'react'
 import { Sheet } from '@/components/ui/sheet'
-import { getMyReady, shortDuration, stepsCount } from '@/lib/deals'
+import { X } from 'lucide-react'
+import { dropMyReady, getMyReady, keepMyReady, shortDuration, stepsCount, type MyReady } from '@/lib/deals'
 import { DealIcon } from '@/components/deal-icon'
 import { TEMPLATE_GROUPS, type Template } from '@/lib/templates'
 
@@ -13,9 +14,13 @@ import { TEMPLATE_GROUPS, type Template } from '@/lib/templates'
  */
 export function TemplatesSheet({ open, onClose, onPick }: { open: boolean; onClose: () => void; onPick: (t: Template) => void }) {
   // свои готовые дела («Сохранить как готовое дело» в «Делах») — первой группой; читаются при открытии листа
-  const [mine, setMine] = useState<Template[]>([])
+  const [mine, setMine] = useState<MyReady[]>([])
+  // убранное крестиком стоит на месте строкой «Вернуть», пока лист открыт: крестик — одно касание
+  const [gone, setGone] = useState<string[]>([])
   useEffect(() => {
-    if (open) setMine(getMyReady().map((m) => ({ ...m, steps: m.steps.map((st) => ({ text: st.text, minutes: st.minutes })) })))
+    if (!open) return
+    setMine(getMyReady())
+    setGone([])
   }, [open])
   const groups = mine.length ? [{ key: 'mine', title: 'Мои готовые дела', items: mine }, ...TEMPLATE_GROUPS] : TEMPLATE_GROUPS
   return (
@@ -26,11 +31,27 @@ export function TemplatesSheet({ open, onClose, onPick }: { open: boolean; onClo
             <h3 className="mb-2 font-mono text-[10.5px] font-semibold uppercase tracking-[0.22em] text-primary/90">{g.title}</h3>
             <ul className="flex flex-col gap-1.5">
               {g.items.map((t) => (
-                <li key={t.key}>
+                <li key={t.key} className="relative">
+                  {g.key === 'mine' && gone.includes(t.key) ? (
+                    <div role="status" className="option-card flex min-h-[60px] items-center gap-2 rounded-2xl py-1.5 pl-4 pr-2">
+                      <span className="min-w-0 flex-1 truncate text-[14.5px] text-muted-foreground">Убрал «{t.title}»</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          keepMyReady(t as MyReady)
+                          setGone((x) => x.filter((k) => k !== t.key))
+                        }}
+                        className="press inline-flex h-11 shrink-0 items-center rounded-full px-3 text-[14.5px] font-bold text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        Вернуть
+                      </button>
+                    </div>
+                  ) : (
+                  <>
                   <button
                     type="button"
                     onClick={() => onPick(t)}
-                    className="option-card flex min-h-[60px] w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left"
+                    className={`option-card flex min-h-[60px] w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left ${g.key === 'mine' ? 'pr-14' : ''}`}
                   >
                     <DealIcon name={t.icon} size={38} />
                     <span className="min-w-0 flex-1">
@@ -43,6 +64,21 @@ export function TemplatesSheet({ open, onClose, onPick }: { open: boolean; onClo
                       {t.steps.length}
                     </span>
                   </button>
+                  {g.key === 'mine' && (
+                    <button
+                      type="button"
+                      aria-label={`Убрать из готовых: ${t.title}`}
+                      onClick={() => {
+                        dropMyReady(t.title)
+                        setGone((x) => [...x, t.key])
+                      }}
+                      className="press absolute right-1.5 top-1/2 grid size-11 -translate-y-1/2 place-items-center rounded-full text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <X className="size-4" aria-hidden="true" />
+                    </button>
+                  )}
+                  </>
+                  )}
                 </li>
               ))}
             </ul>

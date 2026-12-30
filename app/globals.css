@@ -2595,12 +2595,22 @@ html[data-tg-fs] .home-moon {
 /* хвостик пузыря — к коту */
 .day-line { position: relative; }
 .day-line::after { content: ''; position: absolute; left: 50%; bottom: -8px; width: 12px; height: 12px; margin-left: -8px; background: var(--paper); border: solid var(--ink); border-width: 0 2.5px 2.5px 0; border-bottom-right-radius: 3px; transform: rotate(45deg); }
+/* шаг над таймером (components/step-title.tsx): не больше двух строк, перенос по любому месту — вставленная ссылка иначе
+   растягивала страницу. Обрезанный — кнопка поверх него, палец 44 px; целиком он открывается бумажкой поверх сцены */
+.step-title { position: relative; max-width: 100%; flex-shrink: 0; }
+.step-title > p > span { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+.step-title > button { position: absolute; inset: 50% -8px auto; height: max(100%, 44px); transform: translateY(-50%); border-radius: 12px; outline: none; -webkit-tap-highlight-color: transparent; }
+.step-title > button:focus-visible { box-shadow: 0 0 0 3px var(--on, var(--ring)); }
+.step-full { position: absolute; z-index: 30; top: 0; left: 50%; width: max-content; max-width: min(22rem, calc(100vw - 2rem)); max-height: 56dvh; overflow-y: auto; overscroll-behavior: contain; padding: 0.7rem 1rem; text-align: left; font-size: 16px; font-weight: 600; line-height: 1.4; letter-spacing: 0; white-space: pre-line; overflow-wrap: anywhere; transform: translateX(-50%); cursor: pointer; }
+.ring-task { text-align: center; font-size: 16px; font-weight: 800; line-height: 20px; text-wrap: balance; color: color-mix(in oklab, var(--foreground) 85%, transparent); }
+@media (max-height: 600px) { .ring-task > p > span { -webkit-line-clamp: 1; } }
 /* низкий экран (iPhone с панелями Safari, 360×640): дело в одну строку и плотнее, чтобы пузырь не ложился на уши */
 @media (max-height: 700px) {
-  .day-task > span { -webkit-line-clamp: 1; }
+  .day-task > p > span { -webkit-line-clamp: 1; }
   .day-line { padding-block: 0.25rem; font-size: 14px; }
 }
-.day-task { max-width: 100%; border-radius: 9px; padding: 3px 12px 4px; background: var(--paper); color: var(--ink); border: 2.5px solid var(--ink); text-align: center; font-size: 15px; font-weight: 700; line-height: 1.3; text-wrap: balance; transform: rotate(-1.2deg); }
+.day-task { max-width: 100%; }
+.day-task > p { border-radius: 9px; padding: 3px 12px 4px; background: var(--paper); color: var(--ink); border: 2.5px solid var(--ink); text-align: center; font-size: 15px; font-weight: 700; line-height: 1.3; text-wrap: balance; transform: rotate(-1.2deg); }
 /* цифры-наклейка: кремовые с толстым тёмным контуром — читаются на любом небе */
 .day-digits { margin-top: clamp(0.1rem, 0.8dvh, 0.5rem); font-size: clamp(58px, 9.6dvh, 84px); line-height: 1.08; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: 0.01em; }
 .outlined-time { display: block; width: 4em; height: 1.12em; overflow: visible; fill: var(--paper); stroke: var(--ink); stroke-width: 0.155em; stroke-linejoin: miter; stroke-miterlimit: 2; paint-order: stroke fill; }
@@ -2620,12 +2630,12 @@ html[data-tg-fs] .home-moon {
 .day-control > em { font-style: normal; font-size: 13px; font-weight: 700; line-height: 1.1; white-space: nowrap; color: var(--on); }
 .day-done { display: block; width: 100%; height: 58px; margin-bottom: 5px; border-radius: 18px; background: #a6e22e; color: var(--ink); border: 2.5px solid var(--ink); box-shadow: 0 5px 0 var(--ink); font-size: 19px; font-weight: 800; outline: none; transition: transform 80ms, box-shadow 80ms; -webkit-tap-highlight-color: transparent; }
 .day-done:active { transform: translateY(4px); box-shadow: 0 1px 0 var(--ink); }
-/* ответы под «Сделал» (29.12): «Начал, но не закончил» и тихая «Сделаю позже» — палец 44 px */
-.session-part { display: flex; width: 100%; min-height: 50px; margin-top: 12px; justify-content: center; font-size: 15.5px; }
+/* ответы у «Сделал» (29.12): «Начал, но не закончил» — над ней (30.12), тихая «Сделаю позже» — под ней; палец 44 px */
+.session-part { display: flex; width: 100%; min-height: 50px; margin-bottom: 12px; justify-content: center; font-size: 15.5px; }
 .session-later { display: block; width: 100%; height: 44px; margin-top: 4px; border-radius: 14px; font-size: 16px; font-weight: 800; color: var(--on, oklch(0.93 0.04 90)); outline: none; transition: opacity 80ms; -webkit-tap-highlight-color: transparent; }
 .session-later:active { opacity: 0.6; }
 .session-later:focus-visible { outline: 3px solid var(--on, var(--ring)); outline-offset: -3px; }
-@media (max-height: 600px) { .session-part { min-height: 44px; margin-top: 9px; } .session-later { height: 40px; margin-top: 2px; } }
+@media (max-height: 600px) { .session-part { min-height: 44px; margin-bottom: 9px; } .session-later { height: 40px; margin-top: 2px; } }
 /* компьютер: кот на рисунке сидит низко — ряд под «Сделал» тоньше, чтобы кнопки таймера не легли на лапы */
 @media (min-width: 700px) and (min-aspect-ratio: 1/1) and (max-height: 860px) { .session-later { height: 32px; margin-top: 0; } .day-controls { margin-bottom: 4px; } }
 .focus-calm .session-part { background: transparent; box-shadow: none; border-width: 2px; border-color: var(--ink); color: var(--ink); transform: none; }
@@ -2664,7 +2674,7 @@ body[data-night-covered] [data-focus-night] { display: none; }
 .focus-calm { --ink: #4b4036; --paper: #efe7d8; }
 .calm-fade { opacity: 0; visibility: hidden; transition: opacity 700ms ease-out, visibility 0s 700ms; }
 .calm-fade[data-on] { opacity: 1; visibility: visible; transition: opacity 250ms ease-out; }
-.calm-task { max-width: 20rem; text-align: center; text-wrap: balance; overflow-wrap: anywhere; font-size: 17px; font-weight: 600; line-height: 1.35; color: var(--ink); }
+.calm-task { max-width: 20rem; text-align: center; text-wrap: balance; font-size: 17px; font-weight: 600; line-height: 1.35; color: var(--ink); }
 .calm-digits { display: flex; align-items: baseline; gap: 0.35rem; margin-top: 0.4rem; font-size: clamp(56px, 9dvh, 78px); font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; color: var(--ink); }
 .calm-digits > span { font-size: 20px; font-weight: 600; }
 .calm-left { width: 168px; height: 6px; border-radius: 9px; background: rgb(75 64 54 / 0.16); overflow: hidden; }

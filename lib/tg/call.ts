@@ -251,6 +251,8 @@ export function comeBack(u: TgUser, now: number) {
 }
 
 export const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
+/** обещание из плана сайта о том же деле */
+export const fromSite = (c: Call, about: { task: string }) => c.from === 'site' && same(c.task, about.task)
 type Point = Pick<Slot, 'day' | 'hour' | 'minute'>
 const sameTime = (a: Point, b: Point) => a.day === b.day && a.hour === b.hour && a.minute === b.minute
 /** оба придут в один и тот же час: тот же день или день, на который приходится «каждый день», «каждую пятницу» */
@@ -271,8 +273,8 @@ export function distinct(slots: Slot[]): Slot[] {
 /** Записать обещания. Вернёт записанные; пусто — их уже слишком много, прежние на месте */
 export function promise(u: TgUser, slots: Slot[], about: Pick<Asking, 'task' | 'step' | 'from' | 'was'>, now: number): Call[] {
   let rest = (u.promised ?? []).filter((c) => !about.was?.includes(c.id))
-  // на сайте план один; о том же шаге договорились заново — это новое время, а не второе напоминание
-  if (about.from === 'site') rest = rest.filter((c) => c.from !== 'site')
+  // о том же деле договорились заново — это новое время, а не второе напоминание; остальные договорённости в силе (30.12)
+  if (about.from === 'site') rest = rest.filter((c) => !fromSite(c, about))
   if (about.from === 'plan') rest = rest.filter((c) => !same(c.step, about.step) || (c.from === 'ask' && c.every))
   const made: Call[] = []
   for (const s of distinct(slots)) {

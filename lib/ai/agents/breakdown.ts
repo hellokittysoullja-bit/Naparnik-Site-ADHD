@@ -18,6 +18,7 @@ import { coresOf } from '@/lib/lines'
 import { knowsVerb, simpleFiner, simplePlan } from '@/lib/simple-plan'
 import { ALL_TEMPLATES } from '@/lib/templates'
 import { urgentIn, urgentPlan } from '@/lib/urgent'
+import { anyPlan, simpleKind } from '@/lib/verb-plans'
 
 type Ready = { steps: string[]; minutes?: number[]; wait?: boolean[] }
 /**
@@ -87,8 +88,15 @@ export function knownPlan(task: string): KnownPlan | null {
   const now = urgentPlan(task)
   if (now) return { steps: now.steps, minutes: now.minutes, ...own, from: 'urgent' }
   const danger = dangerPlan(task)
-  return danger && { steps: danger.steps, minutes: danger.minutes, ...own, from: 'danger' }
+  if (danger) return { steps: danger.steps, minutes: danger.minutes, ...own, from: 'danger' }
+  // «дописать», «доделать», «закончить» — с места остановки: «Дописать диплом» начиналось с «Выбрать тему» (30.12, №34)
+  const said = task.trim().replace(/^(.+?)\s+(\S+)$/, (all, what: string, verb: string) => (FINISHING.test(verb) ? `${verb} ${what}` : all))
+  if (!FINISH.test(said) || !/^finish/.test(simpleKind(said))) return null
+  const rest = anyPlan(said)
+  return { steps: rest.map((s) => s.text), minutes: rest.map((s) => s.minutes), ...own, from: 'base' }
 }
+const FINISHING = /^(?:дописать|доделать|закончить|завершить|добить|дорисовать|доработать)$/i
+const FINISH = /^(?:дописать|доделать|закончить|завершить|добить|дорисовать|доработать)\s+(?!школ|институт|универ|колледж|звон|разговор|общени|день|спор|встреч|карьер|таракан|мух|комар|пач|бутыл)\S/i
 
 /** синоним → дело, к которому он ведёт («Посуда» → «Помыть посуду»): компилятору нужно действие, а не слово */
 const ALIAS_OF = new Map<string, string>()

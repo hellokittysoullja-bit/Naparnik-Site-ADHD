@@ -1,5 +1,7 @@
 import { anew, asDeals, dealDone, isOwn, isWhole, sameIdea, sameText, unsaved, type Deal, type DealStep } from './deals'
 import { isForgotten, peekForgotten, type Tomb } from './forgotten'
+import { addPlans, plansIn } from './memory'
+import { dayKey } from './plan-when'
 import { tgBridge } from './tg-webapp'
 import { CORE, syncable } from './tg-cloud'
 
@@ -190,7 +192,13 @@ export function mergeCopy(here: Memory, copy: Memory, tombs: readonly Tomb[] = [
   for (const [k, raw] of Object.entries(copy)) {
     // ответы знакомства здесь свои — прежнее «забудь всё» с другого телефона к ним не относится
     if (k === 'naparnik:profileForgotten' && filled(here['naparnik:onboarding'])) continue
-    if (k === 'naparnik:plan' && wiped) continue
+    if (k === 'naparnik:plan') {
+      // договорённости складываются, у каждого дела своя; чей день уже прошёл — только на пустой телефон
+      const mine = plansIn(parse(here[k] ?? 'null'))
+      const all = addPlans(mine, wiped ? [] : plansIn(parse(raw)).filter((p) => !mine.length || p.forDate >= dayKey()))
+      if (all.length > mine.length) out[k] = JSON.stringify(all)
+      continue
+    }
     const old = parse(raw)
     const mine = k in here ? parse(here[k]) : undefined
     let next: unknown

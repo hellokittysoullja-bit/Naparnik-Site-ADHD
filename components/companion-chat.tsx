@@ -1,5 +1,6 @@
 'use client'
 
+import { lowerFirst } from '@/lib/utils'
 import '@/lib/zod-jitless' // первым — см. файл
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { useRouter } from 'next/navigation'
@@ -1147,7 +1148,7 @@ export function CompanionChat({
                       <span className="text-sm font-semibold">{plan.task}</span>
                       <span className="text-sm leading-relaxed text-muted-foreground">
                         Первый шаг: {plan.firstStep}
-                        {plan.startTime ? ` — ${plan.startTime}` : ''}
+                        {plan.startTime ? `, ${lowerFirst(plan.startTime)}` : ''}
                       </span>
                       <TgRemind plan={plan} current={message.id === lastPlanMessageId} />
                     </div>

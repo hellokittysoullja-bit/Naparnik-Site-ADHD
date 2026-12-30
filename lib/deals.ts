@@ -1,5 +1,7 @@
+import { isLongWait } from './ai/agents/wait-steps'
 import { nameless, startOf, stepHref, TASK_MAX } from './break-task'
 import { plural } from './plural'
+import { tryOf } from './stuck-steps'
 /**
  * «Дела» (прототип этапа 2, research/24-product-teardown/PLAN.md): куда уходят шаги после дробления и мысли, которые
  * пришли во время сессии. Только на устройстве (localStorage), как вся память Напарника. Ничего не сгорает и не
@@ -112,6 +114,8 @@ export const getDeals = (): Deal[] => asDeals(read<unknown>(DEALS_KEY, []))
 
 export const dealDone = (d: Deal) => d.steps.length > 0 && d.steps.every((s) => s.done)
 const openSteps = (d: Deal) => d.steps.filter((s) => !s.done)
+/** «Курсовая: 5 минут нарочно криво» из «Не могу начать» — подход к делу «Курсовая», а не другое дело и не шаг его плана */
+const isTry = (d: Deal, step: string) => step.startsWith(tryOf(d.title))
 const bare = ({ text, minutes }: DealStep): DealStep => (minutes === undefined ? { text } : { text, minutes })
 /** шаги законченного дела для нового раза: те же, без отметок; дело, которое отмечали целиком, снова без шагов */
 export const anew = (d: Deal): DealStep[] => (isWhole(d) ? [] : d.steps.map(bare))
@@ -156,7 +160,7 @@ export const planById = (id: string | null | undefined): LivePlan | null => (id 
 export function stepWaits(step: string, dealId?: string | null): boolean {
   if (!dealId) return true
   const d = getDeals().find((x) => x.id === dealId)
-  return !!d && (openSteps(d).some((s) => same(s.text, step)) || (!d.steps.length && same(d.title, step)))
+  return !!d && (openSteps(d).some((s) => same(s.text, step)) || (!d.steps.length && same(d.title, step)) || (isTry(d, step) && !dealDone(d)))
 }
 /** Старая очередь шагов не знает про отметки в «Делах»: из неё — только то, что в деле ещё не сделано и не убрано (№3) */
 export function stillOpen(title: string, steps: readonly string[]): string[] {
@@ -374,7 +378,7 @@ function ownerOf(deals: Deal[], step: string, hint?: { id?: string | null; title
   const has = (d: Deal) => d.steps.some((s) => same(s.text, step))
   const named = (d: Deal) => same(d.title, step)
   return (
-    deals.find((d) => d.id === hint?.id && (has(d) || named(d))) ??
+    deals.find((d) => d.id === hint?.id && (has(d) || named(d) || isTry(d, step))) ??
     deals.find((d) => hint?.title && same(d.title, hint.title) && (has(d) || named(d))) ??
     deals.find((d) => named(d) && !dealDone(d)) ??
     deals.find((d) => openSteps(d).some((s) => same(s.text, step))) ??
@@ -395,8 +399,11 @@ export function markStepDone(step: string, dealId?: string | null): Deal | null 
   const own = ownerOf(deals, step, { id: dealId })
   if (!own) return null
   const one = own.steps.find((x) => !x.done && same(x.text, step))
-  if (one) one.done = true
-  else if (same(own.title, step)) own.steps = own.steps.length ? own.steps.map((s) => ({ ...s, done: true })) : [{ text: own.title, done: true }]
+  if (one) {
+    one.done = true
+    // «Забрал справку» — значит, и дождался её: дело не висит из-за ожидания, которое уже позади
+    if (!nextWork(own.steps).step) for (const s of own.steps.slice(0, own.steps.indexOf(one))) s.done = true
+  } else if (same(own.title, step)) own.steps = own.steps.length ? own.steps.map((s) => ({ ...s, done: true })) : [{ text: own.title, done: true }]
   else return own
   // Шаг большого дела разломали отдельным делом и довели до конца — в большом он тоже сделан, и дальше идёт оно. Каждый
   // круг закрывает ещё один шаг, поэтому круги кончаются
@@ -430,17 +437,30 @@ export function keepStep(step: string, dealId?: string | null): string | null {
   return own.title
 }
 
-export function nextStepOf(deal: Deal): DealStep | null {
-  return deal.steps.find((s) => !s.done) ?? null
+/** Что делать дальше: первый шаг, который ждёт рук. `wait` — ожидание перед ним («Дождаться ответа»): на нём таймер не нужен */
+export function nextWork(steps: readonly DealStep[]): { step: DealStep | null; wait: DealStep | null } {
+  const open = steps.filter((s) => !s.done)
+  const step = open.find((s) => !isLongWait(s.text, s.minutes)) ?? null
+  return { step, wait: open[0] === step ? null : (open[0] ?? null) }
+}
+/** «Когда дождёшься» нажали — ждать больше нечего: ожидания перед этим шагом закрыты */
+export function waitOver(step: string, dealId?: string | null) {
+  const deals = getDeals()
+  const d = deals.find((x) => x.id === dealId)
+  const at = d?.steps.findIndex((s) => !s.done && same(s.text, step)) ?? -1
+  if (!d || at < 1) return
+  for (const s of d.steps.slice(0, at)) if (!s.done && isLongWait(s.text, s.minutes)) s.done = true
+  write(DEALS_KEY, deals)
 }
 
 /** Следующий шаг того же дела, к которому относится только что сделанный шаг */
-export function nextAfter(step: string, dealId?: string | null): { deal: Deal; step: DealStep } | null {
+export function nextAfter(step: string, dealId?: string | null): { deal: Deal; step: DealStep | null; wait: DealStep | null } | null {
   const deals = getDeals()
   // без номера — как раньше: первое дело, где есть этот шаг
   const d = deals.find((x) => x.id === dealId) ?? deals.find((x) => x.steps.some((s) => same(s.text, step)))
-  const n = d && nextStepOf(d)
-  return n ? { deal: d, step: n } : null
+  // дело без шагов само себе шаг: после «Курсовая: 5 минут нарочно криво» дальше — сама курсовая
+  const n = d && (d.steps.length ? nextWork(d.steps) : { step: { text: d.title, minutes: d.minutes }, wait: null })
+  return n && (n.step || n.wait) ? { deal: d, ...n } : null
 }
 
 export function removeDeal(id: string) {
@@ -614,12 +634,17 @@ export function saveMyReady(deal: Deal): boolean {
     icon: dealIcon(deal.title),
     steps: deal.steps.map((s) => ({ text: s.text, minutes: s.minutes ?? 0 })),
   }
-  // то же название — заменяем: последняя версия плана важнее. Потолка нет: 41-е дело молча выбрасывало самое старое
-  write(MINE_KEY, [item, ...getMyReady().filter((x) => !same(x.title, deal.title))])
+  keepMyReady(item)
   return true
 }
-export function isMyReady(title: string): boolean {
-  return getMyReady().some((x) => same(x.title, title))
+/** то же название — заменяем: последняя версия плана важнее. Потолка нет: 41-е дело молча выбрасывало самое старое */
+export const keepMyReady = (item: MyReady) => write(MINE_KEY, [item, ...getMyReady().filter((x) => !same(x.title, item.title))])
+/** Убрать своё готовое дело (30.12): опечатка или разовое дело иначе оставались в списке навсегда. Само дело в «Делах» не трогаем */
+export const dropMyReady = (title: string) => write(MINE_KEY, getMyReady().filter((x) => !same(x.title, title)))
+/** лежит в готовых ровно таким, как сейчас; поправил шаги — можно сохранить заново */
+export function isMyReady(deal: Deal): boolean {
+  const saved = getMyReady().find((x) => same(x.title, deal.title))
+  return !!saved && saved.steps.length === deal.steps.length && saved.steps.every((s, i) => s.text === deal.steps[i].text)
 }
 
 export function dealMinutes(deal: Deal): number {

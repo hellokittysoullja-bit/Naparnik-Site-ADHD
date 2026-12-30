@@ -10,6 +10,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { Button } from '@/components/ui/button'
 import { MascotDoll as MascotSvg } from '@/components/mascot-doll'
 import { EmphasisText } from '@/components/emphasis-text'
+import { StepTitle } from '@/components/step-title'
 import { RevealIsland, type RevealNewItem } from '@/components/reveal-island'
 import { ChevronLeft, Eye, EyeOff, Image as ImageIcon, LayoutList, NotebookPen, Pause, Play, Sparkles, Timer } from 'lucide-react'
 import { SoundChip, type SoundChoice } from '@/components/sound-chip'
@@ -48,7 +49,6 @@ import {
   peekActiveSession,
   sessionElapsed,
   getFinds,
-  getPlan,
   getStarts,
   markSkillsShown,
   peekCompanionName,
@@ -66,7 +66,7 @@ import {
   updateStartMinutes,
   type IslandFindEntry,
 } from '@/lib/memory'
-import { BREAK_TOO_SHORT, BREAK_UNCLEAR, breakable, FIRST_MINUTES, startOf, TASK_MAX } from '@/lib/break-task'
+import { BREAK_TOO_SHORT, BREAK_UNCLEAR, breakable, startOf, TASK_MAX } from '@/lib/break-task'
 import {
   drawFind,
   elementNameForStartNumber,
@@ -74,7 +74,9 @@ import {
   RARITY_LABEL,
   type Rarity,
 } from '@/lib/island-elements'
-import { playPauseCall, playStartSigh } from '@/lib/reward-sound'
+import { isAhead, reached, type Midway } from '@/lib/midway'
+import { forgetOwnTime, ownTime, saveOwnTime } from '@/lib/own-time'
+import { hushRing, playPauseCall, playStartSigh, playTimeUp, ringIn, wakeSound } from '@/lib/reward-sound'
 import { startAmbient, stopAmbient, wakeAmbient } from '@/lib/ambient'
 import { hapticDone, hapticReaction, hapticReward, hapticStart, hapticThreshold } from '@/lib/haptics'
 import { celebrateCat, nextBreakCount, playLogReveal, preloadReveal, wordCount } from '@/components/break-reveal/log-reveal'
@@ -90,13 +92,16 @@ import {
   addThought,
   dealIdOf,
   fixWords,
-  inFull,
+  getDeals,
   inField,
+  inFull,
   insertStep,
   keepStep,
   keptLine,
+  type LivePlan,
   markStepDone,
   nextAfter,
+  nextWork,
   planById,
   planOf,
   replaceStep,
@@ -107,7 +112,7 @@ import {
   updateCard,
   upsertDeal,
   upsertDeals,
-  type LivePlan,
+  waitOver,
 } from '@/lib/deals'
 import { takeLine } from '@/lib/dump-lines'
 import type { Care } from '@/lib/care-lines'
@@ -129,7 +134,7 @@ type BStep = { text: string; minutes?: number; wait?: boolean }
 /** дело из «Дел» — на экран разбивки: только шаги, которые ещё ждут (29.12, №21, 23). `at` — какой шаг на карточке */
 function planView(p: LivePlan, was?: FocusPlan | null, at?: string) {
   const steps: BStep[] = p.steps.map((s) => ({ text: s.text, ...(s.minutes ? { minutes: s.minutes } : {}) }))
-  const want = at ?? was?.task
+  const want = at ?? was?.task ?? nextWork(p.steps).step?.text
   const card = (want && steps.find((s) => sameText(s.text, want))) || steps[0]
   return { title: p.title, steps, card, receipt: was && !p.done ? (was.receipt ?? null) : keptLine(p.done) }
 }
@@ -144,6 +149,8 @@ type NextUpView = {
   step: string | null
   /** своё время шага: оценка или то, что выбрали до старта, но не время прошлого шага с «+5» (№4) */
   minutes: number
+  /** перед шагом — только ждать. Шага после ожидания нет — `step` пуст, звать не на что */
+  wait?: string
   deal?: string
   split?: boolean
   /** Задача, из которой раздроблен шаг (для однотапового плана) */
@@ -230,9 +237,9 @@ function buildSetupLine(
   priorSessions: number,
   companionName: string | null,
 ): string {
-  if (prefilledStep) return 'Шаг уже выбран. Просто *жми* — я рядом.'
+  if (prefilledStep) return 'Шаг уже выбран. Просто *жми*, я рядом.'
   if (priorSessions === 0) {
-    return 'Что делаем? Назови *первый шаг* — не всю задачу.'
+    return 'Что делаем? Назови *первый шаг*, а не всю задачу.'
   }
   return companionName
     ? `Погнали. Что *в фокусе*? ${companionName} рядом.`
@@ -430,7 +437,8 @@ function FocusScreens() {
   const breakOnOpen = breakAsked && canBreak(prefilledStep)
   const initialMinutes =
     durations.includes(prefilledDuration) ||
-    (autoStart && prefilledDuration === FIRST_MINUTES)
+    // пропуск на старт ставит только наша кнопка: её время — любое (две минуты знакомства, одна — у «Нет сил»)
+    (autoStart && prefilledDuration === clampMin(prefilledDuration))
       ? prefilledDuration
       : 25
 
@@ -585,15 +593,23 @@ function FocusScreens() {
   // разбивка, восстановленная после обновления страницы: время — оценка выбранного шага, как сразу после разбивки
   // Идущая сессия: `minutes` — сколько выбрали до старта; «+5» прибавляет только к ней самой (totalRef), не к следующему шагу
   const planMin = open.plan?.card.minutes
+  // своё время, поставленное этому шагу раньше (lib/own-time.ts): обновил страницу — оно на месте. Время из адреса главнее
+  const [chosen] = useState(() => {
+    if (restored || prefilledDuration || typeof window === 'undefined') return undefined
+    const step = open.plan?.card.text ?? preset?.step ?? (open.typed ? '' : null)
+    return step === null ? undefined : ownTime(step)
+  })
   const [minutes, setMinutes] = useState(
-    restored ? (restored.planned ?? restored.minutes) : planMin ? clampMin(planMin) : (preset?.minutes ?? initialMinutes),
+    restored ? (restored.planned ?? restored.minutes) : (chosen ?? (planMin ? clampMin(planMin) : (preset?.minutes ?? initialMinutes))),
   )
   // #7 · Default Effect: пока человек сам не тронул длительность, чип 25
   // мин помечен как рекомендованный, а не просто «уже выбранный системой».
   // Как только выбор стал осознанным — метка больше не нужна.
-  const [durationTouched, setDurationTouched] = useState(Boolean(prefilledDuration))
+  const [durationTouched, setDurationTouched] = useState(Boolean(prefilledDuration || chosen))
   /** время, которое человек выбрал сам: оно — у шага без своей оценки, а не время прошлого шага (№4) */
-  const ownMinutes = useRef(typeof restored?.own === 'number' ? clampMin(restored.own) : durations.includes(initialMinutes) ? initialMinutes : 25)
+  const ownMinutes = useRef(
+    typeof restored?.own === 'number' ? clampMin(restored.own) : chosen && !open.plan ? chosen : durations.includes(initialMinutes) ? initialMinutes : 25,
+  )
   /** чувство вместо дела, на которое кот уже ответил: то же самое ещё раз — значит, так и нужно */
   const moodSaid = useRef('')
 
@@ -617,8 +633,9 @@ function FocusScreens() {
   /** шаг на карточку — вместе с его временем */
   function pick(st: BStep) {
     setTask(st.text)
-    // в разбивке время — любое от 1 до 60 (круг, владелец 21.11): берём оценку шага как есть, без округления до 5/15/25/45
-    setMinutes(st.minutes ? clampMin(st.minutes) : ownMinutes.current)
+    // в разбивке время — любое от 1 до 60 (круг, владелец 21.11): берём оценку шага как есть, без округления до 5/15/25/45.
+    // Своё время, поставленное этому шагу, главнее оценки: заглянул в соседний шаг и вернулся — оно на месте
+    setMinutes(ownTime(st.text) ?? (st.minutes ? clampMin(st.minutes) : ownMinutes.current))
     if (st.minutes) setDurationTouched(true)
   }
   /** Дело уже разломано, и в плане есть работа человека: показываем его — без новой разбивки и без полена (№21, 23) */
@@ -1066,7 +1083,9 @@ function FocusScreens() {
   // следующий микрошаг из очереди дробления видны прямо на финальном экране —
   // сессия заканчивается не точкой, а приглашением.
   const [nextUp, setNextUp] = useState<NextUpView>(() =>
-    open.next?.step ? { kind: 'next', step: open.next.step, minutes: open.next.minutes, deal: open.next.deal, queueTask: null } : NOTHING_NEXT,
+    open.next?.step
+      ? { kind: 'next', step: open.next.step, minutes: open.next.minutes, wait: open.next.wait, deal: open.next.deal, queueTask: null }
+      : NOTHING_NEXT,
   )
   // Защита состояния потока: пока идёт сессия, нижний таб-бар (Дом/Мир)
   // — это всегда видимая рампа выхода ровно в тот момент, когда мы держим
@@ -1201,12 +1220,14 @@ function FocusScreens() {
   }
   const startIdRef = useRef<string | null>(restored ? restored.startId : null)
   const startedAtRef = useRef<number>(restored ? restored.startedAt : 0)
-  const firedMomentsRef = useRef<Set<Moment>>(new Set())
-
-  const speak = useCallback((moment: Moment, taskLabel: string) => {
-    if (firedMomentsRef.current.has(moment)) return
-    firedMomentsRef.current.add(moment)
-    fetchVoice(moment, taskLabel).then(setVoice)
+  /** последняя реплика, которую попросили у сервера: ответ на прежнюю, пришедший позже, её не затирает */
+  const askedLine = useRef<Moment | null>(null)
+  const speak = useCallback(async (moment: Moment, taskLabel: string) => {
+    askedLine.current = moment
+    const text = await fetchVoice(moment, taskLabel)
+    if (askedLine.current !== moment) return false
+    setVoice(text)
+    return true
   }, [])
 
   // Мягкий возврат из отвлечения: СДВГ-мозг уходит в другую вкладку —
@@ -1272,8 +1293,11 @@ function FocusScreens() {
     const onVisible = () => {
       if (document.hidden) {
         hiddenAtRef.current = Date.now()
+        const left = totalRef.current - (Date.now() - startedAtRef.current) / 1000
+        if (left > 0 && !pausedAtRef.current && !waitingRef.current) ringIn(left)
         return
       }
+      hushRing()
       update()
       // Отходил дольше 2 минут — встречаем тепло, а не молчанием
       if (hiddenAtRef.current && Date.now() - hiddenAtRef.current > 120_000) {
@@ -1295,14 +1319,13 @@ function FocusScreens() {
     if (awake) return keepAwake()
   }, [awake])
 
-  // Время вышло: тихий выдох и лёгкий толчок. Кнопки в этот миг меняются местами — палец, который тянулся к «Сделал»,
-  // не должен попасть в соседнюю. Пустое поле «мысль» закрываем: закрыть его больше нечем
+  // Время вышло: звонок и лёгкий толчок. «Сделал» и «Сделаю позже» стоят где стояли (SessionAnswers), поэтому нажатие в эту
+  // секунду засчитывается, а не глохнет. Пустое поле «мысль» закрываем: закрыть его больше нечем
   useLayoutEffect(() => {
     timeUpRef.current = timeUp
     if (!timeUp) return
-    muteTaps()
     hapticDone()
-    playStartSigh()
+    playTimeUp()
     setThoughtOpen((open) => open && thoughtRef.current.trim() !== '')
   }, [timeUp])
 
@@ -1340,30 +1363,25 @@ function FocusScreens() {
     }, LEAVE_MS)
   }
 
-  // Живое присутствие: на каждой четверти пути котик коротко радуется
-  const lastQuarterRef = useRef(0)
-  const [cheering, setCheering] = useState(false)
-  const cheerTimerRef = useRef<number | null>(null)
+  // Поддержка по ходу (lib/midway.ts): кот коротко радуется и говорит, сколько пройдено, — правду и не чаще, чем нужно.
+  // Четверть — его слова, половина и финишная прямая — фраза с сервера, радость приходит вместе с ней
+  const saidRef = useRef(restored ? reached(restored.minutes, sessionElapsed(restored) / (restored.minutes * 60)) : null)
+  const [cheering, setCheering] = useState<Midway | null>(null)
   useEffect(() => {
-    if (phase !== 'running' || totalRef.current === 0 || pausedAtRef.current || waitingRef.current) return
-    // Четверть считается от настоящих часов, а не от остатка на экране: «+5» меняет общую длину сразу, а остаток —
-    // следующим кадром, и между ними выходило «прошла четверть» на десятой секунде (гонка, поймана на съёмке 15.11)
-    const q = Math.floor(((Date.now() - startedAtRef.current) / 1000 / totalRef.current) * 4)
-    if (q > lastQuarterRef.current && q < 4) {
-      lastQuarterRef.current = q
-      setCheering(true)
-      // таймер живёт в ref: раньше его снимала уборка эффекта на следующем же тике секунды, и радость с репликой
-      // «Четверть пути позади» оставались до конца сессии (было и в main)
-      if (cheerTimerRef.current) window.clearTimeout(cheerTimerRef.current)
-      cheerTimerRef.current = window.setTimeout(() => setCheering(false), 2600)
-    }
-  }, [secondsLeft, phase])
-  useEffect(
-    () => () => {
-      if (cheerTimerRef.current) window.clearTimeout(cheerTimerRef.current)
-    },
-    [],
-  )
+    if (!cheering) return
+    const t = window.setTimeout(() => setCheering(null), 2600)
+    return () => window.clearTimeout(t)
+  }, [cheering])
+  useEffect(() => {
+    if (phase !== 'running' || secondsLeft === 0 || totalRef.current === 0 || pausedAtRef.current || waitingRef.current) return
+    // От настоящих часов, а не от остатка на экране: «+5» меняет общую длину сразу, а остаток — следующим кадром, и между
+    // ними выходило «прошла четверть» на десятой секунде (гонка, поймана на съёмке 15.11)
+    const m = reached(totalRef.current / 60, (Date.now() - startedAtRef.current) / 1000 / totalRef.current)
+    if (!m || !isAhead(m, saidRef.current)) return
+    saidRef.current = m
+    if (m === 'quarter') setCheering(m)
+    else void speak(m, task).then((said) => said && setCheering(m))
+  }, [secondsLeft, phase, speak, task])
 
   // №6: нажали ▶ у другого дела, а сессия уже идёт — раньше молча открывался старый таймер
   const [tellWanted, setTellWanted] = useState(!!wanted)
@@ -1383,7 +1401,7 @@ function FocusScreens() {
       ? rest
       : backFromDrift
         ? 'Я тут. *Продолжаем?*'
-        : cheering
+        : cheering === 'quarter'
           ? '*Четверть пути* позади. Идём.'
           : null
   const [bubble, setBubble] = useState<{ text: string; on: boolean } | null>(null)
@@ -1411,19 +1429,33 @@ function FocusScreens() {
   const line = waiting ? WAIT_LINE : timeUp ? timeUpLine(Math.round(total / 60), wanted) : calling ? PAUSE_BACK : (bubble?.text ?? voice)
   const lineShown = waiting || timeUp || calling || (bubble?.on ?? true)
 
+  // Сессия на компьютере идёт за другими вкладками: сколько осталось и что время вышло, говорит и название вкладки (30.12).
+  // Целыми минутами — бегущие секунды тянули бы взгляд; спрятал цифры — их нет и здесь
+  const tabTitle =
+    phase === 'running'
+      ? timeUp
+        ? 'Время вышло · Напарник'
+        : calling
+          ? 'Продолжим? · Напарник'
+          : waiting
+            ? null
+            : `${paused ? 'Пауза' : hideDigits ? 'Время идёт' : `${Math.ceil(secondsLeft / 60)} мин`} · Фокус`
+      : phase === 'break'
+        ? `${breakLeft > 0 ? 'Перерыв' : 'Отдохнули'} · Напарник`
+        : null
+  useEffect(() => {
+    if (!tabTitle) return
+    const page = document.title
+    document.title = tabTitle
+    // ушли на другой экран — у вкладки уже его название
+    return () => void (document.title === tabTitle && (document.title = page))
+  }, [tabTitle])
+
   // «закончишь к 19:40»: считается от часов в эффекте (чтение времени при рендере — нечистая функция)
   const [endLabel, setEndLabel] = useState('')
   useEffect(() => {
     if (phase === 'running') setEndLabel(endClock(Date.now() + secondsLeft * 1000))
   }, [phase, secondsLeft])
-
-  // Реплики по ходу сессии
-  useEffect(() => {
-    if (phase !== 'running' || totalRef.current === 0 || secondsLeft === 0) return
-    const progress = 1 - secondsLeft / totalRef.current
-    if (progress >= 0.85) speak('late', task)
-    else if (progress >= 0.5) speak('middle', task)
-  }, [secondsLeft, phase, speak, task, minutes])
 
   /** Пауза кончилась (продолжил, закончил или отложил): кот больше не зовёт, и бот тоже */
   function endPause() {
@@ -1442,10 +1474,10 @@ function FocusScreens() {
   /** дело, чей шаг сейчас идёт: отмечаем и предлагаем следующий только в нём */
   const dealIdRef = useRef(restored?.deal)
   /** старт пришёл из плана: план закроется, когда время пойдёт (у короткого шага — после «Поехали») */
-  const planRef = useRef(!!restored?.plan)
+  const planRef = useRef(restored?.plan)
   async function begin(task_: string, mins: number) {
     // Старт записывается в момент старта: инициация — и есть валюта
-    const fromPlan = planRef.current
+    const fromPlan = !!planRef.current
     const entry = await recordStart({ label: task_, fromPlan, planned: mins })
     trackEvent('session_started')
     startIdRef.current = entry.id
@@ -1467,15 +1499,12 @@ function FocusScreens() {
     // План исполнен — убираем: и когда старт пришёл из плана, и когда
     // человек сам начал шаг, лежащий в плане (иначе утром продукт
     // предложит уже сделанное — стейл-план подрывает доверие к памяти)
-    const plan = await getPlan()
-    // длинный шаг мог приехать в адресе одним началом (в «Делах» его уже нет) — сравниваем начала, иначе он не закрывал план
-    // старт с Дома по плану (plan=1) закрывает план любой даты: вчерашний («ПРОДОЛЖИМ») и завтрашний, начатый раньше —
-    // иначе Дом показывал бы его снова (проверка 13.11); шаг мог быть и раздроблен — тогда он уже не равен firstStep
-    if (plan && (fromPlan || sameText(startOf(plan.firstStep.trim()), startOf(task_)))) {
-      await clearPlan()
-    }
+    // старт с Дома по плану (plan=1) закрывает этот план, какой бы ни была его дата: вчерашний («ПРОДОЛЖИМ») и завтрашний,
+    // начатый раньше срока; иначе Дом показывал бы его снова (проверка 13.11). Шаг мог быть и раздроблен — тогда он уже не
+    // равен первому шагу плана, поэтому помним, с чем пришли. Остальные договорённости в силе (30.12)
+    await clearPlan(planRef.current || task_, getDeals().find((d) => d.id === dealIdRef.current)?.title)
 
-    speak('start', task_)
+    void speak('start', task_)
   }
 
   /** `mins` и `fromDeal` — свои у каждого шага: следующий шаг не наследует время прошлого и не ищет себя в чужом деле (№4) */
@@ -1494,7 +1523,10 @@ function FocusScreens() {
     // сессия по разбивке началась — после неё Фокус ведёт к следующему шагу сам, открытая разбивка больше не нужна
     clearFocusPlan()
     saveNextUp(null)
-    if (sameText(readDraft('focus'), task_)) clearDraft('focus')
+    if (sameText(readDraft('focus'), task_)) {
+      clearDraft('focus')
+      forgetOwnTime('')
+    }
     if (task_ !== task) setTask(task_)
     // шаг из «Дел» поправили прямо в поле — поправился и сам шаг, а не появился второй рядом (№22)
     const origin = setup && !brokenSteps && !fromDeal ? originRef.current : null
@@ -1503,15 +1535,15 @@ function FocusScreens() {
     // разбивка — по названию
     // Написали другое, хотя открыли шаг дела: прежний шаг ждёт на месте, и после сессии кот ведёт обратно к нему
     dealIdRef.current = dealIdOf(task_, { id: fromDeal ?? origin?.deal ?? linkDeal, title: setup ? dealTitle : null }) ?? origin?.deal
-    planRef.current = setup && searchParams.get('plan') === '1'
+    planRef.current = setup && searchParams.get('plan') === '1' ? prefilledStep : undefined
     askedRef.current = true
     hapticStart()
+    wakeSound()
     playStartSigh()
     setMinutes(mins)
     setTotal(mins * 60)
     setSecondsLeft(mins * 60)
-    firedMomentsRef.current = new Set()
-    lastQuarterRef.current = 0
+    saidRef.current = null
     finishingRef.current = false
     endPause()
     setThoughtOpen(false)
@@ -1543,7 +1575,7 @@ function FocusScreens() {
         waiting: true,
         deal: dealIdRef.current,
         own: ownMinutes.current,
-        ...(planRef.current ? { plan: true } : {}),
+        ...(planRef.current ? { plan: planRef.current } : {}),
       })
     else await begin(task_, mins)
   }
@@ -1554,7 +1586,10 @@ function FocusScreens() {
       const cur = commitEdit()
       if (cur) void start(cur.text, cur.minutes)
     },
-    () => sound !== 'off' && wakeAmbient(),
+    () => {
+      if (sound !== 'off') wakeAmbient()
+      wakeSound()
+    },
   )
   const pressBreak = usePress(() => requestBreak())
 
@@ -1564,6 +1599,7 @@ function FocusScreens() {
     // на месте «Поехали» встаёт «Сделал»
     muteTaps()
     if (sound !== 'off') wakeAmbient()
+    wakeSound()
     hapticStart()
     waitingRef.current = false
     setWaiting(false)
@@ -1638,7 +1674,7 @@ function FocusScreens() {
   /** Главная кнопка после сессии — и память о ней: обновил страницу или заглянул в «Мир», шаг ждёт на месте (№11) */
   function aim(next: NextUpView) {
     setNextUp(next)
-    saveNextUp(next.step ? { step: next.step, minutes: next.minutes, deal: next.deal } : null)
+    saveNextUp(next.step ? { step: next.step, minutes: next.minutes, wait: next.wait, deal: next.deal } : null)
     setWanted(null)
     dropParams(...REQUEST)
   }
@@ -1681,6 +1717,10 @@ function FocusScreens() {
 
   /** `answer`: 'done' — шаг сделан; 'part' — время вышло, шаг начат, но не закончен */
   const finish = (answer: 'done' | 'part') => close('done', () => sumUp(answer))
+  /** «Сделал» встаёт туда, где только что были «Поехали» и «Начали»: второе нажатие подряд — ещё не ответ */
+  const pressDone = () => {
+    if (nowMs() - startedAtRef.current > 1500) void finish('done')
+  }
   async function sumUp(answer: 'done' | 'part') {
     const full = timeUpRef.current
     // шанс редкой находки честно зависит от отработанного времени
@@ -1753,14 +1793,21 @@ function FocusScreens() {
       : part
         ? { kind: 'same', step: task, minutes, deal: dealIdOf(task, { id: dealIdRef.current }), queueTask: kept }
         : after
-          ? { kind: 'next', step: after.step.text, minutes: timeOf(after.step.minutes), deal: after.deal.id, queueTask: after.deal.title }
+          ? {
+              kind: 'next',
+              step: after.step?.text ?? null,
+              minutes: timeOf(after.step?.minutes),
+              wait: after.wait?.text,
+              deal: after.deal.id,
+              queueTask: after.step && after.deal.title,
+            }
           : queue
             ? { kind: 'next', step: queue.steps[0], minutes: timeOf(), queueTask: queue.task }
             : NOTHING_NEXT
     aim(next)
     // карточка итога ложится в копилку «Дел» (три строки: получилось, дальше, понял — последнюю человек выберет сам)
     setWorked(Math.round(workedMin))
-    cardIdRef.current = addCard({ win: part ? `Начато: ${task}` : task, next: next.step ?? undefined, minutes: Math.round(workedMin) }).id
+    cardIdRef.current = addCard({ win: part ? `Начато: ${task}` : task, next: next.wait ?? next.step ?? undefined, minutes: Math.round(workedMin) }).id
 
     setPhase('done')
     trackEvent('session_completed')
@@ -1782,6 +1829,7 @@ function FocusScreens() {
   function goNext(finer = false) {
     const n = nextUp
     if (!n.step) return freshSetup()
+    if (n.wait) waitOver(n.step, n.deal)
     if (!n.split && !finer) return void start(n.step, n.minutes, n.deal)
     freshSetup(n.step)
     if (n.split) return requestBreak(n.step)
@@ -1805,7 +1853,7 @@ function FocusScreens() {
     const end = Date.now() + BREAK_MS
     setBreakEnd(end)
     setBreakLeft(BREAK_MS / 1000)
-    saveNextUp({ step: nextUp.step, minutes: nextUp.minutes, deal: nextUp.deal, breakEnd: end })
+    saveNextUp({ step: nextUp.step, minutes: nextUp.minutes, wait: nextUp.wait, deal: nextUp.deal, breakEnd: end })
     setPhase('break')
   }
 
@@ -1822,6 +1870,7 @@ function FocusScreens() {
       ...(pauseNote ? { pauseNote } : {}),
     })
   function togglePause() {
+    wakeSound()
     if (pausedAtRef.current) {
       // время идёт дальше с того места, где остановилось
       startedAtRef.current += Date.now() - pausedAtRef.current
@@ -2032,6 +2081,7 @@ function FocusScreens() {
             onClose={() => setDialOpen(false)}
             onPick={(m) => {
               setMinutes(m)
+              saveOwnTime(task, m)
               if (dial) ownMinutes.current = m
               setDurationTouched(true)
               setDialOpen(false)
@@ -2269,6 +2319,7 @@ function FocusScreens() {
                       if (minutes !== d) hapticThreshold()
                       ownMinutes.current = d
                       setMinutes(d)
+                      saveOwnTime('', d)
                       setDurationTouched(true)
                     }}
                     aria-pressed={minutes === d}
@@ -2286,12 +2337,12 @@ function FocusScreens() {
             {/* в деле подписи нет: длительность уже объяснена оценкой шага в карточке, а место нужно кнопке старта */}
             {!deal && <p className="text-center text-xs leading-relaxed text-muted-foreground">
               {minutes === 5
-                ? '5 — просто начать. Часто этого хватает, чтобы поехало'
+                ? '5 минут, чтобы просто начать. Часто этого хватает'
                 : minutes === 15
-                  ? '15 — короткий разгон, если просто нужно сдвинуться с места'
+                  ? '15 минут: короткий разгон, чтобы сдвинуться с места'
                   : minutes === 25
-                    ? '25 — классический фокус-блок, не выматывает'
-                    : '45 — для дела, в которое стоит погрузиться'}
+                    ? '25 минут: классический фокус-блок, не выматывает'
+                    : '45 минут: для дела, в которое стоит погрузиться'}
             </p>}
           </div>
           )}
@@ -2344,7 +2395,7 @@ function FocusScreens() {
       paused,
       onPause: togglePause,
       onPlusFive: plusFive,
-      happy: cheering || backFromDrift || calling,
+      happy: !!cheering || backFromDrift || calling,
       calling,
       line,
       lineShown,
@@ -2356,7 +2407,7 @@ function FocusScreens() {
       timeUp,
       waiting,
       onGo: go,
-      onDone: () => finish('done'),
+      onDone: pressDone,
       onPart: () => finish('part'),
       onLater: () => void later(),
     }
@@ -2407,9 +2458,9 @@ function FocusScreens() {
           </div>
           {/* Название дела — над кругом (Tiimo: «Laundry» над таймером; Focus Friend: строка над персонажем). Не больше
               двух строк, перенос по любому месту: вставленная ссылка иначе растягивала страницу */}
-          <p className="sui mt-[clamp(0.25rem,2.5dvh,1.5rem)] line-clamp-2 max-w-full shrink-0 [@media(max-height:600px)]:line-clamp-1 text-balance text-center text-[16px] font-extrabold leading-5 text-foreground/85 [overflow-wrap:anywhere]">
-            «{task}»
-          </p>
+          <StepTitle text={task} className="ring-task mt-[clamp(0.25rem,2.5dvh,1.5rem)]">
+            {`«${task}»`}
+          </StepTitle>
           {/* Круг с котом. Дуга показывает ОСТАВШЕЕСЯ время и тает по часовой стрелке от 12 часов (Tiimo: сиреневая дуга
               убывает, на её конце искра). Видимое, убывающее количество времени — приём Time Timer при слепоте ко времени.
               Трек и дуга — два отдельных <svg>: свечение — фильтр на целом <svg> дуги, его применяет видеокарта (14.11);
@@ -2536,17 +2587,20 @@ function FocusScreens() {
           </div>
           {/* Одна главная кнопка (Focus Friend: на экране фокуса одна «STOP FOCUSING»). У нас она не «бросить», а «сделал»:
               выйти раньше — тоже победа, наказаний нет. Раньше здесь были две кнопки рядом, «Сделал» и «Закончить раньше» */}
-          <button
-            type="button"
-            onClick={waiting ? go : () => void finish('done')}
-            onTouchStart={() => {}}
-            className="sui btn-chunky mt-auto block w-full select-none rounded-[16px] outline-none"
-          >
-            <span className="btn-face flex h-[56px] items-center justify-center rounded-[16px] bg-primary px-6 text-[18px] font-bold tracking-[-0.01em] text-primary-foreground">
-              {waiting ? 'Поехали' : 'Сделал'}
-            </span>
-          </button>
-          <SessionAnswers timeUp={timeUp} onPart={() => void finish('part')} onLater={() => void later()} />
+          <div className="sui mt-auto w-full">
+            <SessionAnswers timeUp={timeUp} onPart={() => void finish('part')} onLater={() => void later()}>
+              <button
+                type="button"
+                onClick={waiting ? go : pressDone}
+                onTouchStart={() => {}}
+                className="btn-chunky block w-full select-none rounded-[16px] outline-none"
+              >
+                <span className="btn-face flex h-[56px] items-center justify-center rounded-[16px] bg-primary px-6 text-[18px] font-bold tracking-[-0.01em] text-primary-foreground">
+                  {waiting ? 'Поехали' : 'Сделал'}
+                </span>
+              </button>
+            </SessionAnswers>
+          </div>
         </div>
       </>
     )
@@ -2574,7 +2628,7 @@ function FocusScreens() {
             className="h-auto min-h-14 py-3 text-[17px] text-balance whitespace-normal"
             onClick={() => goNext()}
           >
-            {nextUp.step ? `Продолжим: «${trimLabel(nextUp.step, 40)}»${nextUp.split ? '' : `\u00a0·\u00a0${nextUp.minutes}\u00a0мин`}` : 'Продолжим'}
+            {nextUp.step ? `${nextUp.wait ? 'Когда дождёшься' : 'Продолжим'}: «${trimLabel(nextUp.step, 40)}»${nextUp.split ? '' : `\u00a0·\u00a0${nextUp.minutes}\u00a0мин`}` : 'Продолжим'}
           </Button>
           <Button
             variant="ghost"
@@ -2632,7 +2686,7 @@ function FocusScreens() {
     )
 
   // ответили «Тяжело» — кот и правда предлагает разломать, а не тот же шаг (№63); что попросили посреди сессии — не трогаем
-  const canSplit = !!nextUp.step && nextUp.kind !== 'wanted'
+  const canSplit = !!nextUp.step && !nextUp.wait && nextUp.kind !== 'wanted'
   const finer = canSplit && howWas === 'Тяжело'
   const nextPlan = { task: nextUp.queueTask ?? task, firstStep: nextUp.step ?? task }
   return (
@@ -2640,13 +2694,13 @@ function FocusScreens() {
       <MascotSvg expression="excited" action="celebrate" label="Напарник радуется" size={72} className="size-[clamp(52px,calc((100dvh-var(--sat))*0.2-78px),72px)]" />
       <div className="flex flex-col gap-2 text-center">
         <h1 className="text-2xl font-bold">
-          {firstEver ? 'Первое дело сдвинуто.' : unfinished ? 'Ты начал.' : 'Сделано.'}
+          {firstEver ? 'Первое дело сдвинуто.' : unfinished ? 'Начало есть.' : 'Сделано.'}
         </h1>
         <p className="font-sans text-[0.95rem] leading-relaxed text-muted-foreground">
           <EmphasisText
             text={
               firstEver
-                ? `«${trimLabel(task, 40)}» — начато. А начать и есть самое трудное. Смотри, что выросло.`
+                ? `Начало есть: «${trimLabel(task, 40)}». А начать и есть самое трудное. Смотри, что выросло.`
                 : (doneVoice ?? fallbackVoice[unfinished ? 'early-exit' : 'done'])
             }
           />
@@ -2721,7 +2775,7 @@ function FocusScreens() {
             className="btn-chunky block w-full select-none rounded-[16px] outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
           >
             <span className="btn-face flex h-[52px] items-center justify-center rounded-[16px] bg-primary px-6 text-[17px] font-bold tracking-[-0.01em] text-primary-foreground">
-              {fromTest || fromOnb ? 'Дальше' : 'Дальше — в мой дом'}
+              {fromTest || fromOnb ? 'Дальше' : 'Дальше, ко мне домой'}
             </span>
           </Link>
           <Button
@@ -2734,14 +2788,14 @@ function FocusScreens() {
               setFirstEver(false)
             }}
           >
-            Хочу ещё — посидим подольше
+            Хочу ещё, посидим подольше
           </Button>
         </div>
       ) : (
       <>
       {/* Три карточки итога (Shimmer: Win / Action / Insight) — сразу после находки, до кнопок: сначала «что вышло»,
           потом «что дальше». Третью человек заполняет одним тапом, можно не отвечать */}
-      {restRevealed && !dayDone && <WinCards win={task} unfinished={unfinished} minutes={worked} next={nextUp.step} howWas={howWas} onHowWas={answerHowWas} finer={canSplit} />}
+      {restRevealed && !dayDone && <WinCards win={task} unfinished={unfinished} minutes={worked} next={nextUp.wait ?? nextUp.step} howWas={howWas} onHowWas={answerHowWas} finer={canSplit} />}
       {/* Этап 1 (research/24 C/A): «Как было?» по желанию, потом три пути — следующий шаг сразу с тем же котом /
           перерыв 5 минут / «на сегодня всё» + «когда следующий раз?». Раньше здесь были «план на завтра» и «ещё одна» */}
       {!dayDone ? (
@@ -2753,7 +2807,7 @@ function FocusScreens() {
             className="btn-chunky block w-full select-none rounded-[16px] text-left outline-none"
           >
             {/* время шага — на самой кнопке: следующий начинается сразу, и раньше человек узнавал минуты уже внутри (№4) */}
-            <NextFace title={finer ? 'Разломать мельче' : nextTitle(nextUp)} step={nextUp.step} />
+            <NextFace title={finer ? 'Разломать мельче' : nextTitle(nextUp)} step={nextUp.step} later={!!nextUp.wait} />
           </button>
           <div className="flex gap-2">
             <button
@@ -2833,13 +2887,13 @@ function FocusScreens() {
 function nextTitle(n: NextUpView): string {
   if (!n.step) return 'Ещё одна сессия'
   if (n.split) return 'Разломать другое дело'
-  return `${n.kind === 'same' ? 'Продолжить' : n.kind === 'wanted' ? 'Теперь другое дело' : 'Следующий шаг'} · ${n.minutes} мин`
+  return `${n.kind === 'same' ? 'Продолжить' : n.kind === 'wanted' ? 'Теперь другое дело' : n.wait ? 'Когда дождёшься' : 'Следующий шаг'} · ${n.minutes} мин`
 }
-function NextFace({ title, step }: { title: string; step: string | null }) {
+function NextFace({ title, step, later = false }: { title: string; step: string | null; later?: boolean }) {
   return (
     <span className="btn-face flex min-h-[56px] flex-col justify-center rounded-[16px] bg-primary px-5 py-2 text-primary-foreground">
       <span className="text-[16px] font-bold">{title}</span>
-      {step && <span className="line-clamp-1 text-[13px] opacity-80">«{trimLabel(step, 60)}» · кот остаётся рядом</span>}
+      {step && <span className="line-clamp-1 text-[13px] opacity-80">«{trimLabel(step, 60)}»{later ? '' : ' · кот остаётся рядом'}</span>}
     </span>
   )
 }

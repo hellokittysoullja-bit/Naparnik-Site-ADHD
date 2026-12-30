@@ -17,3 +17,6 @@ export function trimLabel(label: string, max: number): string {
   const lastSpace = cut.lastIndexOf(' ')
   return (lastSpace > max * 0.5 ? cut.slice(0, lastSpace) : cut).trimEnd() + '…'
 }
+
+/** «Открыть файл» внутри фразы: меньше становится только первая буква, «МФЦ» и «Маша» остаются как есть */
+export const lowerFirst = (t: string): string => (/^\p{Lu}(?!\p{Lu})/u.test(t) ? t.charAt(0).toLowerCase() + t.slice(1) : t)
