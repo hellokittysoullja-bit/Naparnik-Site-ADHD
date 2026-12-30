@@ -802,9 +802,15 @@ squash) хвоста ветки, и следующий PR из-за этого �
   `lib/words.ts`: `useWords()` (перерисует, когда приедут), `usePress()` (нажатие раньше них подождёт), `useWordsFor()` (экран, который решает, чем
   открыться, по словам из адреса); переписка — `lib/talk.ts`. Пока их нет, отвечают простые (`plain`): прямые слова о беде и деление по строкам. Прямой
   `import` тяжёлых правил с экрана роняет `tests/unit/everywhere.test.ts`. Слова кота и номера — отдельно и сразу: `lib/care-lines.ts`, `lib/dump-lines.ts`.
+  (10) **Сети нет, или она есть, но молчит** (30.12). Экран спрашивает сервер только через `lib/post.ts`: у запроса есть срок, и «не ответил» значит то же,
+  что «сети нет»; голый `fetch` с экрана роняет `tests/unit/everywhere.test.ts`. Беда в переписке сервера не ждёт: `helpNow` (`lib/talk.ts`) отвечает звонком
+  сразу, даже пока кот пишет прошлый ответ; тяжёлые слова без прямой угрозы и злость по-прежнему ведёт модель. Страницы вкладок вместе с их кодом
+  воркер сохраняет заранее (`keepPages` в `public/sw.js`, просит `components/app-scroll.tsx`): экран, открытый нажатием, страницу у сервера не
+  запрашивал, и обновление без сети давало ошибку браузера вместо таймера. Сеть молчит дольше 4 с — страница из копии.
   Тесты: `tests/unit/{care,care-frames,care-typos,tg-care,urgent,dump,lines,hangs,verb-plans,breakdown-real-words,breakdown-danger,same-step,when,
-  remind-ask,promise,tg-call,tg-remind,backup}.test.ts` (в последних двух случайные проверки: робот `tests/helpers/tg-robot.ts` болтает с ботом и сверяет слова с расписанием),
-  `e2e/{care,words-late,session-next,own-words,back-closes,deal-steps,memory-copy,no-empty-promises,tg-safe-top}.spec.ts`. На настоящем телефоне не проверено.
+  remind-ask,promise,post,talk,tg-call,tg-remind,backup}.test.ts` (в последних двух случайные проверки: робот `tests/helpers/tg-robot.ts` болтает с ботом и сверяет слова с расписанием),
+  `e2e/{care,words-late,session-next,own-words,back-closes,deal-steps,memory-copy,no-empty-promises,offline-and-tabs,silent-network,tg-safe-top}.spec.ts`.
+  На настоящем телефоне не проверено.
 - **Проверки:** `pnpm check` (tsc + eslint + vitest), `pnpm test:e2e` (Playwright против прод-сборки, `e2e/`),
   CI — `.github/workflows/ci.yml`. Сборка больше не игнорирует ошибки типов. Каждый найденный баг — тест в `e2e/`
   или `tests/unit/`, который на старой сборке падает (проверено для всех текущих).

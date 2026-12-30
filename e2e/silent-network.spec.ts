@@ -1,6 +1,6 @@
-import { createServer, request as ask, type Server } from 'node:http'
+import { createServer, request as ask } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Browser, type Page } from '@playwright/test'
 import { seedStarts } from './helpers'
 
 /**
@@ -106,35 +106,68 @@ test('«Раздробить»: сервер молчит — план соби�
   await expect(page.getByText('Записать, что именно нужно и на какую сумму').first()).toBeVisible()
 })
 
-/** Страница через «сеть», которую можно заставить замолчать: воркер ходит мимо page.route, поэтому сервер настоящий */
-test('страница: сеть молчит — экран открывается из копии за секунды, таймер идёт', async ({ browser, baseURL }) => {
-  test.setTimeout(60_000)
-  let silent = false
-  const to = new URL(baseURL!)
-  const server: Server = createServer((req, res) => {
-    if (silent) return // соединение принято, ответа не будет
-    req.pipe(ask({ host: to.hostname, port: to.port, path: req.url, method: req.method, headers: req.headers }, (r) => (res.writeHead(r.statusCode ?? 500, r.headers), r.pipe(res))).on('error', () => res.destroy()))
-  })
-  await new Promise<void>((go) => server.listen(0, '127.0.0.1', go))
-  const site = `http://localhost:${(server.address() as AddressInfo).port}`
-  const ctx = await browser.newContext({ serviceWorkers: 'allow', viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' })
-  try {
-    const page = await ctx.newPage()
-    await seedStarts(page, 4)
-    await page.goto(`${site}/app`)
-    await expect.poll(() => page.evaluate(async () => (await Promise.all(['/app/session', '/app'].map((p) => caches.match(p)))).every(Boolean)), { timeout: 20_000 }).toBe(true)
+/** Страницы через «сеть», которую можно заставить замолчать или уронить: воркер ходит мимо page.route, поэтому сервер настоящий */
+test.describe('страницы', () => {
+  type Net = 'ok' | 'silent' | 'down'
+  const through = async (browser: Browser, to: URL, run: (page: Page, site: string, net: (n: Net) => void) => Promise<void>) => {
+    let now: Net = 'ok'
+    const server = createServer((req, res) => {
+      if (now === 'silent') return // соединение принято, ответа не будет
+      if (now === 'down') return void res.writeHead(503, { 'content-type': 'text/html' }).end('<h1>503</h1>')
+      req.pipe(ask({ host: to.hostname, port: to.port, path: req.url, method: req.method, headers: req.headers }, (r) => (res.writeHead(r.statusCode ?? 500, r.headers), r.pipe(res))).on('error', () => res.destroy()))
+    })
+    await new Promise<void>((go) => server.listen(0, '127.0.0.1', go))
+    const site = `http://localhost:${(server.address() as AddressInfo).port}`
+    const ctx = await browser.newContext({ serviceWorkers: 'allow', viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' })
+    try {
+      const page = await ctx.newPage()
+      await seedStarts(page, 4)
+      await page.goto(`${site}/app`)
+      await expect.poll(() => page.evaluate(async () => (await Promise.all(['/app/session', '/app', '/app/deals', '/app/world'].map((p) => caches.match(p)))).every(Boolean)), { timeout: 20_000 }).toBe(true)
+      await run(page, site, (n) => (now = n))
+    } finally {
+      // висящие запросы обрываем первыми: браузер ждал бы их, закрывая страницу
+      now = 'down'
+      server.closeAllConnections()
+      await ctx.close()
+      server.close()
+    }
+  }
+  const start = async (page: Page) => {
     await page.getByRole('link', { name: 'Фокус' }).click()
     await page.getByRole('textbox', { name: 'Первый шаг' }).fill('Открыть файл')
     await page.getByRole('button', { name: /^Начали/ }).click()
     await expect(page.getByRole('timer')).toBeVisible()
-    silent = true
-    const from = Date.now()
-    await page.reload({ waitUntil: 'commit' })
-    await expect(page.getByRole('timer')).toBeVisible({ timeout: 15_000 })
-    expect(Date.now() - from).toBeLessThan(12_000)
-  } finally {
-    await ctx.close()
-    server.closeAllConnections()
-    server.close()
   }
+
+  test('сеть молчит: обновил — таймер на месте за секунды, остальные экраны открываются сразу', async ({ browser, baseURL }) => {
+    test.setTimeout(60_000)
+    await through(browser, new URL(baseURL!), async (page, site, net) => {
+      await start(page)
+      net('silent')
+      let from = Date.now()
+      await page.reload({ waitUntil: 'commit' })
+      await expect(page.getByRole('timer')).toBeVisible({ timeout: 15_000 })
+      expect(Date.now() - from).toBeLessThan(12_000)
+      // замолчала только что: второй раз четыре секунды не ждём — ни по адресу, ни нажатием
+      from = Date.now()
+      await page.goto(`${site}/app/deals`, { waitUntil: 'commit' })
+      await expect(page.locator('#dump')).toBeVisible({ timeout: 10_000 })
+      await page.getByRole('link', { name: 'Мир' }).click()
+      await expect(page.getByRole('region', { name: 'Копия острова и дел' })).toBeVisible({ timeout: 10_000 })
+      expect(Date.now() - from).toBeLessThan(6000)
+    })
+  })
+
+  test('сервер лёг: экран из копии, а не страница ошибки', async ({ browser, baseURL }) => {
+    test.setTimeout(60_000)
+    await through(browser, new URL(baseURL!), async (page, site, net) => {
+      await start(page)
+      net('down')
+      await page.reload({ waitUntil: 'commit' })
+      await expect(page.getByRole('timer')).toBeVisible({ timeout: 15_000 })
+      await page.goto(`${site}/app/deals`)
+      await expect(page.locator('#dump')).toBeVisible()
+    })
+  })
 })

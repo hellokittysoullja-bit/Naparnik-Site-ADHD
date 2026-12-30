@@ -87,7 +87,7 @@ self.addEventListener('notificationclick', (event) => {
 // Без сети раньше не открывалось ничего, даже таймер — хотя всё, что нужно сессии, уже лежит на устройстве (память в
 // localStorage). Схема та же, что у веб-приложений Google и Twitter Lite:
 //  - страницы и данные экранов — «сначала сеть»: при сети всё ровно как раньше, свежий ответ просто кладётся в кэш;
-//    нет сети или она молчит дольше 4 секунд — отдаём последнюю сохранённую копию;
+//    нет сети, она молчит дольше 4 секунд или сервер лёг — отдаём последнюю сохранённую копию;
 //  - статика с хэшем или версией в адресе (/_next/static, ?v=…) — «сначала кэш»: она не меняется никогда;
 //  - /api и чужие адреса не трогаем вовсе (ИИ без сети и так не работает, а кэш ответа ИИ был бы враньём);
 //  - предзагрузка навигации: сеть запрашивается параллельно с запуском воркера, страница не ждёт его;
@@ -118,12 +118,14 @@ function isStatic(url) {
   return url.pathname.startsWith('/_next/static/') || url.searchParams.has('v')
 }
 
-/** сохранённая копия экрана: та же самая страница или та же без хвоста адреса */
+/** Сохранённая копия экрана: та же самая страница или та же без хвоста адреса. Данные экрана не сохранены, а страница его есть —
+ *  отказываем, и приложение само открывает страницу обычным переходом (так Next поступает при любом обрыве) */
 async function copyOf(request) {
   const cache = await caches.open(PAGES)
   const same = await cache.match(request)
-  if (same || request.mode !== 'navigate') return same
-  return (await cache.matchAll(new URL(request.url).pathname, { ignoreSearch: true })).find(isPage)
+  if (same) return same
+  const page = (await cache.matchAll(new URL(request.url).pathname, { ignoreSearch: true })).find(isPage)
+  return page && request.mode !== 'navigate' ? Response.error() : page
 }
 /** копии нет, сети тоже: лучше Дом, чем ошибка браузера */
 async function homeFor(request) {
@@ -131,14 +133,21 @@ async function homeFor(request) {
   return (await (await caches.open(PAGES)).match('/app')) ? Response.redirect('/app') : undefined
 }
 
-/** сеть «есть, но молчит» (метро, чужой вайфай): дольше этого человек ждать не должен, если копия уже на телефоне */
+/** Сеть «есть, но молчит» (метро, чужой вайфай): дольше этого человек ждать не должен, если копия уже на телефоне. Замолчала
+ *  только что — следующие экраны открываются сразу, пока она не ответит */
 const PATIENCE = 4000
+let silentAt = 0
 
 async function networkFirst(event) {
   const { request } = event
   let saved
+  let answered = false
   const fresh = (async () => {
     const res = (await event.preloadResponse) || (await fetch(request))
+    answered = true
+    silentAt = 0
+    // сервер лёг: у копии экран рабочий, у него — страница ошибки
+    if (res.status >= 500) return (await copyOf(request)) || res
     // перенаправления и ошибки не кэшируем: копия должна быть настоящей страницей
     if (res && res.ok && res.type === 'basic' && !res.redirected) {
       const copy = res.clone()
@@ -149,8 +158,10 @@ async function networkFirst(event) {
   // опоздавший ответ всё равно ляжет в копию
   event.waitUntil(fresh.then(() => saved).catch(() => {}))
   try {
-    const late = new Promise((go) => setTimeout(go, PATIENCE)).then(() => copyOf(request))
-    return (await Promise.race([fresh, late])) || (await fresh)
+    const late = new Promise((go) => setTimeout(go, Date.now() - silentAt < 30_000 ? 300 : PATIENCE)).then(() => (answered ? undefined : copyOf(request))).catch(() => undefined)
+    const first = (await Promise.race([fresh, late])) || (await fresh)
+    if (!answered) silentAt = Date.now()
+    return first
   } catch (err) {
     const copy = (await copyOf(request)) || (await homeFor(request))
     if (copy) return copy
