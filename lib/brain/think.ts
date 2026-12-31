@@ -293,6 +293,8 @@ function talk(t: Thread, ask: Ask, said: string, p: string, pick: Talk['pick'], 
  */
 /** названо само приложение: «как добавить подругу, чтоб вместе сидеть в фокусе» */
 const HERE = /(?<!\p{L})(?:в\s+фокусе|фокуса?(?!\p{L})|в\s+приложени|на\s+остров|в\s+делах|на\s+доме|в\s+боте|боту?(?!\p{L})|телеграм|напарник|таймер|кот[уа]?(?!\p{L}))/u
+/** у вопросов о приложении перевес дела −6 и ниже: «как поставить таймер», «как удалить дело» */
+const ABOUT_APP = -4
 const AFTER_HOW = /^.*?(?<!\p{L})как\s+(?:мне\s+|правильно\s+|лучше\s+|быстро\s+)?/u
 
 /** «объясни косинус. 9 класс»: просьба объяснить и без вопросительного знака вопрос */
@@ -326,6 +328,8 @@ function exact(k: Talk, h: Heard): (() => Reply) | null {
   if (k.close()[0]?.score >= 0.985 && k.close()[0].card !== card && k.found()[0]?.card === k.close()[0].card) return null
   // «где закрыть кредит», «продлить страховку»: лишнее слово — предмет из жизни, значит, речь не о приложении
   if (card.part === 'app' && hit.left.length && k.deals().some((d) => d.from !== 'general' && d.from !== 'simple')) return null
+  // «как поставить пароль на телефон»: вопрос о телефоне, а не о приложении; смысл видит в нём дело
+  if (card.part === 'app' && k.dealish() > ABOUT_APP && !HERE.test(k.p) && dealsIn(k.p.replace(AFTER_HOW, '')).some((d) => d.from === 'base')) return null
   return () => takeCard(k, card)
 }
 
@@ -542,7 +546,8 @@ function answer(k: Talk, bot: boolean | 'here'): Reply {
   // «хлеб, сыр, колбаса» — список покупок, а не вопрос «что из этого приготовить»
   const list = !t.deal && k.h.ask === null && !/\?\s*$/.test(said) ? k.deals().find(isList) : undefined
   if (list) return takeDeal(k, list)
-  if (sure && !passing && top.card.part && top.whole && !(MUST.test(p) && !HOW.test(p) && k.deals().some((d) => (word ? d.from === 'base' : d.from !== 'general')))) return takeCard(k, top.card)
+  // слово в слово вопрос о приложении («не могу найти таймер») — о приложении, хотя «найти …» — тоже дело
+  if (sure && !passing && top.card.part && top.whole && !(top.score < 0.985 && MUST.test(p) && !HOW.test(p) && k.deals().some((d) => (word ? d.from === 'base' : d.from !== 'general')))) return takeCard(k, top.card)
 
   // «помоги выбрать, пицца или суши»: просят выбрать, а не разломать на шаги
   const picked = /(?<!\p{L})(?:выбер\p{L}*|выбира\p{L}*|выбрать|реши(?:ть)?|решай|что\s+лучше|что\s+взять)(?!\p{L})/u.test(p) && /(?<!\p{L})или(?!\p{L})/u.test(p) ? choose(said, k.luck) : null
@@ -586,7 +591,9 @@ function answer(k: Talk, bot: boolean | 'here'): Reply {
   // «каждое утро ищу ключи», «опять забыла оплатить садик, муж говорит…»: дело в рассказе мелькнуло, а просят не его
   // «режим держится три дня и слетает», «трекер пустой, смотреть стыдно»: карточка об этом есть, а дело названо без просьбы
   const cardly = sure && !top.card.part && (HURTS.test(p) || k.dealish() < SURELY)
-  const tale = !t.deal && real.length > 0 && !real[0].asked && words(p).length > 4 && (k.dealish() < TALE || cardly) && (asks || !startsWithVerb(p)) && !TOGETHER.test(p) && !(WANTS.test(p) && real[0].from === 'base' && !WHY_FIRST.test(p))
+  // «не получается поставить пароль на телефон»: просят помочь с делом, а не рассказывают
+  const stuck = /^(?:(?:у\s+меня|мне|я|никак|вс[её]|ну|вообще)\s+)*не\s+(?:получается|могу|выходит|уда[её]тся)\s+(?:никак\s+)?\p{L}+(?:ть|ти|чь)(?:ся|сь)?(?!\p{L})/u.test(p) && real[0]?.from === 'base' && !!top?.card.part && !sure && !HERE.test(p)
+  const tale = !stuck && !t.deal && real.length > 0 && !real[0].asked && words(p).length > 4 && (k.dealish() < TALE || cardly) && (asks || !startsWithVerb(p)) && !TOGETHER.test(p) && !(WANTS.test(p) && real[0].from === 'base' && !WHY_FIRST.test(p))
   if (tale && top && top.score >= MAYBE && !passing) return perhaps(k, top)
   if (tale && k.dealish() < FAR && !real[0].loose) real = deals = []
   if (real.length) {
@@ -597,13 +604,17 @@ function answer(k: Talk, bot: boolean | 'here'): Reply {
     // дело угадано по одной беде («экзамен», «справка»): карточка, написанная об этом, вернее
     // «позвонить маме» — дело с готовым планом, а не «коллекторы звонят маме»: карточке нужны эти же слова целиком
     const plain = real[0].from === 'base' && !word && !asks && (startsWithVerb(p) || real[0].asked === true)
+    // «хочу отправить внучке фото в ватсапе и не могу»: не сил нет, а не знает, куда нажать, — это карточка о телефоне
+    if (sure && /^de-(?:vatsap-foto|shrift-telefona|parol|telefon-zabit|schetchiki)$/.test(top.card.id) && /(?<!\p{L})не\s+(?:могу|умею|получается|выходит|понимаю|разберусь|знаю)(?!\p{L})/u.test(p)) return takeCard(k, top.card)
     const card = (called !== null && top !== null && top.score >= GOOD && !top.card.part) || sure && !plain && ((!must && (top.whole || !lean)) || (real[0].loose === true && top.whole && !(must && real[0].from === 'base')))
     if (real.length === 1 && ((lean && !card) || TOGETHER.test(p))) return takeDeal(k, real[0])
   } else if (deals.length === 1 && TOGETHER.test(p)) return takeDeal(k, deals[0])
   const theme = k.close().length ? themeIn(k.close()) : null
   const kin = theme !== null && top !== null && themeOf(top.card) === theme.theme && theme.share >= 0.5
   // одна карточка заметно лучше всех остальных: ей верим и пониже порога
-  const alone = top !== null && top.score >= 0.5 && top.mass >= 3 && top.score - (found[1]?.score ?? 0) >= 0.15
+  // «как поставить пароль на телефон»: у базы есть настоящий порядок, слабая карточка про забытый пароль его не заслоняет
+  const ordered = !t.deal && AFTER_HOW.test(p) && k.dealish() > ABOUT_APP && dealsIn(p.replace(AFTER_HOW, '')).some((d) => d.from === 'base')
+  const alone = !ordered && top !== null && top.score >= 0.5 && top.mass >= 3 && top.score - (found[1]?.score ?? 0) >= 0.15
   if (top && (inside ? sure && !(passing && (top.card.part || (top.score < 0.9 && !(t.card && themeOf(top.card) === themeOf(t.card))))) : alone || top.score >= GOOD || (top.score >= WEAK && kin && top.mass >= 1.5))) return inside ? takeCard(k, top.card) : perhaps(k, top)
   // первый же вопрос — о деле: «сколько варить гречку», «сын не хочет делать уроки»
   const about = !t.deal && (asks || !real.length) ? insideDeed(k, 0, false, 2) : null
