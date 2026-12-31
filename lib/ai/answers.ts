@@ -1,4 +1,5 @@
 import { startOf } from '@/lib/start-of'
+import { unstretch } from '@/lib/stretch'
 import { readDump } from '@/lib/dump'
 import { compile } from './agents/compile'
 import { estimate, estimateTotal } from './agents/estimate'
@@ -27,7 +28,7 @@ export type BreakBody = {
 const ENERGY = { low: 'мало', mid: 'средне', high: 'много' } as const
 const FINENESS = { fine: 'мельче', normal: undefined, coarse: 'крупнее' } as const
 
-const own = (s: string) => startOf(s.trim())
+const own = (s: string) => startOf(unstretch(s).trim())
 
 export function breakInput({ task, context, energy, fineness, parent, siblings, more, half }: BreakBody): BreakInput {
   const extra = {

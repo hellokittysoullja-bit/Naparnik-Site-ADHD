@@ -1,3 +1,5 @@
+import { even } from '@/lib/stretch'
+
 /**
  * Нормализация текста до любых проверок (research/20-ai-harness/security-ai.md R4; Unicode TR39 confusables;
  * «ASCII smuggling» тегами U+E0000–E007F). Две функции с разными задачами:
@@ -32,7 +34,7 @@ const MIXED = /[a-z]+(?=\p{Script=Cyrillic})|(?<=\p{Script=Cyrillic})[a-z]+|(?<=
 const COMBINING = /\p{Mn}/gu
 
 export function forMatching(s: string, invisibleAs = ''): string {
-  return s
+  const read = s
     .normalize('NFKC')
     .replace(COMBINING, '')
     .replace(INVISIBLE, invisibleAs)
@@ -41,6 +43,7 @@ export function forMatching(s: string, invisibleAs = ''): string {
     .replace(FOREIGN_RE, (ch) => FOREIGN[ch] ?? ch)
     .replace(MIXED, (run) => [...run].map((ch) => HOMO[ch] ?? ch).join(''))
     .replace(/\s+/g, ' ')
+  return even(read)
 }
 
 /**

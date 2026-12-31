@@ -56,8 +56,10 @@ function fromLatinLayout(text: string): string | null {
 }
 
 const words = (s: string) => normalize(s).split(' ').filter(Boolean)
-export const isFiller = (w: string) => FILLER.has(w)
-const meaningful = (ws: string[]) => ws.filter((w) => !FILLER.has(w))
+/** «ааа», «эээ», «ммм», «ох», «уф» — выдох, а не слово */
+const SIGH = /^(?:а{2,}|э+|м{2,}|ы+|у{2,}|х+м+|о+[хй]+|а+х+|э+х+|у+[хф]+|ф+у+х*)$/
+export const isFiller = (w: string) => FILLER.has(w) || SIGH.test(w)
+const meaningful = (ws: string[]) => ws.filter((w) => !isFiller(w))
 
 const rows = [new Uint8Array(66), new Uint8Array(66), new Uint8Array(66)]
 /** Дамерау-Левенштейн с ограничением: больше max — сразу max + 1. Три строки таблицы на все вызовы: слов в базе 16 тысяч */
@@ -474,10 +476,10 @@ export function matcherOn<T>(shelf: Shelf<T>, opts: { understand?: boolean } = {
     if (!opts.understand) return null
     const ws = words(text)
     let changed = false
-    const lead = ws.findIndex((w) => !FILLER.has(w))
+    const lead = ws.findIndex((w) => !isFiller(w))
     const inf = ws.map((w, i) => {
       // «давай» — тоже форма глагола («давать»), но в фразе это слово-паразит
-      if (FILLER.has(w)) return w
+      if (isFiller(w)) return w
       const v = infinitiveOf(w) ?? (i === lead ? infinitiveOfLead(w) : undefined)
       if (!v) return w
       changed = true
