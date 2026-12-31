@@ -1,0 +1,43 @@
+// Компактная база для сайта, бота и телефона: lib/ai/agents/base-pack.ts из читаемых исходников базы (31.12).
+// Запуск: node scripts/build-base.mjs — после любой правки планов, минут, синонимов или форм глаголов (сам запускается в prebuild
+// и pnpm check). Как лежит и зачем — lib/ai/agents/pack.ts; что собрано из нынешних исходников, сверяет tests/unit/base-pack.test.ts
+import { createHash } from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { build } from "rolldown";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const SOURCES = ["breakdown-goblin", "breakdown-minutes", "breakdown-aliases", "breakdown-verb-forms", "pack"].map((f) => `lib/ai/agents/${f}.ts`).concat("lib/templates.ts", "scripts/build-base.entry.ts");
+
+export const sourcesHash = () => {
+  const h = createHash("sha256");
+  for (const f of SOURCES) h.update(fs.readFileSync(path.join(root, f)));
+  return h.digest("hex").slice(0, 16);
+};
+
+export async function buildBase() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "base-"));
+  try {
+    const file = path.join(dir, "pack.mjs");
+    await build({
+      input: path.join(root, "scripts/build-base.entry.ts"),
+      platform: "node",
+      resolve: { alias: { "@": root } },
+      logLevel: "silent",
+      output: { file, format: "esm", codeSplitting: false },
+    });
+    const { pack } = await import(pathToFileURL(file).href);
+    return pack().replace("'HASH'", `'${sourcesHash()}'`);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const out = path.join(root, "lib/ai/agents/base-pack.ts");
+  const text = await buildBase();
+  if (!fs.existsSync(out) || fs.readFileSync(out, "utf8") !== text) fs.writeFileSync(out, text);
+  console.log(`base pack ok: ${Math.round(Buffer.byteLength(text) / 1024)} КБ`);
+}

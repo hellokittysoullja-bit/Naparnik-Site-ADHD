@@ -55,8 +55,8 @@ const every = <T,>(list: readonly T[], n: number) => list.filter((_, i) => i % n
 const LIVE = ['Согласовать макет баннера с Олегом', 'Собрать дирижабль из спичек', 'Дописать раздел диплома про методику', 'Перекантоваться у друзей', 'ыы', 'аоаоа', 'Hh', 'ахахах', 'дело', 'что-то', 'устал', 'не могу начать']
 
 describe('файл базы для телефона', () => {
-  it('весит столько, сколько можно скачать впрок (≤ 2,3 МБ сжатым)', () => {
-    expect(Math.round(gzipSync(code, { level: 6 }).length / 1024)).toBeLessThanOrEqual(2300)
+  it('весит столько, сколько можно скачать впрок: ≤ 1,5 МБ сжатым (до упаковки 31.12 было 2,1)', () => {
+    expect(Math.round(gzipSync(code, { level: 6 }).length / 1024)).toBeLessThanOrEqual(1500)
   })
   it('план каждого десятого дела базы и каждого двадцатого синонима — как у сервера', async () => {
     const said = [...every(Object.keys(GOBLIN_PLANS), 10), ...every(Object.values(TASK_ALIASES).flat(), 20)]
