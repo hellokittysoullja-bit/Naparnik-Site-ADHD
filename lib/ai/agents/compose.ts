@@ -1700,6 +1700,8 @@ function withoutVerb(toks: readonly Tok[], ws: readonly string[]): Composed | nu
   }
   const groups = groupsIn(toks, ws, 0, ws.length)
   const g = groups[0]
+  // «анализ продаж», «анализ стихотворения» — не анализ крови
+  if (g && ws[g.from] === 'анализ' && nounAt(ws, g.from)?.to === g.from + 1 && ws[g.from + 1] && !MEDICAL.test(ws[g.from + 1])) return no('анализ чего-то')
   if (!g?.found) return no(`без глагола, предмет: ${g ? ws.slice(g.from, g.to).join(' ') : ''}`)
   const is = (x: Group, classes: ReadonlySet<string>) => !!x.found?.nouns.some((n) => n.classes.some((c) => classes.has(c)))
   // «туалетной бумаги нет», «порошок кончился»: купить
@@ -1755,6 +1757,7 @@ function withoutVerb(toks: readonly Tok[], ws: readonly string[]): Composed | nu
   return no(`без глагола, класс: ${g.found.nouns.map((n) => n.classes.join('/')).join('|')}`)
 }
 
+const MEDICAL = /^(?:кров[ьи]|мочи|моча|кала|на|и|в|во|из|для|перед|завтра|сегодня|утром|щитовидки|гормонов|ребенка|ребенку|кота|кошки|собаки)$/
 /** слово, у которого обычное дело не то, что у его класса: «гости в 7» — встретить, «инвентаризация в магазине» — провести */
 const USUAL_WORD: Readonly<Record<string, string>> = { гости: 'встретить', инвентаризация: 'провести', переучёт: 'провести', согласие: 'оформить', 'согласие на поездку ребёнка': 'оформить', доверенность: 'оформить', цветы: 'купить', ветпаспорт: 'оформить' }
 const GONE = /^(?:нет|нету|кончил(?:ся|ась|ось|ись)|закончил(?:ся|ась|ось|ись)|заканчива(?:ется|ются)|кончается|кончаются)$/

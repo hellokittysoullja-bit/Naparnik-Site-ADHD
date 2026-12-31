@@ -5,6 +5,7 @@ import { matcherOn, normalize } from './breakdown-match'
 import { wholeOf, type Half } from '@/lib/half'
 import { askWhat, askWhich, askWord } from './ask-what'
 import { composed, spelled, withRest, type Composed } from './compose'
+import { unwrap } from './unwrap'
 import { dangerPlan } from './breakdown-danger'
 import { lemmas } from './russian-words'
 import { blankTitle, nameless } from '@/lib/break-task'
@@ -12,6 +13,7 @@ import { careOf, feelingOf, type CareKey } from '@/lib/care'
 import { startsWithVerb } from '@/lib/infinitive'
 import { coresOf } from '@/lib/lines'
 import { knowsVerb, simpleFiner, simplePlan } from '@/lib/simple-plan'
+import { unstretch } from '@/lib/stretch'
 import { ALL_TEMPLATES } from '@/lib/templates'
 import { urgentIn, urgentPlan } from '@/lib/urgent'
 import { anyPlan, simpleKind } from '@/lib/verb-plans'
@@ -93,8 +95,9 @@ export function readyPlan(task: string) {
 /** срочный план важнее дела базы: случилось, а не задумано, и сама база не про этот случай */
 export const urgentWins = (task: string, title: string) => !startsWithVerb(task) && urgentIn(task) !== null && urgentIn(title) === null
 
-/** made — план сложен из действия и предмета, самого дела в базе нет: «помидор» → «купить помидор» */
-export type KnownPlan = Ready & { title: string; typo: boolean; from: 'base' | 'urgent' | 'danger'; made?: true }
+/** made — план сложен из действия и предмета, самого дела в базе нет: «помидор» → «купить помидор»; said — дело без просьбы к коту:
+ *  «разбей мне уборку» → «уборка» */
+export type KnownPlan = Ready & { title: string; typo: boolean; from: 'base' | 'urgent' | 'danger'; made?: true; said?: string }
 /** «сварить яйца для салата» — те же «сварить яйца»: у базы план написан ровно для этого дела. Второе дело фразы — шагом в конце */
 function corePlan({ core, rest }: Composed): Ready | null {
   for (const t of core ?? []) {
@@ -108,7 +111,29 @@ function madePlan(task: string): Composed | null {
   const made = composed(task)
   return made && !nameless(task) && !feelingOf(task) ? made : null
 }
-export function knownPlan(task: string): KnownPlan | null {
+export function knownPlan(raw: string): KnownPlan | null {
+  const task = unstretch(raw)
+  const inside = unwrap(task)
+  if (inside?.self) return null
+  // «чтобы ты разбил мытьё посуды» — просьба к коту, а не разбитая посуда: её слова снимаются раньше поиска
+  const whole = inside?.command ? null : planAs(task)
+  // «не могу так больше» — чувство, а не обёртка вокруг дела; собранный план уступает готовому плану самого дела
+  if (!inside || (whole && !whole.made) || (!whole && !inside.command && feelingOf(task))) return whole
+  // «начальник сказал доделать презентацию»: доделывают с места остановки, а не с первого слайда
+  if (whole && inside.core && goesOn(inside.core)) return planAs(inside.core)
+  for (const deed of inside.deeds) {
+    const plan = planAs(deed)
+    if (!plan || (plan.typo && spelled(deed)) || (whole && plan.made)) continue
+    return { ...plan, said: inside.command ? deed : undefined, ...(inside.command ? {} : { title: ownWords(task), typo: false }) }
+  }
+  return whole ?? (inside.command ? planAs(task) : null)
+}
+/** дело без слов вокруг него — когда у базы плана нет: о нём спрашивает кот и по нему собирается простой план */
+const coreOf = (task: string): string => unwrap(unstretch(task))?.core ?? task
+function planAs(task: string): KnownPlan | null {
+  // «задача по физике» — решить её, а не составить список задач на завтра
+  const solve = SOLVE.test(normalize(task)) ? readyPlan(`решить ${task}`) : null
+  if (solve && !solve.typo) return { ...solve.value, title: ownWords(task), typo: false, from: 'base' }
   const what = goesOn(task)
   // «доготовить суп» узнавалось как опечатка в «сготовить суп», «доклеить обои» — как «поклеить обои», и план шёл с начала (№34)
   const found = readyPlan(task)
@@ -130,6 +155,9 @@ export function knownPlan(task: string): KnownPlan | null {
   if (danger) return { steps: danger.steps, minutes: danger.minutes, ...own, from: 'danger' }
   const same = say ? readyPlan(say) : null
   if (same && !same.typo) return { ...same.value, ...own, from: 'base', made: true }
+  // «завтра в школу», «надо к стоматологу»: план похода из базы точнее собранного
+  const trip = TRIP.test(normalize(task)) ? readyPlan(`сходить ${normalize(task)}`) : null
+  if (trip && !trip.typo) return { ...trip.value, ...own, from: 'base', made: true }
   const core = made && corePlan(made)
   if (core) return { ...core, ...own, from: 'base', made: true }
   if (made) return { steps: made.steps, minutes: made.minutes, ...own, from: 'base', made: true }
@@ -139,6 +167,8 @@ export function knownPlan(task: string): KnownPlan | null {
   const rest = anyPlan(task)
   return { steps: rest.map((s) => s.text), minutes: rest.map((s) => s.minutes), ...own, from: 'base' }
 }
+const TRIP = /^(?:(?:(?:в|к) \d+(?: \d+)?|надо|нужно|пора|мне|бы|завтра|сегодня|вечером|утром|днем|сейчас|срочно|послезавтра|опять|снова) )*(?:в|во|на|к|ко) [а-я]+$/
+const SOLVE = /^(?:задач|пример|уравнени|неравенств|номер)[а-я]* (?:номер )?(?:\d+ )?(?:по|из) (?!дому|работе|дому$)[а-я]+/
 const SMALL_WORD = /^(?:в|во|на|по|к|ко|с|со|о|об|про|для|из|у|и)$/i
 
 /** название стоит в базе буква в букву: оно само (дело) или дело, к которому ведёт синоним («Посуда» → «Помыть посуду»); компилятору
@@ -199,11 +229,11 @@ export const BREAKDOWN_FALLBACK = ['Открыть то, что нужно дл�
 
 /** Смех и возгласы вместо дела («ахахах», «лол», «кек», «ору») — дело «посмеяться»: модель то понимала их, то отвечала «?» */
 const LAUGH = /^[\s!).]*(?:(?:а|х|ах|ха|хе|хи|хы)*(?:хах|аха|хаха|хех|хих)(?:а|х|ха|ах)*|л+о+л+|lol+|кек|ору+|ржу+|ржака)[\s!).]*$/iu
-export const asTask = (task: string) => (LAUGH.test(task.trim()) ? 'посмеяться' : task)
+export const asTask = (task: string) => (LAUGH.test(task.trim()) ? 'посмеяться' : unstretch(task))
 
 /** дело словами человека: только первая буква заглавная и лишние пробелы убраны — слова не меняются */
 export const ownWords = (task: string) => {
-  const t = task.trim().replace(/\s+/g, ' ')
+  const t = unstretch(task).trim().replace(/\s+/g, ' ')
   return t.charAt(0).toUpperCase() + t.slice(1)
 }
 
@@ -217,7 +247,7 @@ const makesSense = (task: string) =>
  * внутри «Прибраться»), у большого шага — план по глаголу; маленькому честно говорим «не вышло»
  */
 export function withoutModel(input: BreakInput): BreakdownResult {
-  const task = asTask(input.task)
+  const task = asTask(coreOf(input.task))
   const whole = input.context?.['Это часть дела']
   if (whole || input.again) {
     const hit = whole ? readyHit(task) : null
@@ -275,15 +305,16 @@ export function knownAnswer(input: BreakInput): BreakdownResult | null {
     // название из базы — только если человек ошибся в написании; написал иначе — дело остаётся его словами (22.11)
     if (plan) {
       const { steps, minutes, wait } = plan
-      return { kind: 'steps', steps: [...steps], minutes, wait, source: 'library', title: plan.typo ? plan.title : ownWords(input.task) }
+      return { kind: 'steps', steps: [...steps], minutes, wait, source: 'library', title: plan.typo ? plan.title : ownWords(plan.said ?? input.task) }
     }
     // «устал», «всё достало» — не дело: тёплая строка, а не план и не «Не понял дело» (№53)
     const feeling = feelingOf(input.task)
     if (feeling) return { kind: 'care', reply: feeling }
     // «дело», «что-то», «не знаю»: придумывать за человека нечего — ни модели, ни нам
-    if (nameless(input.task)) return { kind: 'unclear' }
+    const said = coreOf(input.task)
+    if (nameless(said)) return { kind: 'unclear' }
     // «помыть», «надо купить»: вторую половину дела знает только человек — спрашиваем её, а не нейросеть (31.12)
-    const what = askWhat(input.task) ?? askWhich(input.task, (t) => !!knownPlan(t))
+    const what = askWhat(said) ?? askWhich(said, (t) => !!knownPlan(t))
     if (what) return { kind: 'unclear', ...what }
   }
   // опасное — через мастера или врача, без модели (№52)
