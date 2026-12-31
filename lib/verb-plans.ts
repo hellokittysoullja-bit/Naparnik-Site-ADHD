@@ -1034,7 +1034,10 @@ function byVerb(ws: readonly string[]): Kind | null {
   if (deal >= 0) return kindOf(rest.slice(deal).join(' '))
   const told = happened(ws)
   if (told) return told
-  if (/^(не|меньше)$/.test(first) && rest.length) return 'quit'
+  // «не знаю, что надеть», «не понимаю, какой взять» — выбор, а не привычка, от которой отвыкают
+  if (first === 'не' && /^(знаю|знаем|понимаю|понимаем|представляю|соображу|уверен[аы]?|решил[аи]?)$/u.test(next)) return about(/^(что|чего|кого|кому|чем|куда|где|когда|как(ой|ую|ая|ое|ие|им|ого|ому))$/u) ? 'choose' : 'sortout'
+  if ((first === 'меньше' && rest.length) || (first === 'не' && (isInfinitive(next) || next === 'есть'))) return 'quit'
+  if (first === 'не' && rest.length) return 'sortout'
   if (/^(вылеч|леч(ить|у|ение)$)/u.test(first) || (/^(удалить|снять)$/.test(first) && /^(зуб|родинк|бородавк|шв)/u.test(next))) return 'doctor'
   if (ws.some((w) => /^тест/u.test(w)) && about(HOME_TEST)) return first === 'купить' ? 'buy' : null
   if (LIGHT.test(first)) {

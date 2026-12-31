@@ -180,21 +180,24 @@ function ofParticiple(w: string): string | undefined {
   if (!m) return
   const s = m[1]
   const pairs: readonly (readonly [RegExp, string])[] = [[/(?<=[вбпмф])л$/, ''], [/жд$/, 'д'], [/ч$/, 'т'], [/ж$/, 'д'], [/ж$/, 'з'], [/щ$/, 'ст'], [/щ$/, 'т'], [/ш$/, 'с']]
-  const from = m[2] ? [`${s}ть`] : m[3] ? [`${s}${m[3][0]}ть`] : [...pairs.filter(([r]) => r.test(s)).map(([r, to]) => `${s.replace(r, to)}ить`), `${s}ить`, `${s}ти`, `${s}еть`]
+  const from = m[2] ? [`${s}ть`] : [...(m[3] ? [`${s}${m[3][0]}ть`] : []), ...pairs.filter(([r]) => r.test(s)).map(([r, to]) => `${s.replace(r, to)}ить`), `${s}ить`, `${s}ти`, `${s}еть`]
   return from.find((x) => lemmas(x).has(x))
 }
 /** вещь, которая начинается с этого слова, — в винительном: «посуда» → «посуду»; незнакомое слово — как есть */
-function thingAt(said: readonly string[], ws: readonly string[], from: number): { name: string; to: number } | null {
+function thingAt(said: readonly string[], ws: readonly string[], from: number, plural = false): { name: string; to: number } | null {
   if (from >= ws.length) return null
   for (let i = from; i < ws.length && i < from + 2; i++) {
     const found = INSIDE.nounAt(ws, i)
     if (!found) continue
-    const many = !(found.mask & 0b111111)
+    // «письма не отвечены», «грязные окна»: слово само не скажет, одно оно или много
+    const many = !(found.mask & 0b111111) || (plural && found.mask >> 6 > 0)
     const name = INSIDE.formOf(found.nouns[0], many ? 9 : 3)
     return name ? { name: [...said.slice(from, i), name].join(' '), to: found.to } : null
   }
   return null
 }
+const UNSURE =
+  /^(?:(?:я|все|еще|вообще|совсем|даже|так и|до сих пор|пока|никак|просто|реально|блин|ну|тоже) )*не (?:знаю|понимаю|представляю|соображу|придумал[аи]?|решил[аи]?|определил(?:ся|ась|ись)|(?:могу|получается) (?:решить|выбрать|придумать|понять|определиться))(?: с)? (?=(?:что|чего|кого|кому|чем|куда|где|когда|какой|какую|какая|какие|какое|каким|сколько|во что|на что|на кого|к кому|с кем|о чем|про что|в какой|в какую|на какой|на какую) [^ ])/u
 const PASSING = new Set('я так и до сих пор все всё еще ещё уже опять снова никак просто реально блин ну вот вообще мы у меня нас меня наконец'.split(' '))
 const NO_DEED = /^(?:был|была|было|были|хватило|хватил|мог|могла|могли|смог|смогла|смогли|успел|успела|успели|хотел|хотела|хотели|знал|знала|понял|поняла|спал|спала|ел|ела|жил|жила|любил|любила)$/
 const DIRTY = /^(?:грязн|засран|загажен|заляпан|запачкан|немыт|пыльн|липк|жирн|сальн|вонюч|заплесневел|заросш|закопчен)/
@@ -206,12 +209,14 @@ const GONE = /^(?:нет|нету|кончил(?:ся|ась|ось|ись)|за
  * Дело, о котором говорят его состоянием: «опять не помыла посуду», «отчёт не сдан», «дома бардак», «закончился корм у кота».
  * Возвращает, как это дело звучит прямо; своего плана нет ни у одного варианта — фраза отвечается как раньше.
  */
-function plainly(task: string): string[] {
+function plainly(task: string): { deeds: string[]; sure?: string } {
   const said = [...task.matchAll(/[\p{L}\p{N}]+(?:-[\p{L}\p{N}]+)*/gu)].map((m) => m[0])
   const ws = said.map(key)
   const flat = ws.join(' ')
-  if (ws.length > 9) return []
   const out: string[] = []
+  /** действие сказано прямо («не развешана» → развешать) — это дело, даже если плана в базе нет */
+  let sure: string | undefined
+  if (ws.length > 9) return { deeds: out }
   const join = (...parts: readonly (string | undefined)[]) => out.push(parts.filter(Boolean).join(' '))
   // «кот просит есть», «собака просится гулять», «сын хочет поиграть»
   const asks = flat.match(/^(.+?) (?:очень |опять |уже )?(?:прос[а-я]+|хоч[а-я]+|хот[а-я]+|требу[а-я]+|голодн[а-я]+)(?: (есть|еды|еду|кушать|жрать|поесть|гулять|погулять|на улицу|играть|поиграть|пить))?$/)
@@ -225,6 +230,9 @@ function plainly(task: string): string[] {
     else if (asks![2] === 'пить') join('налить воды', form(2))
     else join('покормить', form(3))
   }
+  // «не знаю, что надеть», «не придумала, что подарить маме», «не могу решить, куда поехать»: само дело — решить
+  const open = flat.match(UNSURE)
+  if (open) for (const act of ['решить,', 'придумать,', 'выбрать,']) join(act, said.slice(open[0].split(' ').length - 1).join(' '))
   // «помой за собой тарелку»; «анализ стихотворения Блока»
   const mine = flat.search(/(?<= )за собой(?: |$)/)
   if (mine > 0) join(...said.filter((_, i) => i !== flat.slice(0, mine).split(' ').length - 1 && i !== flat.slice(0, mine).split(' ').length))
@@ -232,9 +240,9 @@ function plainly(task: string): string[] {
   const text = study >= 0 && study < 2 && !/^(?:кров|моч|кал|на$|щитовид|гормон)/.test(ws[study + 1] ?? '') ? thingAt(said, ws, study + 1) : null
   if (text) join('проанализировать', text.name, said.slice(text.to).join(' '))
   // «ответить, пока не остыл»: действие уже названо
-  if (out.length || ws.some((w) => w.length > 3 && isInfinitive(w))) return out
+  if (out.length || ws.some((w) => w.length > 3 && isInfinitive(w))) return { deeds: out, sure: who || open ? out[0] : undefined }
   const not = ws.indexOf('не')
-  if (not > 0 && /^(?:пока|если|чтобы|чтоб|когда|раз|хотя)$/.test(ws[not - 1])) return out
+  if (not > 0 && /^(?:пока|если|чтобы|чтоб|когда|раз|хотя)$/.test(ws[not - 1])) return { deeds: out }
   const rest = (list: readonly string[], from: number) => list.filter((_, i) => !PASSING.has(ws[from + i])).join(' ')
   if (not >= 0 && ws[not + 1] && !NO_DEED.test(ws[not + 1])) {
     const w = ws[not + 1]
@@ -242,18 +250,20 @@ function plainly(task: string): string[] {
     if (did) join(did, rest(said.slice(not + 2), not + 2), rest(said.slice(0, not), 0))
     const done = did ? undefined : ofParticiple(w)
     const start = ws.findIndex((x, i) => i < not && !PASSING.has(x))
-    const thing = done ? (start >= 0 ? thingAt(said, ws, start) : thingAt(said, ws, not + 2)) : null
-    if (thing) join(done, thing.name, rest(start >= 0 ? [...said.slice(thing.to, not)] : said.slice(thing.to), thing.to))
+    const thing = done ? thingAt(said, ws, start >= 0 ? start : not + 2, /ы$/.test(w)) : null
+    if (thing) join(done === 'ответить' ? 'ответить на' : done, thing.name, rest(start >= 0 ? [...said.slice(thing.to, not)] : said.slice(thing.to), thing.to))
   }
+  sure = out[0]
   // «немытая посуда», «неоплаченный счёт», «недописанный диплом»
   const un = ws.findIndex((w) => /^не(?!бо|де|го|рв|ме|жн).{4,}(?:ый|ая|ое|ые|ую|ого|ой|ых)$/.test(w) && ofParticiple(w.slice(2)))
   const undone = un >= 0 ? thingAt(said, ws, un + 1) : null
   if (undone) join(ofParticiple(ws[un].slice(2)), undone.name, said.slice(undone.to).join(' '))
+  sure ??= undone ? out[0] : undefined
   // «плита грязная», «грязные окна»
   const dirty = ws.findIndex((w) => DIRTY.test(w))
   if (dirty >= 0) {
     const start = ws.findIndex((w, i) => i !== dirty && !PASSING.has(w))
-    const thing = start >= 0 ? thingAt(said, ws, start) : null
+    const thing = start >= 0 ? thingAt(said, ws, start, /ы[ехм]?и?$/.test(ws[dirty])) : null
     if (thing) for (const act of ['помыть', 'постирать', 'протереть', 'почистить']) join(act, thing.name)
   }
   const creased = /^(?:мят|помят)\p{L}+$/u
@@ -279,7 +289,7 @@ function plainly(task: string): string[] {
     if (thing && clean) join('постирать', thing.name)
     if (thing) join('купить', thing.name)
   }
-  return out
+  return { deeds: out, sure }
 }
 
 export type Inside = {
@@ -289,6 +299,8 @@ export type Inside = {
   readonly command: boolean
   /** само дело — спросить о нём или собрать простой план, когда у базы плана нет; у слов о себе («боюсь собак») его нет */
   readonly core?: string
+  /** действие сказано прямо: «стирка не развешана» → развешать стирку. Это дело, даже если плана у базы нет */
+  readonly sure?: string
   /** «боюсь собак», «у меня кот» — слова о себе, дела в них нет */
   readonly self?: true
 }
@@ -320,6 +332,11 @@ export function unwrap(task: string): Inside | null {
     core = verb || !soft ? (name ?? hit.rest) : undefined
     now = name ?? hit.rest
   }
-  for (const t of new Set([now, task.trim()])) for (const deed of plainly(t)) deeds.add(deed)
-  return deeds.size ? { deeds: [...deeds], command, core } : null
+  let sure: string | undefined
+  for (const t of new Set([now, task.trim()])) {
+    const plain = plainly(t)
+    for (const deed of plain.deeds) deeds.add(deed)
+    sure ??= plain.sure
+  }
+  return deeds.size ? { deeds: [...deeds], command, core, sure } : null
 }

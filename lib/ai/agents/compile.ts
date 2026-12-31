@@ -8,6 +8,7 @@ import { urgentIn } from '../../urgent'
 import { exactTitle, readyHit, readyTitle } from './breakdown-base'
 import { infinitiveOf, infinitiveOfLead } from './base-store'
 import { lemmas } from './russian-words'
+import { unwrap } from './unwrap'
 
 /**
  * Компилятор (владелец 22.11: «как Compiler у goblin.tools, только без модели»): поток мыслей → список дел.
@@ -342,7 +343,7 @@ function splitAnd(s: string): string[] {
     const how = strip(out[out.length - 1]).split(' ')
     const head = how.filter((w) => !asHow(w)).join(' ')
     const shared = !head || !head.includes(' ') && verbOf(head, true) !== null && !/ся$/i.test(head) && strip(p).includes(' ') && !readyTitle(head)
-    if (!shared && (asAction(strip(p)) !== null || undone(strip(p)) !== null)) out.push(p)
+    if (!shared && (asAction(strip(p)) !== null || undone(strip(p)) !== null || hasDeed(strip(p)))) out.push(p)
     else out[out.length - 1] = `${out[out.length - 1]} и ${p}`
   }
   return out
@@ -456,6 +457,14 @@ function fromBase(s: string, clocked: (tokens: string[]) => boolean): Known | nu
 }
 /** узнанное дело; `typo` — слова исправлены, сверять их с написанным нечего */
 type Known = { name: string; typo: boolean }
+
+/** «кот просит есть», «сын хочет поиграть»: дело — не «поиграть», а «поиграть с сыном» */
+const WANTS = /\s(?:прос|хоч|хот|требу)[а-я]+\s+(?:есть|еды|еду|кушать|поесть|жрать|пить|гулять|погулять|на\s+улицу|играть|поиграть)$/i
+/** в куске есть своё дело, хотя глагола впереди нет: «… и руки не доходят до балкона», «… и пол липкий» */
+function hasDeed(s: string): boolean {
+  const inside = unwrap(s)
+  return !!inside && !inside.self && (inside.sure !== undefined || inside.deeds.some((d) => (startsWithVerb(d) ? d === inside.core || readyHit(d) !== null : readyHit(d) !== null)))
+}
 
 /** дополнение без своего смысла: одно-три слова (и столько же после «и»), без глагола и местоимений, без чисел */
 const bareObject = (s: string) => {
@@ -780,6 +789,26 @@ export function compile(text: string): string[] {
   if (!out.length) for (part of parts) if (part.text && worth(part.text, true)) add(show(part.text.replace(FILLER, '')))
   return out
 
+  /**
+   * Дело, о котором говорят жалобой или состоянием: «третий день откладываю стоматолога» → «Сходить к стоматологу», «рубашка мятая» →
+   * «Погладить рубашку» (lib/ai/agents/unwrap.ts — те же правила, что у разбивки). День остаётся в записи
+   */
+  function deedIn(s: string): string | null {
+    const when = (s.match(TOKENS) ?? []).join(' ')
+    const inside = unwrap(s.replace(TOKENS, ' ').replace(/\s+/g, ' ').trim())
+    if (!inside || inside.self) return null
+    for (const deed of inside.deeds) {
+      if (startsWithVerb(deed)) {
+        // действие названо прямо — оно и есть дело; догадку («помыть», «постирать») подтверждает база
+        if (deed === inside.core || deed === inside.sure || readyHit(deed)) return `${asAction(deed) ?? deed} ${when}`.trim()
+      } else {
+        const known = base(`${deed} ${when}`.trim())
+        if (known && low(known.name) !== low(`${deed} ${when}`.trim())) return known.name
+      }
+    }
+    return null
+  }
+
   /** в строке есть что записать: не заголовок, не приветствие, не чувство и не общие слова из разговора */
   function worth(line: string, alone: boolean): boolean {
     const t = tidy(line).replace(/[\s.,:;!?…]+$/, '')
@@ -787,7 +816,7 @@ export function compile(text: string): string[] {
     if (HELLO.test(t) || HEADING.test(t) || /:$/.test(line)) return false
     return !t.split(/[,.;!?…]+/).every((p) => {
       const x = strip(p)
-      return x.length < 2 || NOT_A_TASK.test(x) || isFeeling(p) || HELLO.test(x) || EMPTY_PIECE.test(x) || (THEME.test(x) && x.length < t.length) || (!alone && (THEME.test(x) || VAGUE.test(x) || hearsay(x)))
+      return x.length < 2 || NOT_A_TASK.test(x) || isFeeling(p) || complains(x) || HELLO.test(x) || EMPTY_PIECE.test(x) || (THEME.test(x) && x.length < t.length) || (!alone && (THEME.test(x) || VAGUE.test(x) || hearsay(x)))
     })
   }
 
@@ -953,13 +982,25 @@ export function compile(text: string): string[] {
     const written = tidy(piece).replace(FILLER, '')
     // «у кота закончился корм» — чей, тоже важно: «Купить коту корм»
     const ran = s.match(/^у\s+(\S+)\s+(?:за)?кончил(?:ся|ась|ось|ись)\s+(.+)$/i) ?? s.match(/^у\s+(\S+)\s+(.+)\s+(?:за)?кончил(?:ся|ась|ось|ись)$/i)
-    if (ran) {
-      const who = personIn(ran[1])
-      const goods = NOT_SOLD.test(ran[2]) ? null : each(ran[2])
-      const own = /^(?:меня|нас)$/i.test(ran[1])
+    // «закончился корм у кота», «корм у кота кончился»: сначала вещь, потом чья
+    const its = ran ? null : (s.match(/^(?:за)?кончил(?:ся|ась|ось|ись)\s+(.+)\s+у\s+(\S+)$/i) ?? s.match(/^(.+)\s+у\s+(\S+)\s+(?:за)?кончил(?:ся|ась|ось|ись)$/i))
+    const [whose, what] = ran ? [ran[1], ran[2]] : its ? [its[2], its[1]] : ['', '']
+    if (whose) {
+      const who = personIn(whose)
+      const goods = NOT_SOLD.test(what) ? null : each(what)
+      const own = /^(?:меня|нас)$/i.test(whose)
       push(goods && own ? `Купить ${goods}` : goods && who ? `Купить ${who.dat} ${goods}` : s)
       tell(goods && (own || who) ? (own ? goods : `${who?.dat} ${goods}`) : null)
       lastVerb = null
+      return
+    }
+    // «никак не соберусь записаться к врачу», «рубашка мятая», «кот просит есть»: дело названо жалобой или состоянием
+    const inside = WANTS.test(s) || (asAction(s) === null && undone(s) === null) ? deedIn(s) : null
+    if (inside) {
+      push(inside)
+      free = true
+      lastVerb = null
+      tell(nounOf(s))
       return
     }
     // «тёплую, с капюшоном», «для мамы», «на троих», «кончился вчера» — подробность дела, а не новое дело

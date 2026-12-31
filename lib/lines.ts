@@ -1,3 +1,4 @@
+import { complains } from './break-task'
 import { isClause } from './hangs'
 import { isPast, startsWithVerb } from './infinitive'
 
@@ -151,7 +152,9 @@ export function whenOf(label: string): string | null {
   const day = (w?: string) => WEEKDAY.some(([, to]) => to === w)
   return out.reduce((all, w, i) => `${all}${day(w) && day(out[i - 1]) ? (day(out[i + 1]) ? ', ' : ' и ') : ' '}${w}`)
 }
-const isWrap = (label: string) => low(label).split(/[\s,]+/).every((w) => WRAP.has(w))
+/** «разбей на шаги: …», «помоги разобраться: …» — слова коту, «голова кругом: …» — о себе: делом такой заголовок не становится */
+const TO_CAT = /^(?:(?:кот|котик|напарник|пожалуйста|плиз|слушай|привет|а|и|ну|вот) )*(?:раз(?:бей|дроби|ложи|бери|ломай)|распиши|помоги|подскажи|составь|сделай|дай)(?:те)?(?: (?:мне|нам|пожалуйста|плиз|это|все|всё|на|по|из|с|со|этим|этого|шаги|шагам|полочкам|пункты|пунктам|кусочки|задачи|дела|делами|план|список|начать|чего|как|успеть|разобрать(?:ся)?|разгрести|распланировать|спланировать|составить|сделать|разбить|понять))*$/u
+const isWrap = (label: string) => low(label).split(/[\s,]+/).every((w) => WRAP.has(w)) || TO_CAT.test(low(bare(label)).replace(/[^\p{L}\s]+/gu, '').trim()) || complains(bare(label))
 
 const HAS_DAY = new RegExp(`(?<!\\p{L})(?:сегодня|завтра|послезавтра|понедельник\\p{L}*|вторник\\p{L}*|сред[уые]|четверг\\p{L}*|пятниц\\p{L}*|суббот\\p{L}*|воскресень\\p{L}*|выходны\\p{L}*|${OF_MONTH})(?!\\p{L})`, 'iu')
 const HOUR = /\s\(?(?:(?:в|во|к|ко|с|со|до|после|от)\s+\d{1,2}(?:[:.]\d{2})?|\d{1,2}[:.]\d{2})(?![\d\p{L}])/u
