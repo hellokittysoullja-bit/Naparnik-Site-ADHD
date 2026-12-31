@@ -33,6 +33,8 @@ export type Thread = {
   /** о чём писали текст: «набросай», «покороче» */
   topic: string
   game: Cities | null
+  /** кот спросил «это про сон или про усталость?»: о какой фразе и между чем выбор */
+  guess: { said: string; themes: string[] } | null
   lastCat: string
   lastKind: Kind | null
   /** что кот уже говорил: второй раз то же самое не скажет */
@@ -41,7 +43,7 @@ export type Thread = {
   said: Record<string, number>
   turn: number
 }
-export const fresh = (): Thread => ({ deal: null, at: 0, shelf: [], list: [], offer: null, card: null, tried: 0, theme: null, hint: null, did: false, since: 0, about: '', draft: null, topic: '', game: null, lastCat: '', lastKind: null, told: [], said: {}, turn: 0 })
+export const fresh = (): Thread => ({ deal: null, at: 0, shelf: [], list: [], offer: null, card: null, tried: 0, theme: null, hint: null, did: false, since: 0, about: '', draft: null, topic: '', guess: null, game: null, lastCat: '', lastKind: null, told: [], said: {}, turn: 0 })
 
 export type Talk = {
   t: Thread
@@ -64,6 +66,8 @@ let shelves: { all: Shelf; aside: Shelf } | null = null
 /** Полки собираются один раз, при первом вопросе (или заранее — `warm`) */
 export const shelfOfAll = () => (shelves ??= { all: shelfOf(ANSWERS.filter((c) => c.part !== 'aside')), aside: shelfOf(ANSWERS.filter((c) => c.about?.length)) })
 export const search = (said: string): Found[] => find(shelfOfAll().all, said)
+/** Другой набор карточек вместо полного: только для замера «оставь одну» (research/32-cat-brain) */
+export const shelve = (cards: readonly Card[]) => (shelves = { all: shelfOf(cards.filter((c) => c.part !== 'aside')), aside: shelfOf(cards.filter((c) => c.about?.length)) })
 
 /** Тема карточки — начало её названия: «son-ne-usnut» → son. Болтовня и справочник тем не дают */
 export const themeOf = (c: Card): string | null => (c.part === 'app' ? 'app' : c.part ? null : c.id.split('-')[0])

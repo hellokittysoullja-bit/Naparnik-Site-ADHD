@@ -15,6 +15,8 @@ import { keep, named } from './keep'
 import { mine, pickUp, tiny } from './mine'
 import { choose, cityMove, guessNumber, linkWord, riddle, solved } from './play'
 import { praise } from './praise'
+import { guessed, halfHeard } from './guess'
+import { isPast } from '@/lib/infinitive'
 import { dealsReply, placeOf, reply, startCard, TOGETHER, stepAt, stepWords, takeCard, takeDeal, themeReply } from './reply'
 import { bye, greet, hello, scrap, thanks, welcome } from './small'
 import { cap, plain, words } from './text'
@@ -46,7 +48,7 @@ const HOW = /(?<!\p{L})(?:как|почему|зачем|что\s+(?:делат�
 const TELL = /(?<!\p{L})(?:придумай|посоветуй|подскажи|предложи|расскажи|объясни|назови)(?!\p{L})/u
 const MUST = /(?<!\p{L})(?:надо|нужно|пора|должен|должна|обещал\p{L}*|собираюсь|хочу|помоги|не\s+могу|никак|мне\s+бы|осталось|придется|задали|дедлайн|заставить|завтра|сегодня|вечером)(?!\p{L})/u
 /** «опаздываю всегда», «выхожу заранее и всё равно» — привычка, а не «бегу прямо сейчас» */
-const HABIT = /(?<!\p{L})(?:всегда|вечно|постоянно|каждый\s+(?:раз|день)|опять|снова|все\s+равно|почему|как\s+перестать|хронически|везде|куда\s+бы)(?!\p{L})/u
+const HABIT = /(?<!\p{L})(?:всегда|вечно|постоянно|каждый\s+(?:раз|день)|опять|снова|все\s+равно|почему|как\s+перестать|хронически|везде|куда\s+бы|злятся|злится|ругают|ругается|обижаются|обижается|часто)(?!\p{L})/u
 
 /** «пинай меня» без часа — просят толкнуть сейчас, а не позвать потом */
 const KICK = /(?<!\p{L})(?:пинай|пни|пинк[аи]?|пинок|пендел\p{L}*|подтолкни|заставь)(?!\p{L})/u
@@ -70,6 +72,8 @@ function missed(k: Talk, grave: ScriptedReply): boolean {
   if (grave.remind) return (KICK.test(p) && !timeIn(said).length) || WORDS.test(p)
   if (/опазд/u.test(p) && HABIT.test(p)) return true
   if (LOST_WORK.test(p)) return true
+  // «утонула в рилсах» — залипла, а не беда
+  if (/утону\p{L}*\s+в\s+(?:рилс|тикток|лент|ютуб|шортс|телефон|сериал|инст|игр|соцсет|мем)/u.test(p)) return true
   if (LAG.test(p) && !/ноут|комп|стираль|машин/u.test(p)) return true
   // «завалил экзамен, всё зря»: это неудача, а не утрата, и для неё есть свой ответ
   if (mournsIn(said) && !DEATH.test(p) && FAIL.test(p)) return true
@@ -87,7 +91,7 @@ const GOOD = 0.58
 const WEAK = 0.44
 
 /** Тема фразы: чья карточка чаще всех среди похожих */
-function themeIn(list: readonly Found[]): { theme: string; share: number } | null {
+export function themeIn(list: readonly Found[]): { theme: string; share: number } | null {
   const top = list.slice(0, 10).filter((f) => f.score >= list[0].score * 0.55)
   const sums = new Map<string, number>()
   let all = 0
@@ -216,6 +220,9 @@ function answer(k: Talk, bot: boolean | 'here'): Reply {
     }
   }
 
+  const near = guessed(k)
+  if (near) return near
+
   // продолжение разговора: «а дальше?», «не помогло», «давай другое», «сделал», «передумал»
   const lies = pickUp(k)
   if (lies) return lies
@@ -259,7 +266,9 @@ function answer(k: Talk, bot: boolean | 'here'): Reply {
   const far = outside(said, pick)
   if (far) return reply(far, 'unknown')
 
-  const found = k.found()
+  // «сделал только одно дело» — о сделанном: «помой за меня посуду» и «помыть посуду» к этим карточкам не относятся
+  const past = words(p).some(isPast) || /считается|продуктивн|удался/u.test(p)
+  const found = past ? k.found() : k.found().filter((f) => f.card.id !== 'pohv-maloe' && f.card.id !== 'pohv-horoshiy-den')
   const top = found[0] ?? null
   const sure = top !== null && top.score >= SURE
   // посреди дела короткая реплика почти всегда о нём: чужую карточку берём, только если совпала вся фраза
@@ -318,7 +327,7 @@ function answer(k: Talk, bot: boolean | 'here'): Reply {
     const say = themeReply(k, theme.theme)
     if (say) return say
   }
-  return lost(k)
+  return (!inside && !t.deal && !aboutWorld(said) && halfHeard(k, found, theme)) || lost(k)
 }
 
 const cache = new Map<string, Thread>()

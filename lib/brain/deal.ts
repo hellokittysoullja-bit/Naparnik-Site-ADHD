@@ -159,6 +159,14 @@ const NOT_DEAL = /^(?:ебать|идти|звать|ругать|убить|с�
 /** с предметом эти глаголы — всё-таки дело: «посмотреть кран», «ответить бабушке» */
 const WITH_OBJECT = /^(?:ответить|спросить|узнать|рассказать|объяснить|посмотреть|уйти|помочь|забрать|сказать|сделать|попробовать|бросить|вспомнить)$/u
 
+/** прошедшее без «-л»: «эксель завис», «привык и не замечаю» */
+const SHORT_PAST = /^(?:завис|сдох|погас|промок|зам[её]рз|исчез|помер|высох|привык|отвык|увяз|погряз|озяб|умер|оглох|затих|прилип|залип|охрип|осип|возник|сник|подох|засох|утих|облез|слез|влез|залез|вылез|испек|вынес|принес|отнес)$/u
+/** «устал как собака», «сонный как муха»: сравнение, а не собака и не муха */
+const LIKE = /(?<=\p{L}(?:ый|ий|ой|ая|яя|ые|ие|л|ла|ли|лся|лась|ен|на|ны)\s)(?:как|словно|будто)\s+(?!(?:мне|я|ты|он|она|это|бы|же|раз|только|можно|нужно|надо|обычно|всегда|минимум|максимум)(?!\p{L})|\p{L}+(?:ть|ти|чь)(?:ся|сь)?(?!\p{L}))\p{L}+/giu
+/** «я сегодня машина», «я тряпка» — о себе */
+const OPINION =
+  /(?<!\p{L})(?:это|вообще|просто)\s+(?:смешно|глупо|странно|нормально|бред|реально|поздно|плохо|хорошо|ужас\p{L}*|тупо|сложно|трудно|пытка|мучение|ад|каторга|как\s+называется)(?!\p{L})|(?<!\p{L})(?:ничего\s+не\s+могу\s+с|готов[аы]?\s*$|нельзя\s+\p{L}+(?:ть|ти|чь)|а\s+уже|хочется\s+(?:сбежать|закрыть|бросить|исчезнуть|спрятаться|выть|орать|реветь|плакать|убежать|уйти|свалить)|как\s+называется|убивать|придушить|(?:зудит|грыз[её]т|кажется|чувство|чувствую|мысль|голос)\s+что\s+(?:надо|нужно|пора))(?!\p{L})/iu
+const I_AM = /^я\s+(?:(?:сегодня|сейчас|просто|такая|такой|прям|вообще|как|опять|уже)\s+)*\p{L}+[.!]*$/iu
 /** «играю», «теряю», «беру» — о себе сейчас; «скажи», «спой», «убери» — просьба к коту (дела из неё — IMPERATIVE) */
 const SAYS_I = /(?:ю|у|юсь|усь|аем|яем|ешь|ишь)$/u
 const ORDER = /(?:й|йте|и|ите)$/u
@@ -180,7 +188,7 @@ export function dealOf(piece: string, said = piece): Deal | null {
   if (nameless(title) && !blankTitle(title)) return null
   if (MISSED.test(plain(said)) && !NEED.test(plain(said))) return null
   if (complains(title) || isFeeling(title)) return null
-  const verb = isInfinitive(first)
+  const verb = isInfinitive(first) && first !== 'двести'
   // «не могу выбрать, с какой задачи начать» — вопрос, а не дело
   if (verb && /^(?:выбрать|решить|понять|определиться|знать|узнать)$/u.test(first) && /^(?:с|что|кого|какой|какую|какое|какие|как|куда|между|за|чем)$/u.test(second) && !exactTitle(title)) return null
   if (verb) {
@@ -196,7 +204,7 @@ export function dealOf(piece: string, said = piece): Deal | null {
     if (!list.includes(first)) {
       const root = first.replace(/(?:ть|ти|чь)(?:ся|сь)?$/u, '').slice(0, 5).replace(/[аеиоуыяюэ]+$/u, '')
       const told = root.length > 1 ? list.find((w) => w.startsWith(root) && w !== first) : undefined
-      if (told && isPast(told)) return null
+      if (told && (isPast(told) || SHORT_PAST.test(told))) return null
       if (told && ORDER.test(told)) return null
       if (told && SAYS_I.test(told) && !time.when && !WILL.test(text)) return null
       if (!told && !fromBase(title)) return null
@@ -206,8 +214,10 @@ export function dealOf(piece: string, said = piece): Deal | null {
     const hit = exactTitle(title) || (wordList(title).length <= 4 && fromBase(title))
     if (!hit) return null
   }
+  // «цели ставлю», «ложусь и ничего»: рассказ, а не название дела
+  if ([second, ...others].some((w) => /^(?:ничего|ничем|хочется|никак|никуда|нигде|сел|села|л[её]г|легла|тишина)$/u.test(w)) || (!verb && [first, second, ...others].some((w) => /(?:аю|яю|влю|плю|млю|блю|рую|ьзую)$/u.test(w)))) return null
   const plan = planFor(title)
-  if (!plan || !plan.steps.length) return null
+  if (!plan || !plan.steps.length || (!verb && plan.from === 'general')) return null
   return { title, steps: plan.steps, from: plan.from, ...(verb ? {} : { loose: true as const }), when: time.when, at: time.at }
 }
 
@@ -241,7 +251,8 @@ function turned(said: string): string {
 
 /** Все дела фразы по порядку. Пусто — человек говорил не о делах */
 export function dealsIn(said: string): Deal[] {
-  let text = turned(unwrap(said).replace(BREAK, ''))
+  if (I_AM.test(said.trim()) || OPINION.test(said)) return []
+  let text = turned(unwrap(said).replace(BREAK, '').replace(LIKE, ' '))
   const first = lower(text.split(/\s+/)[0] ?? '')
   if (IMPERATIVE[first]) text = text.replace(/^\S+(?:\s+мне)?/u, IMPERATIVE[first])
   const out: Deal[] = []

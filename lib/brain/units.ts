@@ -114,7 +114,9 @@ export function units(said: string): string | null {
   // «5 миль в километрах», «180 см это сколько метров», «переведи 10 фунтов в кг»
   if ((m = t.match(new RegExp(`(\\d+(?:\\.\\d+)?)\\s*${WORD}\\s*(?:-|это|в|равно|будет|сколько|=)*\\s*(?:сколько|скок[оа]?|в|будет|это)*\\s*(?:в\\s+)?${WORD}`, 'u')))) {
     const [from, to] = [find(m[2]), find(m[3])]
-    if (from && to) return go(from, to, Number(m[1]), false)
+    // «сижу в телефоне по восемь часов в день» — рассказ, а не просьба перевести
+    const asked = /(?:сколько|скок|перевед|перевест|чему|равн|=)/u.test(t) || /^(?:(?:а|ну|и|это)\s+)*-?\d/u.test(t)
+    if (from && to && asked) return go(from, to, Number(m[1]), false)
   }
   return null
 }
