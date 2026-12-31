@@ -354,7 +354,9 @@ function actions() {
 function namesOf(text: string): string[] {
   const ws = plain(text).split(' ')
   const at = nounAt(ws, 0)
-  return at && at.to === ws.length ? at.nouns.map((n) => n.name) : [`? ${text}`]
+  // «=ёлочные игрушки» — ровно они: «разобрать игрушки с малышом» получало план про осколки и гирлянды
+  const own = at && at.to === ws.length ? at.nouns.filter((n) => n.words.length === ws.length) : []
+  return own.length ? own.map((n) => n.name) : [`? ${text}`]
 }
 let groupsNamed: Map<string, Sel> | undefined
 /** группа предметов по имени (frame-groups.ts); нет такой — класс с этим именем */
@@ -442,7 +444,7 @@ function beside(near: NonNullable<Row['near']>, groups: readonly Group[]): { by:
   for (const x of groups) {
     if (near.preps && !x.topic && !(x.hint && !x.prep) && !near.preps.has(prepOf(x)) && !(near.preps.has('т') && !x.found && prepOf(x) === 'д' && /[ое]й$/.test(x.word))) continue
     const second = x.found?.nouns.find((n) => suits(near, n))
-    if (second || near.any === '*' || near.stems.some((s) => x.word.startsWith(s))) return { by: x, second }
+    if (second || near.any === '*' || near.stems.some((s) => x.word.startsWith(s) || x.found?.nouns.some((n) => n.words.length > 1 && n.name.split(' ').some((w) => w.startsWith(s))))) return { by: x, second }
   }
   return null
 }
@@ -1365,6 +1367,9 @@ function inContext(task: string): string {
   // «съездить на речку искупаться», «сходить в парк погулять»: зачем туда едут, видно и так
   const rested = task.replace(/^(\s*(?:сходить|съездить|поехать|пойти|выбраться|сгонять|рвануть|выехать|смотаться)\s+(?:на|в|во|к)\s+(?:\p{L}+\s+){1,2}(?:со?\s+(?:\p{L}+\s+){1,2})?)(?:и\s+)?(?:искупаться|покупаться|поплавать|позагорать|погулять|прогуляться|отдохнуть|расслабиться|развеяться|проветриться|подышать(?:\s+воздухом)?)(?=\s*$|\s+(?:с|со)\s)/iu, '$1')
   if (rested !== task) return rested.trim()
+  // «закапать нос ребёнку, сопли», «сходить в аптеку, температура»: после запятой — почему, а не ещё одна вещь
+  const ill = task.replace(/^(.*\S)\s*[,.;:]\s*(?:а\s+то\s+|потому\s+что\s+|у\s+(?:меня|него|не[её]|сына|дочки|дочери|реб[её]нка|мужа|мамы)\s+)?(?:опять\s+|сильн\p{L}+\s+|жутк\p{L}+\s+)?(?:сопл[ия]|насморк|кашель|температура|простуда|аллергия|давление|орви|грипп)\s*$/iu, '$1')
+  if (ill !== task) return ill
   // «начать читать Войну и мир хоть страничку»: сколько — не предмет; «подписать открытки каллиграфическим почерком»: как — тоже
   const some = task
     .replace(/(\s\S+(?:\s\S+)*?)[,\s]+(?:хоть|хотя\s+бы|ну\s+хоть)\s+(?:(?:по|на)\s+)?(?:(?:одн[уо]|один|пару|две|три|пять|десять|\d+)\s+)?(?:страни\p{L}+|глав[уыек]\p{L}*|абзац\p{L}*|стро[чк]\p{L}*|минут\p{L}*|полчас\p{L}*|час\p{L}*|раз\p{L}*|кусоч\p{L}*|чуть-?\s?чуть|немного|немножко)\s*$/iu, (all, before: string) => (/(?:ть|ти|чь)(?:ся)?$/iu.test(before.trim()) ? all : before))
