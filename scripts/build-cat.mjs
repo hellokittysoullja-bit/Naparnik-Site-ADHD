@@ -307,11 +307,13 @@ export function buildCat(root = ROOT) {
       1,
     )}\n`
   const themes = Object.fromEntries(answers.filter((a) => a.part === 'theme').map((a) => [a.id, a.say]))
+  const whys = Object.fromEntries(answers.filter((a) => a.part === 'theme' && a.why).map((a) => [a.id, a.why]))
   const answersTs =
     HEADER +
     "import type { Card } from './find'\n\n" +
     `export const ANSWERS: readonly Card[] = [\n${answers.filter((a) => a.part !== 'theme').map((a) => `  ${JSON.stringify(a)},\n`).join('')}]\n\n` +
-    `/** начало названия карточек → что сказать, когда понятна только тема */\nexport const THEMES: Readonly<Record<string, readonly string[]>> = ${JSON.stringify(themes, null, 1)}\n`
+    `/** начало названия карточек → что сказать, когда понятна только тема */\nexport const THEMES: Readonly<Record<string, readonly string[]>> = ${JSON.stringify(themes, null, 1)}\n\n` +
+    `/** «почему?» к карточке, у которой своего объяснения нет */\nexport const WHY: Readonly<Record<string, string>> = ${JSON.stringify(whys, null, 1)}\n`
   return { errors, cards, books, answers, files: { [OUT_CARDS]: cardsTs, [OUT_PERSONA]: personaTs, [OUT_LIBRARY]: libraryTs, [OUT_ANSWERS]: answersTs } }
 }
 

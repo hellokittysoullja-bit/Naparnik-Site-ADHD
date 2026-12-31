@@ -42,7 +42,7 @@ const ANY = [
 export const isFeat = (p: string): boolean => {
   if (ROW.test(p) && !/(?<!\p{L})(?:не|ни|ничего|никак|опять|пропуск\p{L}*|проспал\p{L}*|опаздываю|сплю|лежу|плачу|болит|болею|устал\p{L}*|пью|ем|листаю|залипаю|сижу|одно\s+и\s+то\s+же)(?!\p{L})/u.test(p) && !/\?/.test(p)) return true
   if (/\?|(?<!\p{L})(?:не|ни|нифига|ничего|хотя|зато|но\s+(?:не|потом|опять)|опять|снова|как\s+(?:бы|же)|чтобы)(?!\p{L})/u.test(p)) return false
-  if (NOT_FEAT.test(p) || SAD.test(p)) return false
+  if (NOT_FEAT.test(p) || SAD.test(p) || /(?<!\p{L})(?:передумал|раздумал)\p{L}*/u.test(p)) return false
   if (WIN.test(p)) return true
   const rest = p.replace(FEAT, '')
   const first = words(rest).slice(0, 3)

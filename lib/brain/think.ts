@@ -39,7 +39,9 @@ const hash = (s: string) => {
   return (h >>> 0) / 4294967296
 }
 
-const HOW = /(?<!\p{L})(?:как|почему|зачем|что\s+(?:делать|такое|если|лучше|помогает|значит|со\s+мной)|чем|можно\s+ли|нужно\s+ли|стоит\s+ли|правда\s+ли|нормально\s+ли|это\s+нормально|сколько|какой|какие|какую|когда|бывает|откуда|норм\s+же|нормально\s+же|это\s+норм|правда\s+же)(?!\p{L})/u
+const HOW = /(?<!\p{L})(?:как|почему|зачем|что\s+(?:делать|такое|если|лучше|помогает|значит|со\s+мной)|чем|можно\s+ли|нужно\s+ли|стоит\s+ли|правда\s+ли|нормально\s+ли|это\s+нормально|сколько|какой|какие|какую|когда|бывает|откуда|не\s+(?:понял|поняла|понимаю|пойму|понимает)|норм\s+же|нормально\s+же|это\s+норм|правда\s+же)(?!\p{L})/u
+/** просят не сделать, а подсказать: «тему придумай», «посоветуй фильм» */
+const TELL = /(?<!\p{L})(?:придумай|посоветуй|подскажи|предложи|расскажи|объясни|назови)(?!\p{L})/u
 const MUST = /(?<!\p{L})(?:надо|нужно|пора|должен|должна|обещал\p{L}*|собираюсь|хочу|помоги|не\s+могу|никак|мне\s+бы|осталось|придется|задали|дедлайн|заставить|завтра|сегодня|вечером)(?!\p{L})/u
 /** «опаздываю всегда», «выхожу заранее и всё равно» — привычка, а не «бегу прямо сейчас» */
 const HABIT = /(?<!\p{L})(?:всегда|вечно|постоянно|каждый\s+(?:раз|день)|опять|снова|все\s+равно|почему|как\s+перестать|хронически|везде|куда\s+бы)(?!\p{L})/u
@@ -52,6 +54,8 @@ const WORDS = /^(?:(?:а|ну|и|так|ладно)\s+)*(?:(?:что|чо|че|�
 /** пропала работа, а не сломался компьютер: чинить уже нечего */
 const LOST_WORK = /(?<!\p{L})(?:стер(?:ло|ла|лось|лась|лся)?|пропал[аио]?|не\s+сохранил\p{L}*|слетел[аио]?|удалил\p{L}*|потерял\p{L}*)(?!\p{L}).{0,30}(?:работ|документ|файл|текст|отчет|диплом|курсов|реферат|час|правк|данн)|(?:работ|документ|файл|текст|отчет|диплом|курсов|реферат|правк|данн)\p{L}*\s+(?:пропал|стер|не\s+сохранил|слетел)/u
 const LAG = /(?<!\p{L})(?:лага\p{L}*|тормоз\p{L}*|греется|глючит|подвисает)(?!\p{L})/u
+const FAIL = /(?<!\p{L})(?:завалил\p{L}*|провалил\p{L}*|не\s+сдал\p{L}*|экзамен\p{L}*|зачет\p{L}*|сесси\p{L}*|пересдач\p{L}*|не\s+поступил\p{L}*)(?!\p{L})/u
+const DEATH = /умер\p{L}*|смерт\p{L}*|погиб\p{L}*|похорон\p{L}*|не\s+стало|развод\p{L}*|развел\p{L}*|бросил\p{L}*|ушел\s+от|ушла\s+от|уволил\p{L}*|рак(?!\p{L})|онколог\p{L}*|выкидыш/u
 const PLANT = /(?<!\p{L})(?:цвет(?:ы|ок|ов|ка|очек)|растени\p{L}*|фикус\p{L}*|кактус\p{L}*|рассад\p{L}*)(?!\p{L})/u
 
 /**
@@ -61,10 +65,14 @@ const PLANT = /(?<!\p{L})(?:цвет(?:ы|ок|ов|ка|очек)|растен�
 function missed(k: Talk, grave: ScriptedReply): boolean {
   const { p, said, t } = k
   if (grave.startStep) return false
-  if (grave.remind) return (KICK.test(p) && !timeIn(said)) || WORDS.test(p)
+  if (grave.remind) return (KICK.test(p) && !timeIn(said).length) || WORDS.test(p)
   if (/опазд/u.test(p) && HABIT.test(p)) return true
   if (LOST_WORK.test(p)) return true
   if (LAG.test(p) && !/ноут|комп|стираль|машин/u.test(p)) return true
+  // «завалил экзамен, всё зря»: это неудача, а не утрата, и для неё есть свой ответ
+  if (mournsIn(said) && !DEATH.test(p) && FAIL.test(p)) return true
+  // «разобрал полку, спина отваливается» посреди дела — просто устал, а не приступ
+  if ((t.deal || t.card) && /спин\p{L}*\s+отвалива/u.test(p)) return true
   return words(p).length <= 5 && mournsIn(said) && !PLANT.test(p) && PLANT.test(plain(`${t.about} ${t.deal?.title ?? ''}`))
 }
 
@@ -138,11 +146,17 @@ function heard(t: Thread, text: string) {
   t.told = [...t.told.slice(-9), cap(text)]
 }
 
+/** пояснение в скобках — шутка или оговорка: «кот мешает (настоящий, не ты)» */
+const aloud = (said: string) => {
+  const out = said.replace(/\([^)]*\)/gu, ' ').trim()
+  return words(out).length >= 2 ? out : said
+}
+
 /** поиск карточек и дел дорогой, а спрашивают о них в разных местах: считаем один раз на фразу */
 function talk(t: Thread, ask: Ask, said: string, p: string, pick: Talk['pick'], luck: number): Talk {
   let found: Found[] | null = null
   let deals: Deal[] | null = null
-  return { t, ask, said, p, pick, luck, found: () => (found ??= search(said)), deals: () => (deals ??= dealsIn(said)) }
+  return { t, ask, said, p, pick, luck, found: () => (found ??= search(aloud(said))), deals: () => (deals ??= dealsIn(said)) }
 }
 
 function answer(k: Talk, bot: boolean | 'here'): Reply {
@@ -214,6 +228,11 @@ function answer(k: Talk, bot: boolean | 'here'): Reply {
   const town = capital(said)
   if (town) return reply(town, 'fact')
 
+  // «кинь монетку»: решает монетка, а не карточка со словом «кино»
+  if (/монетк|(?:орел|орёл)\s+или\s+решк|решк\p{L}*\s+или\s+(?:орел|орёл)/u.test(p)) {
+    const coin = choose(said, k.luck)
+    if (coin) return reply(coin.text, 'chat')
+  }
   // «что нового в мире», «переведи фразу»: этого в карточках нет, как бы ни совпали слова
   const far = outside(said, pick)
   if (far) return reply(far, 'unknown')
@@ -224,7 +243,7 @@ function answer(k: Talk, bot: boolean | 'here'): Reply {
   // посреди дела короткая реплика почти всегда о нём: чужую карточку берём, только если совпала вся фраза
   const inside = (t.deal !== null || t.card !== null) && words(p).length <= 6
   // приложение, болтовня, справочник: свои точные слова, с делами и чувствами их не путают
-  if (sure && top.card.part && top.whole) return takeCard(k, top.card)
+  if (sure && top.card.part && top.whole && !(MUST.test(p) && !HOW.test(p) && k.deals().some((d) => d.from !== 'general'))) return takeCard(k, top.card)
 
   const deals = k.deals()
   const real = deals.filter((d) => d.from !== 'general')
@@ -245,18 +264,20 @@ function answer(k: Talk, bot: boolean | 'here'): Reply {
   if (well && !(sure && !/^(?:pohv|chat)/u.test(top.card.id))) return well
 
   // дело или вопрос: вопросительная фраза с похожей карточкой — вопрос, остальное — дело
-  const asks = HOW.test(p) || /\?\s*$/.test(said)
+  const asks = HOW.test(p) || TELL.test(p) || /\?\s*$/.test(said)
   if (real.length) {
     const must = MUST.test(p)
     const lean = !asks || (must && !(top && top.score >= GOOD))
     if (real.length > 1 && !(sure && asks)) return dealsReply(k, real)
     // карточка подошла только к куску («а сил нет»), а дело названо рядом: берёмся за дело, о силах скажет начало ответа
-    const card = sure && !must && (top.whole || !lean)
+    const card = sure && ((!must && (top.whole || !lean)) || (real[0].loose === true && top.whole))
     if (real.length === 1 && ((lean && !card) || TOGETHER.test(p))) return takeDeal(k, real[0])
-  }
+  } else if (deals.length === 1 && TOGETHER.test(p)) return takeDeal(k, deals[0])
   const theme = found.length ? themeIn(found) : null
   const kin = theme !== null && top !== null && themeOf(top.card) === theme.theme && theme.share >= 0.5
-  if (top && (inside ? sure : top.score >= GOOD || (top.score >= WEAK && kin && top.mass >= 1.5))) return takeCard(k, top.card)
+  // одна карточка заметно лучше всех остальных: ей верим и пониже порога
+  const alone = top !== null && top.score >= 0.5 && top.mass >= 3 && top.score - (found[1]?.score ?? 0) >= 0.15
+  if (top && (inside ? sure : alone || top.score >= GOOD || (top.score >= WEAK && kin && top.mass >= 1.5))) return takeCard(k, top.card)
   // «чай или кофе», «выбери: кино или прогулка»
   const choice = choose(said, k.luck)
   if (choice) return reply(choice.text, 'chat')

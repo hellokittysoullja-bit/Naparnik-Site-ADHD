@@ -23,6 +23,10 @@ export type Thread = {
   theme: string | null
   /** маленькое действие из подсказки («поставь будильник»): «да» и «сделал» — про него, а не про шаг дела */
   hint: { text: string; minutes: number } | null
+  /** только что сделано маленькое действие из совета: «и что теперь» — про следующее, а не про тот же совет */
+  did: boolean
+  /** ход, на котором взялись за дело */
+  since: number
   /** фраза, с которой началась тема: «в гараже бардак» — по ней узнаются подсказки внутри дела */
   about: string
   draft: Draft | null
@@ -37,7 +41,7 @@ export type Thread = {
   said: Record<string, number>
   turn: number
 }
-export const fresh = (): Thread => ({ deal: null, at: 0, shelf: [], list: [], offer: null, card: null, tried: 0, theme: null, hint: null, about: '', draft: null, topic: '', game: null, lastCat: '', lastKind: null, told: [], said: {}, turn: 0 })
+export const fresh = (): Thread => ({ deal: null, at: 0, shelf: [], list: [], offer: null, card: null, tried: 0, theme: null, hint: null, did: false, since: 0, about: '', draft: null, topic: '', game: null, lastCat: '', lastKind: null, told: [], said: {}, turn: 0 })
 
 export type Talk = {
   t: Thread

@@ -1,4 +1,4 @@
-import { plural, small } from './text'
+import { gist, plural, small } from './text'
 import { planFor, type Deal } from './deal'
 import type { Talk } from './thread'
 import type { Reply } from './types'
@@ -21,13 +21,14 @@ const TINY = r(
 /** крошечные дела из базы: каждое кончается за несколько минут и видно глазами */
 const TINIES = ['Вынести мусор', 'Полить цветы', 'Заправить кровать', 'Проветрить комнату', 'Протереть стол', 'Разобрать сумку', 'Помыть раковину', 'Почистить обувь', 'Удалить лишние фото']
 
-export function tiny(k: Talk): Reply | null {
-  if (!TINY.test(k.p)) return null
+/** other — слова дела, от которого отказались: его не предлагаем снова */
+export function tiny(k: Talk, other?: ReadonlySet<string>): Reply | null {
+  if (!other && !TINY.test(k.p)) return null
   const start = Math.floor(k.luck * TINIES.length)
   const three: Deal[] = []
   for (let i = 0; i < TINIES.length && three.length < 3; i++) {
     const title = TINIES[(start + i * 2) % TINIES.length]
-    const plan = three.some((d) => d.title === title) ? null : planFor(title)
+    const plan = three.some((d) => d.title === title) || (other && gist(title).some((g) => other.has(g))) ? null : planFor(title)
     if (plan) three.push({ title, ...plan })
   }
   if (three.length < 3) return null

@@ -6,7 +6,7 @@ import { isInfinitive, isPast } from '@/lib/infinitive'
 import { knowsVerb } from '@/lib/simple-plan'
 import { urgentPlan } from '@/lib/urgent'
 import { runsIn } from '@/lib/when'
-import { situations } from './situation'
+import { hobbyIn, situations } from './situation'
 import { cap, plain, words } from './text'
 
 /**
@@ -20,6 +20,8 @@ export type Deal = {
   title: string
   steps: DealStep[]
   from: 'base' | 'urgent' | 'danger' | 'simple' | 'general'
+  /** названо без глагола («реферат», «собеседование»): уверенная карточка про это же важнее */
+  loose?: true
   /** «в 10», «завтра» — как сказано */
   when?: string
   /** начало этого времени в минутах от полуночи, если названо: по нему дела встают в очередь */
@@ -150,6 +152,8 @@ function startOnly(text: string): string {
 
 /** рядом с инфинитивом это значит «не делаю» или выбор */
 const STATE = /^(?:жалко|нечего|некуда|некому|некогда|невозможно|нельзя|бесполезно|или|надоело|перестал[аи]?|бросил[аи]?|запрещено|противно|бессмысленно|вредно|полезно|можно|люблю|обожаю|ненавижу|умею|могу|забываю|теряю|бросаю|откладываю|помогает|помогают|мешает|мешают|норм)$/u
+/** «опять слился с тренировки», «не успела сдать проект»: рассказ о том, что не вышло, а не новое дело */
+const MISSED = /(?<!\p{L})(?:слил(?:ся|ась)|сорвал(?:ся|ась)|прогулял\p{L}*|пропустил\p{L}*|профукал\p{L}*|проспал\p{L}*|забил[аи]?\s+на|не\s+(?:успел|смог|дош[её]л|дошла|стал|вышло|получилось|удалось|сделал|сдал|пош[её]л|пошла)\p{L}*)(?!\p{L})/u
 const VERB_ALONE = /^(?:не\s+)?\p{L}+$/u
 const NOT_DEAL = /^(?:ебать|идти|звать|ругать|убить|спеть|петь|вести|благодарить|начинать|продолжать|деть|съесть|тянуть|копить|терять|ставить|зажечь|уснуть|заснуть|спать|встать|вставать|проснуться|начать|начинать|собраться|сосредоточиться|взяться|приступить|сделать|делать|жить|терпеть|плакать|успокоиться|расслабиться|сойти|понять|знать|быть|стать|думать|говорить|болтать|поговорить|поболтать|пообщаться|молчать|забыть|вспомнить|помнить|справиться|дожить|выжить|уйти|исчезнуть|сдохнуть|умереть|перестать|бросить|хватить|смочь|уметь|успеть|попробовать|вылезти|вылезать|отлипнуть|оторваться|отвлечься|играть|существовать|думать|мечтать|страдать|орать|кричать|реветь|ругаться|бесить|достать|выносить|ответить|спросить|рассказать|объяснить|узнать|казаться|бояться|сидеть|лежать|ждать|хотеть|мочь|остаться|забить|послать|верить|любить|смотреть|слушать|видеть|посмотреть|заставить|заставлять|посоветовать|подсказать|помочь|сказать|прокрастинировать|откладывать|отвлекаться|опаздывать|опоздать|устать|уставать|злиться|волноваться|переживать|нервничать)$/u
 /** с предметом эти глаголы — всё-таки дело: «посмотреть кран», «ответить бабушке» */
@@ -174,6 +178,7 @@ export function dealOf(piece: string, said = piece): Deal | null {
   // «выкидывать вещи жалко», «класть нечего туда», «поспать или доделать», «рисовать перестала» — о себе, а не дело
   if ([second, ...others].some((w) => STATE.test(w)) || others.concat(second).some((w) => isPast(w) && !/^(?:стекл|весл|чучел|одеял|покрывал)/u.test(w))) return null
   if (nameless(title) && !blankTitle(title)) return null
+  if (MISSED.test(plain(said)) && !NEED.test(plain(said))) return null
   if (complains(title) || isFeeling(title)) return null
   const verb = isInfinitive(first)
   // «не могу выбрать, с какой задачи начать» — вопрос, а не дело
@@ -181,7 +186,7 @@ export function dealOf(piece: string, said = piece): Deal | null {
   if (verb) {
     if (NOT_DEAL.test(first) && !(WITH_OBJECT.test(first) && second)) return null
     // один глагол: «поесть» — дело, а «обещала себе готовить», «кот мешает работать» — рассказ
-    if (VERB_ALONE.test(title) && (!exactTitle(title) || (words(plain(said)).length > 4 && !NEED.test(plain(said))))) return null
+    if (VERB_ALONE.test(title) && (/меша[ею]т|не\s+да[её]т|не\s+дают|отвлека[ею]т/u.test(plain(said)) || !exactTitle(title) || (words(plain(said)).length > 4 && !NEED.test(plain(said))))) return null
     // «а убирать мне», «делать это всё»
     if (/^(?:мне|тебе|ему|ей|им|нам|вам)$/u.test(second) && wordList(title).length < 3) return null
     if (/^(?:что-то|чего-то|что-нибудь|чего-нибудь|что|оно|это|его|её|их)$/u.test(second) && wordList(title).length < 3) return null
@@ -203,7 +208,7 @@ export function dealOf(piece: string, said = piece): Deal | null {
   }
   const plan = planFor(title)
   if (!plan || !plan.steps.length) return null
-  return { title, steps: plan.steps, from: plan.from, when: time.when, at: time.at }
+  return { title, steps: plan.steps, from: plan.from, ...(verb ? {} : { loose: true as const }), when: time.when, at: time.at }
 }
 
 /** «помой за меня посуду» → «помой посуду»: просьбу к коту читаем как своё дело */
@@ -211,6 +216,7 @@ const unwrap = (said: string) =>
   said
     .replace(new RegExp(FOR_ME.source, 'giu'), ' ')
     .replace(DODGE, ' ')
+    .replace(/\([^)]*\)/gu, ' ')
     .replace(/(?<!\p{L})(?:напомни(?:\s+мне)?|пожалуйста|плиз|котик|кот|слушай|короче|типа|блин|блять|бля|сука|нахуй|нахер)(?!\p{L})/giu, ' ')
     .replace(/\s+/g, ' ')
     .trim()
@@ -222,12 +228,26 @@ const IMPERATIVE: Readonly<Record<string, string>> = {
 /** «разбей мне уборку», «разломай на шаги отчёт»: просьба разбить — само дело то, что после неё */
 const BREAK = /^(?:(?:а|ну|кот\p{L}*|давай|можешь|пожалуйста|помоги)[\s,]+)*(?:разбей|разбить|разломай|раздроби|раздели|разложи|распиши|покроши)(?:\s+(?:мне|пожалуйста|плиз|на\s+(?:шаги|кусочки|части|этапы|мелкие\s+шаги)|дело|задачу|задание|вот\s+это|это))*[\s,:-]+/iu
 
+/** обращения: «деточка, хочу разобрать шкаф» */
+const DEAR = /^(?:(?:ну|ой|эй|слушай|привет|а|и)[\s,]+)*(?:деточка|милый|милая|дружок|друг|дружище|солнышко|зайка|зая|братан|бро|чувак|кот[а-яё]*|мурзик|барсик|рыжий|малыш|дорогой|родной|товарищ)[\s,!.]+/iu
+/** предмет раньше глагола: «пока я буду налоги разбирать», «про цветы, пересадить надо» → глагол вперёд */
+const ABOUT = /(?:давай\s+)?(?:лучше\s+)?(?:про|насч[её]т|по\s+поводу)\s+(\p{L}{3,}(?:\s+\p{L}{3,})?)[\s,]+(?:их\s+|его\s+|е[её]\s+)?(\p{L}+(?:ть|ти|чь))(?:\s+(?:надо|нужно|пора|хочу))?(?!\p{L})/iu
+const WHILE = /пока\s+(?:я\s+)?(?:буду\s+|сяду\s+|начну\s+)?((?:\p{L}{3,}\s+){1,2})(\p{L}+(?:ать|ять|ить|еть|ыть|оть|уть|ти|чь))(?!\p{L})/iu
+function turned(said: string): string {
+  const text = said.replace(DEAR, '')
+  const m = ABOUT.exec(text) ?? WHILE.exec(text)
+  return m && isInfinitive(lower(m[2])) && !isInfinitive(lower(m[1].trim().split(/\s+/)[0])) ? `${m[2]} ${m[1].trim()}` : text
+}
+
 /** Все дела фразы по порядку. Пусто — человек говорил не о делах */
 export function dealsIn(said: string): Deal[] {
-  let text = unwrap(said).replace(BREAK, '')
+  let text = turned(unwrap(said).replace(BREAK, ''))
   const first = lower(text.split(/\s+/)[0] ?? '')
   if (IMPERATIVE[first]) text = text.replace(/^\S+(?:\s+мне)?/u, IMPERATIVE[first])
   const out: Deal[] = []
+  const hobby = hobbyIn(text)
+  const again = hobby ? planFor(hobby) : null
+  if (hobby && again) return [{ title: hobby, steps: again.steps, from: again.from, ...clock(text) }]
   for (const item of compileReply({ text }).items.slice(0, 10)) {
     for (const piece of splitVerbs(item)) {
       const d = dealOf(piece, text)
@@ -238,7 +258,7 @@ export function dealsIn(said: string): Deal[] {
   // глагола нет, а дело есть: «гора посуды», «в аптеку и на почту», «реферат по биологии»
   for (const title of situations(text)) {
     const plan = planFor(title)
-    if (plan?.steps.length) out.push({ title, steps: plan.steps, from: plan.from, ...clock(text) })
+    if (plan?.steps.length) out.push({ title, steps: plan.steps, from: plan.from, loose: true, ...clock(text) })
   }
   return out
 }

@@ -1,4 +1,4 @@
-import { THEMES } from './answers.generated'
+import { THEMES, WHY } from './answers.generated'
 import { minutesOf, wantsOther, type Deal } from './deal'
 import type { Card } from './find'
 import { themeOf, type Talk } from './thread'
@@ -98,6 +98,11 @@ export function cardReply(k: Talk, c: Card, text?: string): Reply {
   return { text: fill(line, k.ask), kind, key: c.id, ...step }
 }
 
+/** есть ли у карточки что-то, чего кот ещё не говорил */
+export const unsaid = (k: Talk, c: Card): boolean => [...c.say, ...(c.other ?? []), c.next, c.why].some((x) => x && !k.t.told.includes(cap(fill(x, k.ask))))
+/** «почему?»: своё объяснение карточки, а нет его — объяснение темы */
+export const whyOf = (c: Card): string | undefined => c.why ?? WHY[themeOf(c) ?? '']
+
 /** Понятно только, о чём речь: ответ по теме и один вопрос */
 export function themeReply(k: Talk, theme: string): Reply | null {
   const list = THEMES[theme]
@@ -112,6 +117,7 @@ export function takeDeal(k: Talk, d: Deal): Reply {
   if (t.deal && t.deal.title !== d.title) t.shelf = [{ deal: t.deal, at: t.at }, ...t.shelf.filter((x) => x.deal.title !== d.title)].slice(0, 6)
   t.deal = d
   t.at = 0
+  t.since = t.turn
   t.card = t.offer = t.draft = t.theme = t.hint = null
   t.about = k.said
   return dealReply(k, d)
