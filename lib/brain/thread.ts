@@ -79,11 +79,14 @@ export type Talk = {
 
 type Shelves = { all: Shelf; aside: Shelf; /** карточки с ключами: точный поиск */ keyed: readonly Card[]; keys: Keys }
 let shelves: Shelves | null = null
+/** Слова экрана: о чём вопрос, они не решают. «Где тут кнопка паузы, найти не могу» — вопрос о паузе */
+const SCREEN =
+  'приложен* программ* прога сайт* кнопк* экран* тут здесь там телефон* нажат* нажал* нажим* жать жму жми ткнуть ткнул* тыкать найти нахо* найд* искать ищу открыт* открыв* открой посмотр* глянуть гляну глянь увид* видно показать покажи сдела* делать делает делаю дело дела дел делу деле делами постав* ставит* включ* включи меню вкладк* фокус* таймер* сесси* задач* ты вы у тебя тебе вас вам ваш* мне меня мной я мой моя мои мое моих моего свой свои свое свою своих своего как где куда что можно ли если чтобы чтоб хочу хочется надо нужно могу можешь умеешь буду будет будут есть нет это этот эту этого этом все весь еще уже только просто сразу сам само всегда каждый раз раза самый другой другое другую потом сейчас сегодня вообще зачем почему какой какая какие какое кто кот кота коту котом напарник* один одно одну пожалуйста а и но или то там для на в с из за от до по при про об о бы же ну'.split(' ')
 const shelvesOf = (cards: readonly Card[]): Shelves => {
   const keyed = cards.filter((c) => c.keys)
   // карточку без живых формулировок узнают только по ключам: по словам ответа её искать нельзя
   const asked = cards.filter((c) => c.ask.length)
-  return { all: shelfOf(asked.filter((c) => c.part !== 'aside')), aside: shelfOf(asked.filter((c) => c.about?.length)), keyed, keys: keysOf(keyed.map((c) => ({ keys: c.keys, near: c.near, exact: c.part === 'chat' }))) }
+  return { all: shelfOf(asked.filter((c) => c.part !== 'aside')), aside: shelfOf(asked.filter((c) => c.about?.length)), keyed, keys: keysOf(keyed.map((c) => ({ keys: c.keys, near: c.part === 'app' ? [...(c.near ?? []), ...SCREEN] : c.near, exact: c.part === 'chat' || c.part === 'app' }))) }
 }
 /** Полки собираются один раз, при первом вопросе (или заранее — `warm`) */
 export const shelfOfAll = () => (shelves ??= shelvesOf(ANSWERS))

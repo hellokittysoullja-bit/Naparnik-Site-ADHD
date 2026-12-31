@@ -204,13 +204,16 @@ const NOISE = new Set('а и но да же ли бы б ну вот это ко
  * «Не», «себя», «ты» сами темы не несут, но «злюсь на себя» и «злюсь» — разные вопросы (31.12, замер: без них поиск
  * понимал на 5 % меньше незнакомых формулировок)
  */
-export function tokens(text: string): string[] {
-  const out: string[] = []
+export const tokens = (text: string): string[] => [...told(text).keys()]
+
+/** То же, и рядом слово как написано: по нему видно, опечатка это или другое настоящее слово */
+export function told(text: string): Map<string, string> {
+  const out = new Map<string, string>()
   for (const raw of words(text)) {
     const w = read(raw)
     if (NOISE.has(w)) continue
     const s = EMPTY.has(w) ? `·${w}` : same(stem(w))
-    if (!out.includes(s)) out.push(s)
+    if (!out.has(s)) out.set(s, w)
   }
   return out
 }

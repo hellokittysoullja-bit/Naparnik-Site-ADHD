@@ -245,6 +245,8 @@ function exactly(k: Talk): (() => Reply) | null {
   const card = keyed[hit.row]
   // слово в слово вопрос другой карточки: у неё ответ точнее, чем у признаков
   if (k.close()[0]?.score >= 0.985 && k.close()[0].card !== card && k.found()[0] === k.close()[0]) return null
+  // «где закрыть кредит», «продлить страховку»: лишнее слово — предмет из жизни, значит, речь не о приложении
+  if (card.part === 'app' && hit.left.length && k.deals().some((d) => d.from !== 'general' && d.from !== 'simple')) return null
   return () => takeCard(k, card)
 }
 

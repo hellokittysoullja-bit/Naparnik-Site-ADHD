@@ -1,4 +1,5 @@
 import { aimFits, type Aim, type Ask, type Heard, type Word } from './heard'
+import { isReal } from './real'
 import { isWeak, near, same, stem } from './text'
 
 /**
@@ -32,13 +33,15 @@ export const item = (raw: string, exact = false, names?: ReadonlySet<string>): I
   return t.endsWith('*') ? { raw: t, stem: t.slice(0, -1), head: true } : exact ? { raw: t, stem: t, head: false, only: true } : { raw: t, stem: same(stem(t)), head: false }
 }
 const NUMBER = /^(?:\d+(?:[.,:]\d+)?|од(?:ин|на)|два|две|три|четыре|пять|шесть|семь|восемь|девять|десять|двадцать|тридцать|сорок|полтора|пару|сто|тысяч\p{L}*)$/u
+/** опечатка: слова нет в словаре, а от ключа оно в одной букве. «Начать» — не «нажать» с ошибкой */
+const slip = (key: string, part: string, w: Word) => near(key, part, 1) && !isReal(w.raw)
 /** «уголь» и «угол», «мель» и «мел»: разница в одном мягком знаке — разные слова */
 const soft = (a: string, b: string) => a !== b && a.replace(/ь$/u, '') === b.replace(/ь$/u, '')
 export const hits = (it: Item, w: Word): boolean =>
   !it.head && soft(it.raw, w.raw) ? false :
   it.number ? NUMBER.test(w.raw) :
-  it.name ? (w.raw.startsWith(it.stem) && w.raw.length <= it.stem.length + 3) || (it.stem.length >= 6 && w.raw.length >= 5 && !w.soft && Math.abs(w.raw.length - it.stem.length) <= 3 && near(it.stem, w.raw.slice(0, it.stem.length), 1)) :
-  it.only ? it.stem === w.raw || (it.stem.length >= 6 && w.raw.length >= 5 && !w.soft && near(it.stem, w.raw, 1)) : it.head ? w.raw.startsWith(it.stem) || (it.stem.length >= 6 && w.raw.length >= it.stem.length && near(it.stem, w.raw.slice(0, it.stem.length), 1)) : it.stem === w.stem || it.stem === w.raw || (it.stem.length >= 6 && w.stem.length >= 5 && !w.soft && near(it.stem, w.stem, 1))
+  it.name ? (w.raw.startsWith(it.stem) && w.raw.length <= it.stem.length + 3) || (it.stem.length >= 6 && w.raw.length >= 5 && !w.soft && Math.abs(w.raw.length - it.stem.length) <= 3 && slip(it.stem, w.raw.slice(0, it.stem.length), w)) :
+  it.only ? it.stem === w.raw || (it.stem.length >= 6 && w.raw.length >= 5 && !w.soft && slip(it.stem, w.raw, w)) : it.head ? w.raw.startsWith(it.stem) || (it.stem.length >= 6 && w.raw.length >= it.stem.length && slip(it.stem, w.raw.slice(0, it.stem.length), w)) : it.stem === w.stem || it.stem === w.raw || (it.stem.length >= 6 && w.stem.length >= 5 && !w.soft && slip(it.stem, w.stem, w))
 
 function parse(text: string, exact: boolean, names?: ReadonlySet<string>): Pattern[] {
   return text

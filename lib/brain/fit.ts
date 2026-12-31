@@ -110,7 +110,9 @@ export function trusted(card: Card, x: Fit, h: Heard, score: number): boolean {
     case 'chat':
       return heavy <= 2 ? x.left.length === 0 && (x.extra.length === 0 || x.like >= 0.7) : x.cover >= 0.6 && x.like >= 0.55 && x.extra.length <= 1
     case 'app':
-      return x.like >= 0.55 && (x.left.length === 0 || x.cover >= 0.66) && (x.extra.length === 0 || x.like >= 0.72)
+      // у вопросов о приложении есть ключи (keys.ts), а по похожести верим почти дословным: «удалить себя из чатов» — не
+      // «удалить чат», «поменять место работы» — не «поменять дела местами»
+      return score >= 0.93 && x.ask && x.left.length === 0 && x.extra.length === 0
     default:
       // рассказ о себе из восьми слов и длиннее: своих слов много, а беда та же
       if (h.list.length >= 8) return x.like >= 0.28 || x.cover >= 0.5
