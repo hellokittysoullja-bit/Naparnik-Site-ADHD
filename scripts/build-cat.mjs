@@ -495,14 +495,15 @@ export function buildCat(root = ROOT) {
   const whys = Object.fromEntries(answers.filter((a) => a.part === 'theme' && a.why).map((a) => [a.id, a.why]))
   // вопросы лежат рядом с вопросами, ответы с ответами: так файл для телефона сжимается на 9 КБ лучше (31.12)
   const plain = answers.filter((a) => a.part !== 'theme')
-  const column = (name, of) => `const ${name} = (\n${plain.map((a) => `  ${JSON.stringify(`${of(a).join('|')}\n`)} +\n`).join('')}  ''\n).split('\\n')\n\n`
+  // списком, а не одной строкой через «+»: на тысяче слагаемых разбор кода у линтера падал (31.12)
+  const column = (name, of) => `const ${name}: readonly string[] = [\n${plain.map((a) => `  ${JSON.stringify(of(a))},\n`).join('')}]\n\n`
   const answersTs =
     HEADER +
     "import type { Card } from './find'\n\n" +
-    column('ASK', (a) => freshAsks(a.ask)) +
-    column('SAY', (a) => a.say) +
+    column('ASK', (a) => freshAsks(a.ask).join('|')) +
+    column('SAY', (a) => a.say.join('|')) +
     // название и раздел тоже столбцом: «id:», «part:» на каждой из сотен карточек весили лишнее
-    `const ID = (\n${plain.map((c) => `  ${JSON.stringify(`${c.id}${c.part ? ` ${c.part}` : ''}\n`)} +\n`).join('')}  '').split('\\n')\n\n` +
+    column('ID', (c) => `${c.id}${c.part ? ` ${c.part}` : ''}`) +
     `const MORE: readonly (Partial<Card> | 0)[] = [\n${plain.map((c) => `  ${more(c)},\n`).join('')}]\n\n` +
     `export const ANSWERS: readonly Card[] = MORE.map((more, i) => {\n  const [id, part] = ID[i].split(' ')\n  return { id, ...(part ? { part: part as Card['part'] } : {}), ask: ASK[i] ? ASK[i].split('|') : [], say: SAY[i].split('|'), ...(more || {}) }\n})\n\n` +
     `/** начало названия карточек → что сказать, когда понятна только тема */\nexport const THEMES: Readonly<Record<string, readonly string[]>> = ${JSON.stringify(themes, null, 1)}\n\n` +

@@ -11,11 +11,15 @@ OFF = {
 ON = {
     'Съездить на шиномонтаж': ['Шиномонтаж', 'Доехать до шиномонтажа', 'Заехать на шиномонтаж', 'Сгонять на шиномонтаж'],
     'Отнести обувь в ремонт': ['Отнести сапоги в ремонт', 'Сапоги в ремонт'],
+    'Зарядить аккумулятор': ['Зарядить акум', 'Зарядить аккум', 'Зарядить акб', 'Поставить аккумулятор на зарядку', 'Поставить акум на зарядку'],
 }
 s = open(F, encoding='utf8').read()
 def line(t):
+    global s
     m = re.search(r'^  ' + re.escape(json.dumps(t, ensure_ascii=False)) + r': (\[.*\]),$', s, re.M)
-    if not m: raise SystemExit('нет дела: ' + t)
+    if not m:  # у дела синонимов ещё не было
+        i = s.rindex('\n}'); s = s[:i] + f'\n  {json.dumps(t, ensure_ascii=False)}: [],' + s[i:]
+        return line(t)
     return m
 def put(t, names):
     global s

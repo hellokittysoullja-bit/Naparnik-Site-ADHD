@@ -1,5 +1,6 @@
 import { CARE, careText, type CareKey } from '@/lib/care-lines'
 import type { UrgentPlan } from '@/lib/urgent'
+import { thanks } from './small'
 import { cap, words } from './text'
 import { fromBook, idleOf } from './inside'
 import { shelveDeal, startCard, stepWords } from './reply'
@@ -25,7 +26,7 @@ export const hotNow = (k: Talk): Hot | null => (k.t.hot && k.t.turn - k.t.hot.at
 
 /** родственные случаи читают одну страницу: укус клеща — не укус собаки, а царапина кошки — почти он */
 const KIN: Readonly<Record<string, string>> = { scratch: 'bite', biteAny: 'bite', kidFever: 'fever', stolenRide: 'stolen', hacked: 'scam', missed: 'late', gadget: 'wetGadget' }
-const OWN_PAGE = new Set(['life', 'harm', '103', 'горе', 'увольнение', 'расставание', 'травля'])
+const OWN_PAGE = new Set(['life', 'friend', 'harm', '103', 'горе', 'увольнение', 'расставание', 'травля'])
 const pages = ({ kind, key }: Hot): string[] =>
   kind === 'care' ? [`после ${key}`, ...(OWN_PAGE.has(key) ? [] : ['после беда'])] : [`после ${key}`, ...(KIN[key] ? [`после ${KIN[key]}`] : []), kind === 'body' ? 'после боль' : 'после срочное']
 
@@ -68,6 +69,7 @@ export function after(k: Talk): Reply | null {
 /** Ничего не узналось, а речь ещё о беде: честно и бережно, без «это дело или вопрос?» */
 export function stay(k: Talk): Reply | null {
   const hot = hotNow(k)
+  if (hot && thanks(k.said)) return { text: 'Я *рядом*. Приходи в любое время, хоть молча.', kind: 'feel', key: `posle-${hot.key}` }
   const text = hot && idleOf(k, pages(hot))
   return text ? { text, kind: hot.kind === 'care' ? 'feel' : 'step', key: `posle-${hot.key}` } : null
 }

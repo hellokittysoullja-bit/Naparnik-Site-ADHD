@@ -90,6 +90,19 @@ export function fitOf(shelf: Shelf, card: Card, h: Heard): Fit {
   return { left, cover: all ? got / all : 1, ...best }
 }
 
+/**
+ * «как обновить аватарку», «сколько стоит подписка на яндекс», «удалить бородавку»: глагол как у приложения, а предмет чужой.
+ * Карточке о приложении, которую подсказал один смысл, верим, только когда все слова человека — из словаря таких карточек
+ */
+const appWords = new WeakMap<Shelf, ReadonlySet<string>>()
+export function aboutApp(shelf: Shelf, card: Card, h: Heard): boolean {
+  let all = appWords.get(shelf)
+  if (!all) appWords.set(shelf, (all = new Set(shelf.rows.filter((r) => r.card.part === 'app').flatMap((r) => phrases(shelf, r.card).flatMap((p) => p.all)))))
+  const own = all
+  const alien = h.list.filter((w) => !w.soft && !isWeak(w.stem) && !own.has(w.stem) && !own.has(readAs(shelf, w.raw)[0] ?? w.stem))
+  return alien.length === 0 && fitOf(shelf, card, h).left.length <= 1
+}
+
 /** «…, а …», «… но …»: куски длинной фразы, каждый — со своим смыслом */
 export function clauses(said: string): Heard[] {
   const list = said.split(/[,.;!\n]+|\s(?:а|но|и|потому\s+что|хотя)\s/iu).map((x) => x.trim()).filter((x) => x.split(/\s+/).length > 1)

@@ -794,6 +794,8 @@ export function compile(text: string): string[] {
    * «Погладить рубашку» (lib/ai/agents/unwrap.ts — те же правила, что у разбивки). День остаётся в записи
    */
   function deedIn(s: string): string | null {
+    // «почему не работает принтер» — вопрос, а не «починить принтер»: слово «почему» осталось бы за бортом
+    if (/^(?:почему|зачем|отчего|с\s+чего\s+бы)(?!\p{L})/iu.test(s.trim())) return null
     const when = (s.match(TOKENS) ?? []).join(' ')
     const inside = unwrap(s.replace(TOKENS, ' ').replace(/\s+/g, ' ').trim())
     if (!inside || inside.self) return null

@@ -174,7 +174,7 @@ function peel(text: string, list: readonly Rule[], end = false): { rest: string;
 }
 
 const INFINITIVE = /(?:ть|ти|чь)(?:ся)?$/
-const infinitive = (w: string) => [...lemmas(w)].find((l) => INFINITIVE.test(l))
+const infinitive = (w: string) => [...lemmas(w), ...(INSIDE.actions().forms.get(w) ?? [])].find((l) => INFINITIVE.test(l))
 /** «помыта» → «помыть», «оплачен» → «оплатить», «погружен» → «погрузить»: чередования по одному, верное узнаёт словарь */
 function ofParticiple(w: string): string | undefined {
   const m = w.match(/^(.+?)(?:(т)|([ая]н)|([е]н))(?:а|о|ы|н(?:ый|ая|ое|ые|ую|ого|ой|ых))?$/)
@@ -220,6 +220,11 @@ function ofState(ws: readonly string[], flat: string): string[] {
   }
   return []
 }
+/** «никак не довяжу», «всё не разберу», «до сих пор не оформлю»: дело стоит */
+const STUCK = /(?:^| )(?:никак|все|до сих пор|опять|снова|который (?:день|месяц|год)|\p{L}+ (?:день|месяц|год|неделю) (?:уже )?не)(?: |$)/u
+const WILL = /^(?:(?:до|за|с|со|по|вы|раз|рас|от|о|об|обо|на|при|у|пере|про|из|ис|воз|вос|вс|в|во|под|подо)[а-я]{2,}|купл|начн|брош|ляг|сяд|реш|конч)[ую](?:сь)?$/
+const BODY = /(?:^| )(?:болит|болят|чешется|чешутся|ноет|колет|тошнит|кружится|немеет|опухл[аои]?|температур[аы])(?: |$)/
+const STATE_OF_MIND = /^(?:поним|пойму|помню|знаю|хочу|смогу|сумею|успе|увер|соображу|соображ|представл|предполаг|перенош|выношу|справл|соглас|сплю|обижаю|сожал|страдаю|собира|собер|осмел|реш|осил|вынес|выдерж|пережив|дожив|помогу|потяну|вывожу|вывезу|спорю|скажу|скрою|отрица)/
 const PASSING = new Set('я так и до сих пор все всё еще ещё уже опять снова никак просто реально блин ну вот вообще мы у меня нас меня наконец'.split(' '))
 const NO_DEED = /^(?:был|была|было|были|хватило|хватил|мог|могла|могли|смог|смогла|смогли|успел|успела|успели|хотел|хотела|хотели|знал|знала|понял|поняла|спал|спала|ел|ела|жил|жила|любил|любила)$/
 const DIRTY = /^(?:грязн|засран|загажен|заляпан|запачкан|немыт|пыльн|липк|жирн|сальн|вонюч|заплесневел|заросш|закопчен)/
@@ -253,7 +258,7 @@ function plainly(task: string): { deeds: string[]; sure?: string } {
     else join('покормить', form(3))
   }
   // «не знаю, что надеть», «не придумала, что подарить маме», «не могу решить, куда поехать»: само дело — решить
-  const open = flat.match(UNSURE)
+  const open = BODY.test(flat) ? null : flat.match(UNSURE)
   if (open) for (const act of ['решить,', 'придумать,', 'выбрать,']) join(act, said.slice(open[0].split(' ').length - 1).join(' '))
   // «помой за собой тарелку»; «анализ стихотворения Блока»
   const mine = flat.search(/(?<= )за собой(?: |$)/)
@@ -261,6 +266,8 @@ function plainly(task: string): { deeds: string[]; sure?: string } {
   const study = ws.findIndex((w) => w === 'анализ' || w === 'разбор')
   const text = study >= 0 && study < 2 && !/^(?:кров|моч|кал|на$|щитовид|гормон)/.test(ws[study + 1] ?? '') ? thingAt(said, ws, study + 1) : null
   if (text) join('проанализировать', text.name, said.slice(text.to).join(' '))
+  // «в холодосе что-то сдохло»: что именно — неизвестно, а дело понятно
+  if (/(?:^| )(?:в|из) холод(?:ильник|ос)[а-я]*(?: |$)/.test(flat) && /(?:сдохл|протух|воня|тухл|сгнил|испорт|пахнет|смердит|завонял)/.test(flat)) for (const act of ['разобрать холодильник', 'помыть холодильник']) join(act)
   // «ответить, пока не остыл»: действие уже названо
   if (out.length || ws.some((w) => w.length > 3 && isInfinitive(w))) return { deeds: out, sure: who || open ? out[0] : undefined }
   const not = ws.indexOf('не')
@@ -268,7 +275,8 @@ function plainly(task: string): { deeds: string[]; sure?: string } {
   const rest = (list: readonly string[], from: number) => list.filter((_, i) => !PASSING.has(ws[from + i])).join(' ')
   if (not >= 0 && ws[not + 1] && !NO_DEED.test(ws[not + 1])) {
     const w = ws[not + 1]
-    const did = /(?:л|ла|ло|ли)(?:сь|ся)?$/.test(w) ? infinitive(w) : undefined
+    // «никак не довяжу шарф», «всё не разберу чемодан»: дело — довязать, разобрать
+    const did = /(?:л|ла|ло|ли)(?:сь|ся)?$/.test(w) || (STUCK.test(flat) && WILL.test(w) && !STATE_OF_MIND.test(w)) ? infinitive(w) : undefined
     if (did) join(did, rest(said.slice(not + 2), not + 2), rest(said.slice(0, not), 0))
     const done = did ? undefined : ofParticiple(w)
     const start = ws.findIndex((x, i) => i < not && !PASSING.has(x))
@@ -362,5 +370,5 @@ export function unwrap(task: string): Inside | null {
     for (const deed of plain.deeds) deeds.add(deed)
     sure ??= plain.sure
   }
-  return deeds.size ? { deeds: [...deeds], command, core, sure } : null
+  return deeds.size ? { deeds: [...deeds], command, core: core ?? sure, sure } : null
 }

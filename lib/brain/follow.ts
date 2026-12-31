@@ -12,7 +12,7 @@ import { shelfOfAll, themeOf, type Talk } from './thread'
 import type { Reply } from './types'
 import { tiny } from './mine'
 import { draftOn, wantsText } from './write'
-import { inside } from './inside'
+import { inside, onAdvice } from './inside'
 
 /**
  * Продолжение разговора (31.12): «а дальше?», «это долго?», «не помогло», «давай другое», «сделал», «передумал»,
@@ -56,7 +56,7 @@ const F = {
   number: r(`^(?:(?:а|и|ну|давай|покажи|какой|мне|тогда|про|начн[её]м|начни|с|со|лучше)[\\s,]+)*(?:(перв|втор|трет|четв[её]рт|пят|шест|седьм|восьм)\\p{L}*|(\\d{1,2}))(?:\\s+(?:шаг|пункт|дело|вариант)\\p{L}*)?(?:\\s+(?:какой|дело|давай|что|покажи))*[\\s?!.]*$`),
   write: r(`${LEAD}(?:(?:напиши|набросай|накидай|сочини|составь)(?:\\s+(?:ты|сам|за\\s+меня|сам\\s+за\\s+меня|текст|что-нибудь|черновик|мне|ему|ей|им|сообщение|письмо))*|(?:что|ч[её]|как)?\\s*(?:(?:мне|там|им|ему|ей|вообще)\\s+)*(?:говорить|сказать|написать|писать|отвечать|спросить)(?:\\s+(?:то|там|им|ему|ей|вообще|надо|нужно))*)[\\s?!.]*$`),
   much: r(`^(?:(?:а|ну|и|ок|так)[\\s,]+)*(?:на\\s+)?(?:сколько|скока)\\s+(?:минут\\s+)?(?:лучше|ставить|поставить|выбрать|надо\\s+(?:ставить|поставить))(?:\\s+(?:минут|таймер|поставить|ставить|выбрать))*[\\s?!.]*$|какое\\s+время\\s+(?:ставить|поставить|выбрать)`),
-  remain: r(`(?:сколько|много|долго)\\s+(?:там\\s+|у\\s+нас\\s+|мне\\s+|ещ[её]\\s+|вообще\\s+)*(?:осталось|остал(?:ся|ось)|до\\s+конца|шагов)|(?:много|сколько)\\s+ещ[её](?!\\p{L})|далеко\\s+до\\s+конца|что\\s+(?:там\\s+|ещ[её]\\s+)*осталось`),
+  remain: r(`долго\\s+(?:мне|нам|там|тут)?\\s*ещ[её]|(?:сколько|много|долго)\\s+(?:там\\s+|у\\s+нас\\s+|мне\\s+|ещ[её]\\s+|вообще\\s+)*(?:осталось|остал(?:ся|ось)|до\\s+конца|шагов)|(?:много|сколько)\\s+ещ[её](?!\\p{L})|далеко\\s+до\\s+конца|что\\s+(?:там\\s+|ещ[её]\\s+)*осталось`),
   steps: r(`(?:(?:слишком|очень|так|столько|больно|как-то)\\s+)?много\\s+(?:шагов|пунктов)|столько\\s+(?:шагов|пунктов)|(?:длинный|большой|огромный)\\s+(?:план|список)`),
   whole: r(`^(?:(?:ура|ну|я|мы|все|всё|уже|наконец(?:-то)?|фух|уф|да|ок|так|вот)[\\s,.!]+)*(?:доделал|дописал|дочитал|домыл|доубрал|доубирал|закончил|законч|(?:все|всё)\\s+(?:сделал|готово|убрал|помыл)|закрыл\\s+(?:дело|задачу)|дело\\s+сделано)\\p{L}*`),
   returned: r(`^(?:(?:ура|ну|я|мы|все|всё|уже|наконец(?:-то)?|фух|уф|да|ок|так|вот)[\\s,.!]+)*(?:вернул(?:ся|ась|ись)|погулял[аи]?|сходил[аи]?|съездил[аи]?|сбегал[аи]?|пришел|пришла|пришли|забрал[аи]?|отн[её]с(?:ла|ли)?|отв[её]з(?:ла|ли)?)(?!\\p{L})`),
@@ -108,7 +108,7 @@ function topicOf(k: Talk): Set<string> {
 }
 
 /** подсказка, написанная почти этими же словами: она вернее любой болтовни и справки */
-export const heeds = (k: Talk): boolean => (k.t.deal !== null || k.t.card !== null) && asideCard(k, EXACT) !== null
+export const heeds = (k: Talk): boolean => (k.t.deal !== null || k.t.card !== null) && (asideCard(k, EXACT) !== null || (k.t.card !== null && !k.t.deal && !PLAIN.some((f) => F[f].test(k.p)) && adviceHere(k)))
 
 /** Подсказки, живущие только внутри дела или совета: «а если не возьмут трубку» у звонка, «там 40 билетов» у экзамена */
 function aside(k: Talk, bar = ASIDE): Reply | null {
@@ -121,10 +121,15 @@ function asideCard(k: Talk, bar: number): Card | null {
   // «да», «нет», «а дальше» — это ответ коту, а не вопрос о деле
   if (bar < EXACT && BARE.some((f) => F[f].test(k.p))) return null
   const topic = topicOf(k)
-  return find(shelfOfAll().aside, k.said, (c) => c.about!.some((a) => a === 'любое' || gist(a).some((g) => topic.has(g)))).find((h) => h.score >= bar && unsaid(k, h.card) && (h.score >= 0.97 || fitOf(shelfOfAll().aside, h.card, k.h).not))?.card ?? null
+  // «завтра опять так будет» — почти слово в слово другая карточка, а не «остальное завтра»
+  const nearer = bar < EXACT ? (k.close()[0]?.score ?? 0) - 0.15 : 0
+  return find(shelfOfAll().aside, k.said, (c) => c.about!.some((a) => a === 'любое' || gist(a).some((g) => topic.has(g)))).find((h) => h.score >= bar && h.score > nearer && unsaid(k, h.card) && (h.score >= 0.97 || fitOf(shelfOfAll().aside, h.card, k.h).not))?.card ?? null
 }
 const ASIDE = 0.5
 const EXACT = 0.8
+/** ответы коту, на которые страница совета ничего не добавит */
+const PLAIN = ['yes', 'no', 'next', 'thanks', 'why', 'all', 'other'] as const
+const REFUSES = /(?<!\p{L})не\s+(?:буду|стану|проси(?:те)?|заставляй|уговаривай|собираюсь)(?!\p{L})/u
 const BARE = ['yes', 'no', 'next', 'thanks', 'later', 'why', 'all', 'other', 'smaller', 'nohelp'] as const
 
 const CALL = /звон|врач|запис|жэк|мастер|банк|клиник|поликлиник|стоматолог/u
@@ -200,6 +205,11 @@ export function follow(k0: Talk): Reply | null {
   if (!t.deal && F.enough.test(k0.p) && words(k0.p).length <= 6) return say('*Хватит* так хватит, день закрыт. Что не успелось, подождёт до завтра. Отдыхай, я посторожу.', 'chat', 'enough')
   const hint = t.hint
   t.hint = null
+  // «ребёнок не хочет делать уроки» — «ревёт»: карточки не было, а разговор о том же
+  if (!t.deal && !t.card && !t.hot && t.turn > 1 && t.about && words(k0.p).length <= 8 && !PLAIN.some((f) => F[f].test(k0.p))) {
+    const own = onAdvice(k0, true)
+    if (own) return { text: own.text, kind: 'card', key: own.key }
+  }
   if (!t.deal && !t.card && !t.draft && !t.list.length && !t.shelf.length && !t.offer && !t.theme && !hint && !t.did) {
     return t.turn > 1 && F.later.test(k0.p) ? say('Хорошо, *потом*. Я тут, у костра, никуда не денусь.', 'chat', 'later') : null
   }
@@ -318,6 +328,8 @@ export function follow(k0: Talk): Reply | null {
   const justName = called !== null && gist(p).length > 0 && gist(p).every((g) => called.has(g))
   if ((deal || t.card) && !justName && !(deal && !question && doneHere(p, deal, t.at) && (n <= 2 || DONE_SAID.test(p)))) {
     // «открыла, там долг» у письма: подсказка, написанная ровно об этом, точнее общего ответа
+    const own = !deal && !PLAIN.some((f) => F[f].test(p)) ? onAdvice(k, true) : null
+    if (own) return { text: own.text, kind: 'card', key: own.key }
     const exact = aside(k, EXACT) ?? (F.next.test(p) || F.yes.test(p) ? null : inside(k, 0, false)) ?? (question || (n <= 2 && words(p).some(isPast)) ? null : aside(k, 0.6))
     if (exact) {
       if (deal && !question && doneHere(p, deal, t.at) && t.at + 1 < deal.steps.length) t.at++
@@ -330,6 +342,11 @@ export function follow(k0: Talk): Reply | null {
     // «давай первое» после списка дел — дело; «второй шаг какой» — шаг
     if (t.list.length > 1 && t.list[i] && !/шаг|пункт/u.test(p)) return takeDeal(k, t.list[i])
     if (deal && deal.steps[i] && (num[1] || /шаг|пункт/u.test(p))) return showStep(k, i, `${ORDINAL[i]} шаг *такой*:`)
+  }
+  // «не хочу это, другое» после трёх крошечных дел: ещё три, но не те же
+  if (!deal && OTHERS(k)) {
+    const more = tiny(k, new Set(t.list.flatMap((d) => gist(d.title))))
+    if (more) return more
   }
   if (t.list.length > 1 && n <= 7) {
     const want = gist(p)
@@ -455,6 +472,15 @@ export function follow(k0: Talk): Reply | null {
       const m = Math.min(60, NUM[have[1]] ?? Number(have[1]))
       return say(`*${m}*, принято. ${k.ask.where?.place === 'bot' ? 'Открой Напарника кнопкой слева от поля, там «Фокус»' : 'Открой «Фокус» в меню внизу'}, выбери минуты и жми «Начали». Я сяду рядом.`, 'step', 'timer')
     }
+    // «собрал. дальше что», «записал, а теперь?»: шаг сделан, и спрашивают следующий
+    const [first, ...then] = said.split(/[.,!?;\n]+/u).map(plain).filter(Boolean)
+    const doneThen = then.length > 0 && (READY.test(first, card.step ?? '') || moved(first)) && F.next.test(then.join(' '))
+    if (doneThen && card.next && isNew(k, card.next)) return own(card.next)
+    // «пол мыть не буду, даже не проси»: часть совета отпала, остальное в силе
+    if (REFUSES.test(p) && n > 2 && n <= 9 && !question) return say(pick('refuse', ['Не прошу, *вычёркиваем*. Осталось меньше, а это всегда хорошо. Что из оставшегося ближе всего к лапе?', 'Не надо так *не надо*. Делаем остальное, а это считай отменённым.']), 'chat', card.id)
+    // «маме не скажу», «а если не смогу отдать», «она первая начала»: ответ на сам совет
+    const told = PLAIN.some((f) => F[f].test(p)) ? null : onAdvice(k)
+    if (told) return { text: told.text, kind: 'card', key: told.key }
     if (F.why.test(p)) {
       const why = whyOf(card)
       if (why) return own(why)
@@ -487,9 +513,10 @@ export function follow(k0: Talk): Reply | null {
     if (!question && READY.test(p, card.step ?? '')) {
       t.card = null
       t.did = true
-      return card.next ? own(`*Есть*! ${card.next}`) : say(pick('card-done', ['*Есть*! Это и был самый трудный кусок. Теперь ещё одно такое же маленькое или передышка?', 'Уже *сдвинулось*! Постой так минуту, выдохни. Что следующее, совсем крошечное?']), 'step', card.id)
+      return card.next && isNew(k, card.next) ? own(card.next) : say(pick('card-done', ['*Есть*! Это и был самый трудный кусок. Теперь ещё одно такое же маленькое или передышка?', 'Уже *сдвинулось*! Постой так минуту, выдохни. Что следующее, совсем крошечное?']), 'step', card.id)
     }
     // «написала введение», «убрала телефон»: сделано не слово в слово то, что в совете, но сделано
+    if (!question && n <= 4 && moved(p) && card.next && isNew(k, card.next) && !(k.found()[0]?.score >= 0.9)) return own(card.next)
     if (!question && n <= 4 && moved(p) && !(k.found()[0]?.score >= 0.9)) return say(pick('moved', ['*Есть*! Это уже настоящий кусок, а не «почти». Что следующее, такое же маленькое?', '*Засчитано*, веточка в костёр твоя. Передышка или ещё шажок?']), 'step', card.id)
     if (F.long.test(p)) return say(card.minutes ? `Минут *${card.minutes}*, не больше. А польза уже с первой.` : 'Минуты *две* на первую пробу. Понравится, повторишь завтра.', 'card', card.id)
     if (F.later.test(p)) return say(pick('later-card', ['Хорошо, *потом*. Совет не прокиснет, спросишь ещё раз.', 'Принято, *не сейчас*. Я тут и никуда не денусь.']), 'chat', card.id)
@@ -510,9 +537,13 @@ export function follow(k0: Talk): Reply | null {
 /** «не помогло», «а дальше?», «почему?», «потом»: слова, которые без начатого разговора ничего не значат */
 export function continues(k: Talk): boolean {
   const { t, p } = k
+  if (!t.deal && OTHERS(k)) return true
   if (!(t.deal || t.card || t.draft)) return false
   return BARE.some((f) => F[f].test(p)) || F.tried.test(p) || F.rest.test(p) || F.enough.test(p) || (t.deal !== null && (F.long.test(p) || F.resume.test(p) || F.remain.test(p)))
 }
+
+/** «не хочу это, другое» после трёх крошечных дел */
+const OTHERS = ({ t, p }: Talk) => t.lastKey === 'tiny' && t.list.length > 1 && words(p).length <= 6 && (F.other.test(p) || /(?<!\p{L})(?:друг\p{L}+|иное|получше|не\s+(?:эти|это|то))(?!\p{L})/u.test(p))
 
 function later(k: Talk): Reply {
   shelve(k)
@@ -598,6 +629,8 @@ const firstLine = (text: string) => (/^.+?[.!?](?=\s|$)/u.exec(text)?.[0] ?? tex
 
 /** человек что-то сделал, чем бы оно ни было: «написала введение» */
 function moved(p: string): boolean {
+  // «да просто лёг и лежу» — не шаг, а отдых: хвалить не за что и гнать дальше некуда
+  if (/(?<!\p{L})(?:лежу|сижу|стою|валяюсь|туплю|залипаю|листаю|реву|плачу|сплю|просто\s+(?:лег|легла|сел|села))(?!\p{L})/u.test(p)) return false
   if (/(?<!\p{L})(?:не|ни|но|а|опять|снова|если|чтобы|хотя|зря|чуть|почти)(?!\p{L})/u.test(p)) return false
   // «диагноз поставили» — сделал кто-то другой
   return words(p).some((w) => isPast(w) && !NOT_DONE.test(w) && ACTED.test(w) && (!/(?:ли|лись)$/u.test(w) || /(?<!\p{L})мы(?!\p{L})/u.test(p)))
@@ -741,4 +774,11 @@ function smaller(k: Talk, failed = false): Reply {
     return { ...showStep(k, t.at, lead), key: 'smaller' }
   }
   return { text: `${lead} ${tinier(`${d.title} ${s.text}`)}. Минута, и можно остановиться.`, kind: 'step', key: 'smaller', ...startCard(d, t.at), minutes: 1 }
+}
+
+/** страница совета отвечает именно на это: проверка без записи «уже сказано» */
+function adviceHere(k: Talk): boolean {
+  const said = { ...k.t.said }
+  const hit = onAdvice({ ...k, t: { ...k.t, said } }, true)
+  return hit !== null
 }

@@ -185,6 +185,19 @@ export function sums(said: string): string | null {
     }
   }
 
+  // ——— таблица словами: «семью восемь», «шестью девять сколько» ———
+  const table = /^(?:сколько\s+)?(\d)\*(\d{1,2})(?:\s*(?:=|это|будет|равно|сколько|[?.!])*\s*)$/u.exec(t)
+  if (table) return `*${Number(table[1]) * Number(table[2])}*.`
+  // ——— что больше: «что больше 3/7 или 2/5», «какое число меньше: 0.3 или 1/3» ———
+  const duel = /(?<!\p{L})(?:больше|меньше|сравни\p{L}*)(?!\p{L})/u.test(t) ? /(?<![\d/.])(\d+(?:\.\d+)?(?:\s*\/\s*\d+)?)\s*(?:или|и|,|чем)\s*(\d+(?:\.\d+)?(?:\s*\/\s*\d+)?)(?!\s*[\p{L}%/\d])/u.exec(t) : null
+  if (duel) {
+    const [a, b] = [duel[1], duel[2]].map((s) => {
+      const [n, d] = s.split('/').map((x) => num(x.trim()))
+      return d ? (d.n ? over(n, d) : null) : n
+    })
+    if (a && b) return versus(duel[1].replace(/\s+/g, ''), a, duel[2].replace(/\s+/g, ''), b, /меньше/u.test(t) && !/больше/u.test(t))
+  }
+
   // ——— чужой пример с ответом: «2+2=5 согласись», «5 на 5 будет 30, да?» ———
   const claim = new RegExp(`^${AROUND}([\\d(][\\d\\s.()+\\-*/^:]*[\\d)])\\s*(?:=|равно|равняется|будет|это)\\s*(-?\\d+(?:\\.\\d+)?)\\s*${AROUND}$`, 'u').exec(t)
   if (claim && /[+\-*/^:]/.test(claim[1])) {
@@ -233,6 +246,19 @@ export function sums(said: string): string | null {
     }
   }
   return null
+}
+
+/** дроби сравнивают у общего знаменателя: ответ видно глазами, а не «поверь» */
+function versus(x: string, a: Frac, y: string, b: Frac, less: boolean): string {
+  const [l, r] = [a.n * b.d, b.n * a.d]
+  if (l === r) return `Они *равны*: ${x} и ${y} это одно и то же.`
+  const first = less ? l < r : l > r
+  const [win, lose] = first ? [x, y] : [y, x]
+  const all = (a.d * b.d) / gcd(a.d, b.d)
+  const show2 = (f: Frac) => `${(f.n * all) / f.d}/${all}`
+  const same = /\//.test(x + y) && all > 1 && all < 10_000 && Number.isInteger(all) && a.d !== b.d
+  const why = same ? ` У общего знаменателя это ${show2(first ? a : b)} против ${show2(first ? b : a)}.` : ''
+  return `*${win.replace('.', ',')}* ${less ? 'меньше' : 'больше'}, чем ${lose.replace('.', ',')}.${why}`
 }
 
 function square([c, b, a]: Poly): string {

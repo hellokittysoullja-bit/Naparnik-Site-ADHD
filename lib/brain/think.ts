@@ -11,9 +11,10 @@ import { capital } from './capitals'
 import { calendar, oneHour } from './calendar'
 import { count } from './count'
 import { dates } from './dates'
-import { dealOf, dealsIn, type Deal } from './deal'
+import { dealOf, dealsIn, type Deal, isList } from './deal'
 import { factOf } from './facts'
 import type { Found } from './find'
+import { fuse, type Fused } from './fuse'
 import { another, continues, echo, follow, heeds, listen, onTopic, saysDone } from './follow'
 import { keep, named } from './keep'
 import { match } from './keys'
@@ -21,12 +22,12 @@ import { mine, pickUp, tiny } from './mine'
 import { choose, cityMove, guessNumber, linkWord, riddle, solved } from './play'
 import { praise } from './praise'
 import { guessed, halfHeard } from './guess'
-import { heard } from './heard'
-import { isPast } from '@/lib/infinitive'
+import { heard, type Heard } from './heard'
+import { isPast, startsWithVerb } from '@/lib/infinitive'
 import { dealsReply, placeOf, reply, startCard, TOGETHER, stepAt, stepWords, takeCard, takeDeal, takeFact, themeReply } from './reply'
-import { deedOf, dunno, inside as insideDeed } from './inside'
+import { deedOf, dunno, inside as insideDeed, onAdvice } from './inside'
 import { idleThing } from './situation'
-import { bye, greet, hello, scrap, thanks, welcome } from './small'
+import { bye, greet, hello, scrap, thanks, welcome, luckFor, night, sleeps } from './small'
 import { cap, plain, words } from './text'
 import { fresh, search, shelfOfAll, sift, themeOf, type Talk, type Thread } from './thread'
 import { sums } from './sums'
@@ -52,7 +53,7 @@ const hash = (s: string) => {
   return (h >>> 0) / 4294967296
 }
 
-const HOW = /(?<!\p{L})(?:как|почему|зачем|что\s+(?:делать|такое|если|лучше|помогает|значит|со\s+мной)|чем|можно\s+ли|нужно\s+ли|стоит\s+ли|правда\s+ли|нормально\s+ли|это\s+нормально|сколько|какой|какие|какую|когда|бывает|откуда|не\s+(?:понял|поняла|понимаю|пойму|понимает)|норм\s+же|нормально\s+же|это\s+норм|правда\s+же)(?!\p{L})/u
+const HOW = /(?<!\p{L})(?:как|почему|зачем|что\s+(?:делать|такое|если|лучше|помогает|значит|со\s+мной)|с\s+чего\s+(?:начать|начинать)|чем|можно\s+ли|нужно\s+ли|стоит\s+ли|правда\s+ли|нормально\s+ли|это\s+нормально|сколько|какой|какие|какую|когда|бывает|откуда|не\s+(?:понял|поняла|понимаю|пойму|понимает)|норм\s+же|нормально\s+же|это\s+норм|правда\s+же)(?!\p{L})/u
 /** просят не сделать, а подсказать: «тему придумай», «посоветуй фильм» */
 const TELL = /(?<!\p{L})(?:придумай|посоветуй|подскажи|предложи|расскажи|объясни|назови)(?!\p{L})/u
 const MUST = /(?<!\p{L})(?:надо|нужно|пора|должен|должна|обещал\p{L}*|собираюсь|хочу|помоги|не\s+могу|никак|мне\s+бы|осталось|придется|задали|дедлайн|заставить|завтра|сегодня|вечером)(?!\p{L})/u
@@ -100,6 +101,22 @@ function missed(k: Talk, grave: ScriptedReply): boolean {
 const SURE = 0.72
 const GOOD = 0.58
 const WEAK = 0.44
+/** ниже GOOD: верна примерно каждая третья или вторая. Ответить лучше, чем «не понял», но честно оставить дверь открытой */
+const MAYBE = 0.4
+/** насколько фраза больше похожа на вопрос из карточек, чем на дело: у 220 настоящих дел меньше нуля две, у вопросов — почти все */
+const TALE = -0.5
+/** ниже этого настоящие дела почти не опускаются: из 220 просьб — две */
+const SURELY = 2.5
+const HURTS = /(?<!\p{L})(?:стыдно|обидно|страшно|тошно|больно|боюсь|бесит|бесят|ненавижу|задолбал\p{L}*|достал\p{L}*|надоел\p{L}*)(?!\p{L})/u
+const FAR = -2.5
+
+/** ответ и так начинается с сочувствия: оговорка перед ним лишняя */
+const KIND_WORD = /^(?:мне\s+жаль|ох|ой|понимаю|слышу|это\s+(?:правда|больно|обидно|тяжело)|тяжело|обидно|конечно|можно|бывает)(?!\p{L})/iu
+function perhaps(k: Talk, f: Found): Reply {
+  const out = takeCard(k, f.card)
+  if (f.score >= GOOD || KIND_WORD.test(out.text)) return out
+  return { ...out, text: `${k.pick('maybe', ['Поправь, если я не о том.', 'Может, я не о том, но вдруг пригодится.'])} ${out.text}` }
+}
 
 /** Тема фразы: чья карточка чаще всех среди похожих */
 export function themeIn(list: readonly Found[]): { theme: string; share: number } | null {
@@ -135,11 +152,20 @@ function moodReply(k: Talk): Reply | null {
 function aloudInside(k: Talk): Reply {
   const { said, pick, t } = k
   const s = stepAt(t.deal!, t.at)
+  // «а если спросят, почему уходишь» у дела «собеседование»: своя страница темы
+  const own = onAdvice(k, true)
+  if (own) return { text: own.text, kind: 'step', key: own.key }
   if (k.h.asks) return { text: dunno(k) ?? pick('in-ask', ['Наверняка *не скажу*, а гадать не буду. Запиши вопрос одной строкой и спроси у того, кто это уже делал.', 'Вот тут *не знаю*. Это можно узнать за минуту в поиске, а дело я подержу.']), kind: 'step', key: 'lost' }
   return { text: `${echo(said)} ${pick('in-say', [`Это меняет дело или идём, как шли: ${stepWords(s.text)}?`, 'Сделать шаг поменьше, взять паузу или идём дальше?'])}`, kind: 'step', key: 'lost' }
 }
 
 /** Ничего не узналось: честно и с одним вопросом, а не «готов к старту» */
+/** чужой ответ на умножение — обычно соседняя строка таблицы: 54 — это 6 × 9 */
+function madeOf(n: number): string {
+  for (let a = 9; a > 1; a--) if (n % a === 0 && n / a >= a && n / a <= 9) return ` А ${n} это ${a} × ${n / a}.`
+  return ' Проверь по частям, так виднее.'
+}
+
 function lost(k: Talk): Reply {
   const { p, said, pick, t } = k
   if (t.deal) return aloudInside(k)
@@ -155,10 +181,19 @@ function lost(k: Talk): Reply {
     }
     return { text: own + pick('ask', ['Точно *не скажу*, а гадать не буду. Спроси того, кто это уже делал, одной строкой. А начать с маленького помогу.', 'Наверняка *не знаю*. Могу помочь по-другому: разложить на шаги или просто подумать вслух вместе. Что лучше?']), kind: 'unknown', key: 'lost' }
   }
-  if (words(p).length > 12) return { text: pick('long', ['Много всего сразу, *слышу*. Что из этого давит сильнее? Скажи одной строкой, с неё и начнём.', 'Читаю и киваю. Давай вытащим *одно*: что из этого мешает больше всего сегодня?']), kind: 'unknown', key: 'lost' }
+  // три беды подряд — вытащить одну; одна длинная мысль — честно попросить короче, а не «много всего сразу»
+  const parts = said.split(/[.!?;\n]+|,\s+|\s(?:а|но)\s/u).filter((x) => x.trim().split(/\s+/).length > 2).length
+  if (words(p).length > 12 && parts > 3) return { text: pick('long', ['Много всего сразу, *слышу*. Что из этого давит сильнее? Скажи одной строкой, с неё и начнём.', 'Читаю и киваю. Давай вытащим *одно*: что из этого мешает больше всего сегодня?']), kind: 'unknown', key: 'lost' }
+  if (words(p).length > 12) return { text: pick('long-one', ['*Слышу* тебя. Что сейчас нужнее: совет, маленький шаг или просто побыть рядом?', 'Кажется, *понимаю не всё*. Скажи то же самое одной короткой строкой, и я попробую ещё раз.']), kind: 'unknown', key: 'lost' }
   return { text: pick('lost', [`${echo(said)} Хочется просто рассказать или с этим надо что-то сделать?`, `${echo(said)} Тут помочь делом, ответить на вопрос или просто побыть рядом?`]), kind: 'unknown', key: 'lost' }
 }
 
+/** «чай или кофе», «кино или прогулка»: две вещи и больше ничего. «СДВГ это болезнь или характер» — вопрос, монетка тут ни при чём */
+const EITHER = /^(?:(?:а|ну|кот\p{L}*)\s+)*\p{L}+(?:\s+\p{L}+)?\s+или\s+\p{L}+(?:\s+\p{L}+)?[\s?!.]*$/u
+const ABOUT_LIFE = /(?<!\p{L})(?:это|я|ты|мне|нет|не|правда|просто|лень|болезнь|норм\p{L}*|сдвг|устал\p{L}*|депресс\p{L}*|враг|плохо|хорошо|можно|надо|поздно)(?!\p{L})/u
+/** дело просят сделать, а не рассказывают о нём: «сегодня нашла», «не могу выбрать» сюда не относятся */
+const WANTS = /(?<!\p{L})(?:надо|нужно|пора|должен|должна|хочу|помоги|мне\s+бы|придется|собираюсь|обещал\p{L}*)(?!\p{L})/u
+const WHY_FIRST = /^(?:(?:а|и|ну|вот|кот\p{L}*)\s+)*(?:почему|зачем|отчего)(?!\p{L})/u
 /** так называют новое дело посреди другого */
 const NEW_DEAL = /(?<!\p{L})(?:ещ[её]|надо|нужно|пора|стоп|забыл\p{L}*|сначала|вообще|лучше|теперь|давай|потом|должен|должна|придется|хочу|разбей|раздроби|разломай|помоги|а\s+если\s+я)(?!\p{L})|^(?:(?:а|и|ну|так|ладно)\s+)*\p{L}{3,}(?:ть|ти|чь)(?:ся)?(?!\p{L})/u
 
@@ -230,28 +265,63 @@ const aloud = (said: string) => {
 /** поиск карточек и дел дорогой, а спрашивают о них в разных местах: считаем один раз на фразу */
 function talk(t: Thread, ask: Ask, said: string, p: string, pick: Talk['pick'], luck: number, live: boolean): Talk {
   let close: Found[] | null = null
-  let found: Found[] | null = null
+  let fused: Fused | null = null
   let deals: Deal[] | null = null
   const h = heard(said)
   const near = () => (close ??= search(aloud(said)))
-  return { t, ask, said, p, pick, luck, live, h, close: near, found: () => (found ??= sift(near(), h, said)), deals: () => (deals ??= dealsIn(said)) }
+  const both = (): Fused => {
+    if (fused) return fused
+    fused = fuse(shelfOfAll().all, near(), sift(near(), h, said), h, aloud(said))
+    // «что подарить папе на 60? говорит, ничего не надо…»: целиком не узналось, а вопрос стоит отдельной фразой
+    if ((fused.list[0]?.score ?? 0) < GOOD) {
+      for (const x of said.match(/[^.?!\n]+\?/gu) ?? []) {
+        if (words(plain(x)).length < 3 || x.length > said.length * 0.9) continue
+        const at = heard(x)
+        const only = search(x)
+        const one = fuse(shelfOfAll().all, only, sift(only, at, x), at, x)
+        if ((one.list[0]?.score ?? 0) >= SURE) return (fused = one)
+      }
+    }
+    return fused
+  }
+  return { t, ask, said, p, pick, luck, live, h, close: near, found: () => both().list, dealish: () => both().deal, deals: () => (deals ??= dealsIn(said)) }
 }
 
 /**
  * Точный ответ: справочник (facts.ts) или карточка с ключами. Отдаёт не сам ответ, а «ответить»: до него ещё должны
  * высказаться беда и просьба позвать
  */
+const AFTER_HOW = /^.*?(?<!\p{L})как\s+(?:мне\s+|правильно\s+|лучше\s+|быстро\s+)?/u
+
+/** «объясни косинус. 9 класс»: просьба объяснить и без вопросительного знака вопрос */
+const EXPLAIN = /^(?:(?:а|ну|кот\p{L}*|пожалуйста)\s+)*(?:объясни\p{L}*|поясни\p{L}*|растолкуй|расскажи,?\s+что\s+такое|напомни,?\s+что\s+такое|что\s+такое|кто\s+так(?:ой|ая|ие))\s/u
+
 function exactly(k: Talk): (() => Reply) | null {
+  const whole = exact(k, k.h)
+  if (whole) return whole
+  // «сколько кошки спят в день? мой вообще не просыпается»: вопрос стоит отдельной фразой, рядом рассказ
+  const list = k.said.match(/[^.?!\n]+[.?!]*/gu) ?? []
+  if (list.length < 2 || k.t.deal) return null
+  for (const x of list) {
+    const one = (/\?\s*$/.test(x) && words(plain(x)).length > 2) || EXPLAIN.test(plain(x)) ? exact(k, heard(x)) : null
+    if (one) return one
+  }
+  return null
+}
+
+function exact(k: Talk, h: Heard): (() => Reply) | null {
   // посреди дела справка — только на настоящий вопрос: «это реально за ночь» — не «почему бывает ночь»
-  const loud = !(k.t.deal || k.t.card) || k.h.ask !== null || /\?\s*$/.test(k.said)
-  const fact = loud ? factOf(k.h) : null
+  const loud = !(k.t.deal || k.t.card) || h.ask !== null || /\?\s*$/.test(k.said)
+  const fact = loud ? factOf(h) : null
   if (fact) return () => takeFact(k, fact.text)
   const { keyed, keys } = shelfOfAll()
-  const hit = match(keys, k.h)
+  const hit = match(keys, h)
   if (!hit) return null
   const card = keyed[hit.row]
+  // признаки сошлись не все, а по смыслу это явно другой вопрос: «почему я забываю слово, которое хотел сказать» — не «скажи слово»
+  if (hit.left.length > 1 && !k.t.deal && k.found()[0]?.score >= 0.8 && k.found()[0].card !== card && !k.found()[0].card.part) return null
   // слово в слово вопрос другой карточки: у неё ответ точнее, чем у признаков
-  if (k.close()[0]?.score >= 0.985 && k.close()[0].card !== card && k.found()[0] === k.close()[0]) return null
+  if (k.close()[0]?.score >= 0.985 && k.close()[0].card !== card && k.found()[0]?.card === k.close()[0].card) return null
   // «где закрыть кредит», «продлить страховку»: лишнее слово — предмет из жизни, значит, речь не о приложении
   if (card.part === 'app' && hit.left.length && k.deals().some((d) => d.from !== 'general' && d.from !== 'simple')) return null
   return () => takeCard(k, card)
@@ -282,6 +352,9 @@ function answer(k: Talk, bot: boolean | 'here'): Reply {
   const exact = exactly(k)
   let now: UrgentPlan | null = null
   const grave = gravely(said, bot, (x) => (now = urgentPlan(x)))
+  // «поругались с дочкой, дверью хлопнула»: не утрата, а ссора, и о ней есть что сказать
+  const known = grave && !grave.remind && mournsIn(said) && !DEATH.test(p) && !missed(k, grave) ? k.found()[0] : undefined
+  if (known && known.score >= 0.75 && !known.card.part) return takeCard(k, known.card)
   if (grave && !grave.startStep && !grave.remind && mournsIn(said) && !missed(k, grave)) {
     // «уволили, надо резюме, а руки опускаются»: сначала посочувствовать, потом показать самый маленький вход
     const need = k.deals().filter((d) => d.from !== 'general')
@@ -324,7 +397,7 @@ function answer(k: Talk, bot: boolean | 'here'): Reply {
     if (g) return g
     if (hi.rest) {
       const inner = answer(talk(t, ask, hi.rest, plain(hi.rest), pick, k.luck, k.live), bot)
-      const word = /утр/u.test(hi.word) ? 'Доброе утро!' : /веч/u.test(hi.word) ? 'Добрый вечер!' : /здравств/u.test(hi.word) ? 'Здравствуй!' : 'Привет!'
+      const word = /утр/u.test(hi.word) ? 'Доброе утро!' : /веч/u.test(hi.word) ? 'Добрый вечер!' : /здравствуйте/iu.test(hi.word) ? 'Здравствуйте!' : /здравств/iu.test(hi.word) ? 'Здравствуй!' : 'Привет!'
       return inner.kind === 'care' || inner.text.startsWith('Привет') ? inner : { ...inner, text: `${word} ${inner.text}` }
     }
   }
@@ -335,6 +408,10 @@ function answer(k: Talk, bot: boolean | 'here'): Reply {
     if (by) return by
   }
 
+  if (sleeps(said)) return night(pick)
+  const luck = luckFor(said, pick)
+  if (luck) return luck
+
   const near = guessed(k)
   if (near) return near
 
@@ -342,6 +419,13 @@ function answer(k: Talk, bot: boolean | 'here'): Reply {
   if (t.lastKey === 'choice' && words(p).length <= 7) {
     if (/^(?:(?:а|ну|и)\s+)*(?:почему|зачем|с\s+чего)/u.test(p)) return { text: 'Честно? *Лапой* ткнул. Зато теперь видно, чего хочется: если от ответа стало грустно, бери второе.', kind: 'chat', key: 'choice' }
     if (/хочется|хочу|больше\s+нрав|лучше/u.test(p)) return { text: 'Вот и *ответ*, он был у тебя с самого начала. Бери и не оглядывайся.', kind: 'chat', key: 'chosen' }
+  }
+  // «семью восемь?» — «уверен?», «не, 54»: счёт кот не меняет, но показывает, откуда взялось чужое число
+  const was = t.lastKind === 'count' ? /\*(\d+)\*/u.exec(t.lastCat)?.[1] : undefined
+  if (was) {
+    if (/^(?:(?:а|ну|ты|кот\p{L}*)\s+)*(?:точно|уверен\p{L}*|правда|серьезно|проверь|пересчитай|не\s+ошиб\p{L}*)(?:\s+(?:уверен\p{L}*|что\s+ли|еще\s+раз))?[\s?!.]*$/u.test(p)) return reply(`Уверен: *${was}*. Пересчитал ещё раз, сошлось.`, 'count')
+    const mine = /^(?:(?:нет|не|неа|неправильно|неверно|а\s+не|разве\s+не|вроде|там|это|будет|же)[\s,]+)+(\d+)(?:\s+же|\s+вроде)?[\s?!.]*$/u.exec(p)?.[1]
+    if (mine) return reply(mine === was ? `Да, *${was}*. Сошлось.` : `Всё-таки *${was}*.${madeOf(Number(mine))}`, 'count')
   }
   // «15 процентов от 4000» — «а 20?»
   const other = t.lastKind === 'count' || t.lastKind === 'unit' ? /^(?:(?:а|и|ну|если)\s+)*(\d+(?:[.,]\d+)?)\s*(?:%|процент\p{L}*)?[\s?!.]*$/u.exec(p) : null
@@ -425,7 +509,10 @@ function answer(k: Talk, bot: boolean | 'here'): Reply {
 
   // «сделал только одно дело» — о сделанном: «помой за меня посуду» и «помыть посуду» к этим карточкам не относятся
   const past = words(p).some(isPast) || /считается|продуктивн|удался/u.test(p)
-  const found = past ? k.found() : k.found().filter((f) => f.card.id !== 'pohv-maloe' && f.card.id !== 'pohv-horoshiy-den')
+  const found = past ? [...k.found()] : k.found().filter((f) => f.card.id !== 'pohv-maloe' && f.card.id !== 'pohv-horoshiy-den')
+  // «как обновить игру», «как установить браузер»: такое дело есть в базе, а карточка о приложении похожа только глаголом
+  const howTo = found[0]?.card.part === 'app' && found[0].score < 0.98 && HOW.test(p) && dealsIn(p.replace(AFTER_HOW, '')).some((d) => d.from === 'base')
+  if (howTo) found.splice(0, found.length, ...found.filter((f) => f.card.part !== 'app'))
   const top = found[0] ?? null
   const sure = top !== null && top.score >= SURE
   // посреди дела короткая реплика почти всегда о нём: чужую карточку берём, только если совпала вся фраза
@@ -444,6 +531,15 @@ function answer(k: Talk, bot: boolean | 'here'): Reply {
     }
   }
   const passing = inside && words(p).length <= 4 && top !== null && top.score < 0.95
+  const well = praise(k)
+  // «купил молоко» — сделано, а не «будешь молоко?»
+  if (well && !word && !inside && words(p).length <= 3) return well
+  // «чай или кофе»: просят выбрать, а не рассказать про кофе
+  const fork = !word && !t.deal && EITHER.test(p) && !ABOUT_LIFE.test(p) ? choose(said, k.luck) : null
+  if (fork) return { ...reply(fork.text, 'chat'), key: 'choice' }
+  // «хлеб, сыр, колбаса» — список покупок, а не вопрос «что из этого приготовить»
+  const list = !t.deal && k.h.ask === null && !/\?\s*$/.test(said) ? k.deals().find(isList) : undefined
+  if (list) return takeDeal(k, list)
   if (sure && !passing && top.card.part && top.whole && !(MUST.test(p) && !HOW.test(p) && k.deals().some((d) => (word ? d.from === 'base' : d.from !== 'general')))) return takeCard(k, top.card)
 
   // «помоги выбрать, пицца или суши»: просят выбрать, а не разломать на шаги
@@ -451,8 +547,11 @@ function answer(k: Talk, bot: boolean | 'here'): Reply {
   if (picked) return { ...reply(picked.text, 'chat'), key: 'choice' }
 
   // посреди дела новое дело называют прямо: «ещё надо позвонить маме»; «ей 25, любит рисовать» — подробность, а не дело
-  const deals = t.deal && !NEW_DEAL.test(p) ? [] : k.deals()
-  const real = deals.filter((d) => d.from !== 'general')
+  let deals = t.deal && !NEW_DEAL.test(p) ? [] : k.deals()
+  // «разбираем шкаф. ты со мной? я открыл и закрыл»: дело названо отдельной фразой, а просят посидеть рядом
+  const company = !t.deal && TOGETHER.test(p) && !deals.some((d) => d.from !== 'general') ? (said.match(/[^.?!\n,]+/gu) ?? []).flatMap((x) => (TOGETHER.test(plain(x)) ? [] : dealsIn(x))).find((d) => d.from !== 'general') : undefined
+  if (company) return takeDeal(k, company)
+  let real = deals.filter((d) => d.from !== 'general')
   const deed = !t.deal && !real.length ? deedOf(k) : null
   const called = deed ? dealOf(deed) : null
   if (called) {
@@ -477,26 +576,33 @@ function answer(k: Talk, bot: boolean | 'here'): Reply {
     }
   }
 
-  const well = praise(k)
   // «выспался», «сдал экзамен» — это целиком победа, а похожая карточка про сон перед экзаменом ни при чём
   if (well && (words(p).length <= 3 || !(sure && !/^(?:pohv|chat)/u.test(top.card.id)))) return well
 
   // дело или вопрос: вопросительная фраза с похожей карточкой — вопрос, остальное — дело
   const asks = HOW.test(p) || TELL.test(p) || /\?\s*$/.test(said)
+  // «каждое утро ищу ключи», «опять забыла оплатить садик, муж говорит…»: дело в рассказе мелькнуло, а просят не его
+  // «режим держится три дня и слетает», «трекер пустой, смотреть стыдно»: карточка об этом есть, а дело названо без просьбы
+  const cardly = sure && !top.card.part && (HURTS.test(p) || k.dealish() < SURELY)
+  const tale = !t.deal && real.length > 0 && !real[0].asked && words(p).length > 4 && (k.dealish() < TALE || cardly) && (asks || !startsWithVerb(p)) && !TOGETHER.test(p) && !(WANTS.test(p) && real[0].from === 'base' && !WHY_FIRST.test(p))
+  if (tale && top && top.score >= MAYBE && !passing) return perhaps(k, top)
+  if (tale && k.dealish() < FAR && !real[0].loose) real = deals = []
   if (real.length) {
-    const must = MUST.test(p)
+    const must = MUST.test(p) || real[0].asked === true
     const lean = !asks || (must && !(top && top.score >= GOOD))
     if (real.length > 1 && !(sure && asks)) return dealsReply(k, real)
     // карточка подошла только к куску («а сил нет»), а дело названо рядом: берёмся за дело, о силах скажет начало ответа
     // дело угадано по одной беде («экзамен», «справка»): карточка, написанная об этом, вернее
-    const card = (called !== null && top !== null && top.score >= GOOD && !top.card.part) || sure && ((!must && (top.whole || !lean)) || (real[0].loose === true && top.whole && !(must && real[0].from === 'base')))
+    // «позвонить маме» — дело с готовым планом, а не «коллекторы звонят маме»: карточке нужны эти же слова целиком
+    const plain = real[0].from === 'base' && !word && !asks && (startsWithVerb(p) || real[0].asked === true)
+    const card = (called !== null && top !== null && top.score >= GOOD && !top.card.part) || sure && !plain && ((!must && (top.whole || !lean)) || (real[0].loose === true && top.whole && !(must && real[0].from === 'base')))
     if (real.length === 1 && ((lean && !card) || TOGETHER.test(p))) return takeDeal(k, real[0])
   } else if (deals.length === 1 && TOGETHER.test(p)) return takeDeal(k, deals[0])
   const theme = k.close().length ? themeIn(k.close()) : null
   const kin = theme !== null && top !== null && themeOf(top.card) === theme.theme && theme.share >= 0.5
   // одна карточка заметно лучше всех остальных: ей верим и пониже порога
   const alone = top !== null && top.score >= 0.5 && top.mass >= 3 && top.score - (found[1]?.score ?? 0) >= 0.15
-  if (top && (inside ? sure && !(passing && (top.card.part || (top.score < 0.9 && !(t.card && themeOf(top.card) === themeOf(t.card))))) : alone || top.score >= GOOD || (top.score >= WEAK && kin && top.mass >= 1.5))) return takeCard(k, top.card)
+  if (top && (inside ? sure && !(passing && (top.card.part || (top.score < 0.9 && !(t.card && themeOf(top.card) === themeOf(t.card))))) : alone || top.score >= GOOD || (top.score >= WEAK && kin && top.mass >= 1.5))) return inside ? takeCard(k, top.card) : perhaps(k, top)
   // первый же вопрос — о деле: «сколько варить гречку», «сын не хочет делать уроки»
   const about = !t.deal && (asks || !real.length) ? insideDeed(k, 0, false, 2) : null
   if (about) {
@@ -508,12 +614,13 @@ function answer(k: Talk, bot: boolean | 'here'): Reply {
   if (choice) return { ...reply(choice.text, 'chat'), key: 'choice' }
   // «как сварить борщ» — у базы есть настоящий порядок
   if (asks) {
-    const how = dealsIn(p.replace(/^.*?(?<!\p{L})как\s+(?:мне\s+|правильно\s+|лучше\s+|быстро\s+)?/u, ''))
+    const how = dealsIn(p.replace(AFTER_HOW, ''))
     if (how.length === 1 && how[0].from === 'base') return takeDeal(k, how[0])
   }
   if (real.length) return real.length > 1 ? dealsReply(k, real) : takeDeal(k, real[0])
   const feel = moodReply(k)
   if (feel) return feel
+  if (!inside && top && top.score >= MAYBE && !aboutWorld(said)) return perhaps(k, top)
   const ctx = inside ? onTopic(k) : null
   if (ctx) return ctx
   if (deals.length === 1 && !asks) return takeDeal(k, deals[0])

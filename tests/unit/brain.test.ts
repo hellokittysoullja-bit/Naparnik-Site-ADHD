@@ -44,8 +44,8 @@ describe('понимает, что написали', () => {
     ['помодоро это что', 'card', 'tech-pomodoro'],
     ['как тебя зовут', 'chat', 'kot-imya'],
     ['столица австралии', 'fact', undefined],
-    ['какая погода завтра', 'unknown', undefined],
-    ['курс доллара сегодня', 'unknown', undefined],
+    ['какая погода завтра', 'card', 've-pogoda'],
+    ['курс доллара сегодня', 'card', 've-kurs'],
     ['ыфлавоыдл', 'unknown', undefined],
   ] as const)('«%s» → %s', (said, kind, key) => {
     const r = ask(said)

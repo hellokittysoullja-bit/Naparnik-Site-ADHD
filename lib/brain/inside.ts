@@ -1,5 +1,5 @@
 import { isInfinitive } from '@/lib/infinitive'
-import type { Heard, Word } from './heard'
+import { heard, type Heard, type Word } from './heard'
 import { INSIDE } from './inside.generated'
 import { hits, item, type Item } from './keys'
 import { isNew, pointer, stepAt, stepWords } from './reply'
@@ -156,6 +156,12 @@ function best(k: Talk, spare: number, again = false, among = aboutKinds(k)): Pic
   return out
 }
 
+/** «Проверим на маленьком: {шаг}»: шага ещё нет — нет и предложения о нём, а не «на маленьком: самое маленькое» */
+function withStep(text: string, step: string): string {
+  if (step || !text.includes('{шаг}')) return text.replace('{шаг}', step)
+  return text.replace(/(?:^|(?<=[.!?]\s))[^.!?]*\{шаг\}[^.!?]*[.!?]?\s*/gu, '').trim() || 'Начни с *самого маленького* куска. С какого, скажи мне, выберем вместе.'
+}
+
 /** Ответ на вопрос посреди дела. `spare` — сколько чужих слов простительно: 0 — только если понятно всё */
 export function inside(k: Talk, spare: number, bare = true, least = 0): Reply | null {
   const hit = best(k, spare) ?? best(k, spare, true)
@@ -166,7 +172,7 @@ export function inside(k: Talk, spare: number, bare = true, least = 0): Reply | 
   t.said[key] = 1
   const step = t.deal ? stepWords(stepAt(t.deal, t.at).text) : ''
   const named = hit.text.includes('{шаг}')
-  const text = (again ? 'Ответ прежний. ' : '') + hit.text.replace('{шаг}', step || 'самое маленькое').replace(/\{(\/?[^{}]+)\}/gu, '$1')
+  const text = (again ? 'Ответ прежний. ' : '') + withStep(hit.text, step).replace(/\{(\/?[^{}]+)\}/gu, '$1')
   if (named) t.pointed = t.turn
   return { text: text + (named || again ? '' : pointer(k, text)), kind: 'step', key }
 }
@@ -182,6 +188,30 @@ export function fromBook(k: Talk, names: readonly string[], repeat = true): { te
   const again = key in k.t.said
   k.t.said[key] = 1
   return { text: (again ? 'Скажу *то же самое*: ' : '') + (again ? hit.text.replace(/\*/g, '') : hit.text), key }
+}
+
+/**
+ * Ответ на совет: «маме не скажу», «а если не смогу отдать», «записал, 84 тысячи» (vnutri/06-posle-soveta.md). Страница
+ * своя у каждой темы (строка «темы:» — карточки), общая — последней. `own` — только страница темы
+ */
+export function onAdvice(k: Talk, own = false): { text: string; key: string } | null {
+  const { card, deal } = k.t
+  if (!card && !k.t.about) return null
+  // «идти на свидание?»: тему выдаёт и слово, с которого всё началось («слова:» страницы)
+  const about = words(plain(`${deal ? deal.title : ''} ${k.t.about} ${k.t.topic}`)).map(asWord)
+  const byCard = (x: Kind) => card !== null && x.themes.some((id) => (id.endsWith('*') ? card.id.startsWith(id.slice(0, -1)) : id === card.id))
+  const after = book().filter((x) => x.name.startsWith('после '))
+  const mine = [...after.filter(byCard), ...after.filter((x) => !byCard(x) && about.some((w) => told(w, x.words)))].map((x) => x.name)
+  const pages = own ? mine : [...mine, 'после совета']
+  if (!pages.length) return null
+  // «помнишь, было страшно? четыре часа проболтали!»: ответ коту — в последней фразе, начало — рассказ
+  const parts = k.said.match(/[^.?!\n]+[.?!]*/gu) ?? []
+  for (const said of parts.length > 1 ? [k.said, ...parts.reverse()] : [k.said]) {
+    const p = plain(said)
+    const hit = fromBook(said === k.said ? k : { ...k, said, p, h: heard(p) }, pages, false)
+    if (hit) return { ...hit, text: withStep(hit.text, card?.step && isNew(k, card.step) ? stepWords(card.step) : '') }
+  }
+  return null
 }
 
 /** «не знаю» этих страниц, которого ещё не было */

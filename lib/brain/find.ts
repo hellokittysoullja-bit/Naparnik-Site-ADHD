@@ -153,7 +153,9 @@ function known(shelf: Shelf, s: string, raw: string): string {
   for (const v of shelf.long) {
     let i = 0
     while (i < v.length && i < s.length && v[i] === s[i]) i++
-    if (i >= 5 && i > long && i >= 0.6 * Math.max(v.length, s.length)) {
+    // хвост может быть другим, а начало обязано совпасть почти целиком: «прилежащий» — не «прилечь»
+    const least = Math.min(v.length, s.length)
+    if (i >= 5 && i > long && i >= least - (least >= 7 ? 1 : 0) && i >= 0.6 * Math.max(v.length, s.length)) {
       best = v
       long = i
     }
@@ -199,6 +201,12 @@ function lettersOf(shelf: Shelf, text: string): Map<number, number> {
   return best
 }
 
+/** Карточка говорит обратное: «взяли на работу» — и карточка «не взяли на работу» */
+export function against(text: string): (row: { past: Map<string, number> }) => boolean {
+  const said = [...facts(text)]
+  return (row) => said.some(([s, how]) => row.past.has(s) && !(row.past.get(s)! & how))
+}
+
 /** Лучшие карточки: сначала целая фраза, потом каждая её часть («весь день лежу. как встать?» — ответ на вопрос) */
 export function find(shelf: Shelf, text: string, keep: (c: Card) => boolean = () => true): Found[] {
   const clauses = plain(text)
@@ -207,7 +215,7 @@ export function find(shelf: Shelf, text: string, keep: (c: Card) => boolean = ()
     .filter((c) => words(c).length > 1)
   const parts = clauses.length > 1 ? [text, ...clauses] : [text]
   const best = new Map<Card, Found>()
-  const told = [...facts(text)]
+  const other = against(text)
   let full = 0
   parts.forEach((part, k) => {
     const q = new Set(readAs(shelf, part))
@@ -246,7 +254,7 @@ export function find(shelf: Shelf, text: string, keep: (c: Card) => boolean = ()
       let score = BAG * Math.min(1, bag / whole) + PHRASE * like + LETTERS * (near.get(i) ?? 0)
       // часть фразы слабее целой: рядом могло стоять то, что меняет смысл; огрызок («это плохо?») — слабее вдвойне
       if (k) score *= 0.66 + 0.26 * Math.min(1, whole / (0.6 * full))
-      if (told.some(([s, how]) => row.past.has(s) && !(row.past.get(s)! & how))) score *= REVERSED
+      if (other(row)) score *= REVERSED
       const had = best.get(row.card)
       if (!had || had.score < score) best.set(row.card, { card: row.card, score, mass, whole: !k })
     }

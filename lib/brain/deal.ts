@@ -22,6 +22,8 @@ export type Deal = {
   from: 'base' | 'urgent' | 'danger' | 'simple' | 'general'
   /** названо без глагола («реферат», «собеседование»): уверенная карточка про это же важнее */
   loose?: true
+  /** вещь просят прямо: «мне нужна справка» */
+  asked?: true
   /** «в 10», «завтра» — как сказано */
   when?: string
   /** начало этого времени в минутах от полуночи, если названо: по нему дела встают в очередь */
@@ -181,8 +183,31 @@ const WILL = /(?<!\p{L})(?:сейчас|щас|ща|потом|собираюс�
 const HAVE_TO = /^(?:(?:мне|срочно|сегодня|завтра|ещ[её]|очень|тоже|уже|так)\s+)*(?:надо|нужно|пора|необходимо|придется|прид[её]тся|должен|должна|собираюсь|планирую)\s+(?:(?:бы|мне|срочно|сегодня|уже|как-то|ещ[её])\s+)*(?=\p{L}+(?:ть|ти|чь)(?:ся|сь)?(?!\p{L}))/iu
 
 /** Дело ли этот кусок. null — рассказ, чувство, заглушка */
+/** «батон, молоко, корм»: план покупки по списку (basket в compose.ts) */
+export const isList = (d: { steps: readonly DealStep[] }): boolean => d.steps.some((s) => s.text.startsWith('Взять по списку:'))
+
+/** «мне нужна справка из поликлиники», «нужен пропуск»: вещь просят прямо, значит, это дело и без глагола */
+const WANTED = /^(?:(?:и|а|но|ну|да|блин|короче|срочно|очень|ещ[её]|мне|нам|завтра|сегодня)[\s,]+)*(?:нужен|нужна|нужны)\s+(?=\p{L}{3,})/iu
+
+/** «нужна работа», «нужны деньги», «мне нужен друг»: об этом говорят, а не разбивают слово на шаги */
+const NO_THING = /^(?:работ|ден(?:ьги|ег)|друг|подруг|совет|помощ|поддержк|отдых|сон(?!\p{L})|мотивац|врем|сил|любов|человек|муж|жен|парень|девушк|врач|психолог|внимани|перерыв|пауз|тишин|покой|пинок|план(?!\p{L}))/iu
+
 export function dealOf(piece: string, said = piece): Deal | null {
-  const own = piece.trim().replace(/^(?:(?:и|а|но|или|ну|да|либо|хотя|бы|потом|ещ[её])\s+)+/iu, '').replace(HAVE_TO, '')
+  const wanted = WANTED.test(piece.trim())
+  const own = (wanted ? piece.trim().replace(WANTED, '') : piece.trim()).replace(/^(?:(?:и|а|но|или|ну|да|либо|хотя|бы|потом|ещ[её])\s+)+/iu, '').replace(HAVE_TO, '')
+  // «батон, молоко, лампочка, корм»: вещи подряд — список покупок, это дело и без глагола, и резать его по запятым нельзя
+  const many = wordList(own).length
+  if (many > 1 && many <= 14 && !/[?!]/.test(said) && !isInfinitive(bare(wordList(own)[0]))) {
+    const at = untimed(own)
+    const list = fromBase(cap(at.text || own))
+    if (list && isList(list)) return { title: cap(at.text || own), steps: list.steps, from: 'base', when: at.when, at: at.at }
+  }
+  if (wanted) {
+    if (NO_THING.test(own)) return null
+    const at = untimed(own.split(/[,;!?…]|\.(?:\s|$)/u)[0])
+    const hit = wordList(at.text).length <= 8 ? fromBase(cap(at.text)) : null
+    if (hit?.from === 'base') return { title: cap(at.text), steps: hit.steps, from: 'base', when: at.when, at: at.at, asked: true }
+  }
   const clean = trimmed(startOnly(own))
   if (!clean || !breakable(clean) || /^(?:как|почему|зачем|что|сколько|когда|где|можно|какой|какая|какие)(?!\p{L})/iu.test(clean)) return null
   const time = untimed(clean)
@@ -273,7 +298,7 @@ export function dealsIn(said: string): Deal[] {
   // «а теперь ванная», «потом кухня»: следующее дело, названное одним предметом
   const next = text.replace(/^(?:(?:а|и|ну|так|вс[её]|ладно|ок)\s+)*(?:теперь|потом|дальше|следом|осталась|остался|осталось|остались)\s+(?=\p{L}{3,})/iu, '')
   const named = wordList(text).length <= 5 ? dealOf(text) ?? (next !== text ? dealOf(next) : null) : null
-  if (named?.loose) return [named]
+  if (named && (named.loose || named.asked || isList(named))) return [named]
   for (const item of compileReply({ text }).items.slice(0, 10)) {
     for (const piece of splitVerbs(item)) {
       const d = dealOf(piece, text)
@@ -286,7 +311,7 @@ export function dealsIn(said: string): Deal[] {
   // глагола нет, а дело есть: «гора посуды», «в аптеку и на почту», «реферат по биологии»
   for (const title of situations(text)) {
     const plan = planFor(title)
-    if (plan?.steps.length) out.push({ title, steps: plan.steps, from: plan.from, loose: true, ...clock(text) })
+    if (plan?.steps.length) out.push({ title, steps: plan.steps, from: plan.from, ...(WANTED.test(text) ? { asked: true as const } : { loose: true as const }), ...clock(text) })
   }
   return out.length ? out : vague
 }

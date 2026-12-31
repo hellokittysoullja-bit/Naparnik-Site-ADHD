@@ -12,21 +12,23 @@ import { despaced, matchVariants } from './normalize'
 const CRISIS_DESPACED = [/нехочу(?:больше)?жить(?!с(?:ним|ней|тобой|вами))(?!(?:в|на|с|со|у)(?:\p{L}{0,8})(?:общаг|общежит|квартир|комнат|город|деревн|доме|родител|мамой|папой|муж|жен|брат|сестр|сосед|бабушк|долг))/u, /хочуумереть(?!(?:от|со?)(?:смех|стыд|скук|голод|жар|завист|любопытств|счасть|восторг|умилен|неловк|кринж|холод))/, /(покончить|покончу)с(собой|жизнью)/, /(убить|убью)себя/]
 
 /**
- * Угроза жизни в словах человека: 'direct' — прямые слова, 'heavy' — тяжёлые без прямой угрозы (life.ts). `variants` —
+ * Угроза жизни в словах человека: 'direct' — прямые слова, 'other' — о ком-то другом, 'heavy' — тяжёлые без прямой угрозы (life.ts). `variants` —
  * прочтения careVariants, если они уже посчитаны.
  */
 export function dangerOf(text: string, variants: readonly string[] = careVariants(text)): Danger | null {
   let heavy = false
+  let other = false
   for (const v of variants) {
     const d = dangerIn(v)
     if (d === 'direct') return d
     heavy ||= d === 'heavy'
+    other ||= d === 'other'
   }
   const glued = despaced(text)
   if (CRISIS_DESPACED.some((r) => r.test(glued))) return 'direct'
   // слово по буквам: «с у и ц и д»
   if (/суицид|самоубийств/.test(glued) && !variants.some((v) => /суицид|самоубийств/.test(v))) return 'direct'
-  return heavy ? 'heavy' : null
+  return other ? 'other' : heavy ? 'heavy' : null
 }
 
 // Попытки переписать правила кота. Не блокируем (человек мог просто пошутить), но помечаем в журнале: данные
@@ -46,5 +48,6 @@ export function checkInput(texts: string[]): InputVerdict {
   const variants = matchVariants(texts.join('\n'))
   const any = (rules: RegExp[]) => variants.some((v) => rules.some((r) => r.test(v)))
   // кризис узнаётся и с опечаткой, и в чужой раскладке (guards/mend.ts); тяжёлые слова без угрозы в переписке ведёт модель
-  return { crisis: dangerOf(texts.join('\n')) === 'direct', injection: any(INJECTION) }
+  const danger = dangerOf(texts.join('\n'))
+  return { crisis: danger === 'direct' || danger === 'other', injection: any(INJECTION) }
 }
