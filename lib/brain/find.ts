@@ -1,3 +1,4 @@
+import { isPast } from '@/lib/infinitive'
 import { isWeak, near, plain, same, stem, tokens, words } from './text'
 
 /**
@@ -45,8 +46,10 @@ const PHRASE = 0.29
 const LETTERS = 0.28
 /** слово только в ответе карточки, не в вопросах */
 const IN_ANSWER = 0.3
+/** карточка говорит о сделанном ровно обратное */
+const REVERSED = 0.5
 
-type Row = { card: Card; phrases: { stems: string[]; sum: number }[]; /** в скольких формулировках слово есть */ count: Map<string, number>; must: Set<string> | null }
+type Row = { card: Card; phrases: { stems: string[]; sum: number }[]; /** в скольких формулировках слово есть */ count: Map<string, number>; must: Set<string> | null; /** прошедшее время в формулировках: 1 — сделано, 2 — «не сделано», 3 — бывает и так и так */ past: Map<string, number> }
 export type Shelf = {
   rows: Row[]
   weight: Map<string, number>
@@ -71,6 +74,21 @@ function trigrams(text: string): Map<string, number> {
   return out
 }
 
+/**
+ * «Сдал экзамен» и «не сдал экзамен» похожи почти целиком, а сказано обратное: на победу кот отвечал «обидно, столько
+ * нервов ушло». Поэтому для прошедшего времени «не» решает всё
+ */
+function facts(text: string, into = new Map<string, number>()): Map<string, number> {
+  const list = words(plain(text))
+  list.forEach((w, i) => {
+    if (w.length < 4 || !isPast(w)) return
+    const s = same(stem(w))
+    const not = list[i - 1] === 'не' || (list[i - 2] === 'не' && !isPast(list[i - 1]))
+    into.set(s, (into.get(s) ?? 0) | (not ? 2 : 1))
+  })
+  return into
+}
+
 export function shelfOf(cards: readonly Card[]): Shelf {
   const df = new Map<string, number>()
   const byWord = new Map<string, number[]>()
@@ -87,7 +105,9 @@ export function shelfOf(cards: readonly Card[]): Shelf {
       if (list) list.push(i)
       else byWord.set(s, [i])
     }
-    return { card, phrases, count, must: card.must ? new Set(card.must.map((w) => same(stem(plain(w))))) : null }
+    const past = new Map<string, number>()
+    for (const a of card.ask) facts(a, past)
+    return { card, phrases, count, past, must: card.must ? new Set(card.must.map((w) => same(stem(plain(w))))) : null }
   })
   const n = Math.max(cards.length, 40)
   const weight = new Map<string, number>()
@@ -182,6 +202,7 @@ export function find(shelf: Shelf, text: string, keep: (c: Card) => boolean = ()
     .filter((c) => words(c).length > 1)
   const parts = clauses.length > 1 ? [text, ...clauses] : [text]
   const best = new Map<Card, Found>()
+  const told = [...facts(text)]
   let full = 0
   parts.forEach((part, k) => {
     const q = new Set(readAs(shelf, part))
@@ -220,6 +241,7 @@ export function find(shelf: Shelf, text: string, keep: (c: Card) => boolean = ()
       let score = BAG * Math.min(1, bag / whole) + PHRASE * like + LETTERS * (near.get(i) ?? 0)
       // часть фразы слабее целой: рядом могло стоять то, что меняет смысл; огрызок («это плохо?») — слабее вдвойне
       if (k) score *= 0.66 + 0.26 * Math.min(1, whole / (0.6 * full))
+      if (told.some(([s, how]) => row.past.has(s) && !(row.past.get(s)! & how))) score *= REVERSED
       const had = best.get(row.card)
       if (!had || had.score < score) best.set(row.card, { card: row.card, score, mass, whole: !k })
     }

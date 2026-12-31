@@ -4,6 +4,7 @@ import { simpleFiner } from '@/lib/simple-plan'
 import { dealOf, dealsIn, type Deal } from './deal'
 import { find } from './find'
 import { about, cardReply, minutesWords, startCard, stepAt, stepWords, takeCard, takeDeal, unsaid, whyOf } from './reply'
+import { did } from './praise'
 import { cap, gist, plain, plural, small, words } from './text'
 import { shelfOfAll, themeOf, type Talk } from './thread'
 import type { Reply } from './types'
@@ -423,7 +424,9 @@ export function follow(k0: Talk): Reply | null {
   // «лечь, уснуть или встать?» — «уснуть»: ищем только в этой теме
   if (t.theme && !deal && n <= 3 && !F.yes.test(p) && !F.no.test(p) && !F.thanks.test(p)) {
     const hit = find(shelfOfAll().all, said, (c) => themeOf(c) === t.theme && c !== card)[0]
-    if (hit && hit.score >= 0.4) return takeCard(k, hit.card)
+    // «сколько спать надо» после разговора о приложении — о сне, а не «почему кот спит»
+    const wide = k.found()[0]
+    if (hit && hit.score >= 0.4 && !(wide && wide.card !== hit.card && wide.score >= hit.score + 0.15)) return takeCard(k, hit.card)
   }
   return null
 }
@@ -486,6 +489,10 @@ const OWN_WORDS = /^(?:его|ее|её|их|это|один|одну|два|д�
 /** такое прошедшее время — не про сделанный шаг */
 const NOT_DONE = /^(?:был[аио]?|устал\p{L}*|забыл\p{L}*|хотел\p{L}*|думал\p{L}*|передумал\p{L}*|пролил\p{L}*|потерял\p{L}*|сломал\p{L}*|порвал\p{L}*|разбил\p{L}*|застрял\p{L}*|отвлек\p{L}*|отвл[её]к\p{L}*|залип\p{L}*|уснул\p{L}*|заснул\p{L}*|проспал\p{L}*|начал[аи]?|стал[аои]?|кончил\p{L}*|пропал\p{L}*|бросил\p{L}*|решил\p{L}*|понял\p{L}*|сказал\p{L}*|просил\p{L}*|мог|могла|дал[аи]?|опоздал\p{L}*|запутал\p{L}*|разозлил\p{L}*|обиделс\p{L}*|обиделас\p{L}*|пришел|пришла|приехал\p{L}*|звонил\p{L}*)$/u
 
+/** так говорят о сделанном шаге. Другое прошедшее время его не закрывает: «утонула в рилсах» посреди посуды кот засчитывал */
+const ACTED =
+  /^(?:встал|сел|л[её]г|откры|закры|доста|полож|постав|включ|выключ|нали|взял|наж|набра|наш[её]?л|выш[её]?л|заш[её]?л|надел|сня|прин[её]с|собра|подош[её]?л|запусти|скача|распечата|отлож|убра|спусти|потрога|посмотре|глян|проч|запис|напис|выпис|разлож|рассте|замочи|загрузи|зали|намочи|вытащи|отн[её]с|дон[её]с|приготов|разогре|нареза|отреза|пореза|вылез|оде|умы|попи|выпи|поел|размя|потяну|попробова|закину|кину|слож|проветр|протер|подм[её]л|вытер|ополоснул|намылил|потер|позва|спроси|созвони|дозвони|узна|посчита|подсчита|выбра|придума|вспомни|нарисова|наброса|переоде|обу|вставил|подключи|заряди|поменя|отметил|вычеркну|завар|вскипяти|постели|причеса)\p{L}*$/u
+
 /** человек сделал то, о чём говорил шаг: «позвонил», «ну встал», «готово», «первый пункт уже есть» */
 /** человек говорит, что шаг, на котором остановились, сделан */
 export const saysDone = ({ p, said, t }: Talk): boolean => t.deal !== null && !/\?\s*$/.test(said) && doneHere(p, t.deal, t.at)
@@ -496,15 +503,21 @@ function doneHere(p: string, d: Deal, at: number): boolean {
   if (/(?:уже\s+(?:есть|сделал\p{L}*|готов\p{L}*)|(?:перв|этот)\p{L}*\s+(?:пункт|шаг)\s+(?:уже\s+)?(?:есть|сделал\p{L}*|готов\p{L}*))/u.test(p)) return true
   const list = words(p)
   if (list.length > 9) return false
-  return d.steps[at] !== undefined && list.some((w, i) => i < 4 && isPast(w) && !NOT_DONE.test(w))
+  if (d.steps[at] === undefined) return false
+  const own = new Set(d.steps.slice(at).flatMap((s) => gist(s.text)))
+  return list.some((w, i) => i < 4 && isPast(w) && !NOT_DONE.test(w) && (ACTED.test(w) || did(w) || gist(w).some((g) => own.has(g))))
 }
+
+/** «сделал», «закончил» подходят к любому шагу: по ним нельзя понять, до какого места человек дошёл */
+const ANY_DEED = new Set(gist('сделал сделала закончил закончила выполнил начал справился получилось готово'))
 
 function stepDone(k: Talk, asked = false): Reply {
   const { t, pick } = k
   const d = t.deal!
-  const told = gist(k.said)
+  const all = gist(k.said)
+  const told = all.filter((g) => !ANY_DEED.has(g))
   // сказал, что сделано всё дело, а не шаг: «помыл посуду»
-  const whole = !asked && gist(d.title).length > 1 && gist(d.title).every((g) => told.includes(g))
+  const whole = !asked && gist(d.title).length > 1 && gist(d.title).every((g) => all.includes(g))
   if (whole || t.at + 1 >= d.steps.length) return finished(k)
   // «позвонил, записали на среду»: сделано больше одного шага — встаём на следующий за тем, о чём сказано
   let i = t.at + 1

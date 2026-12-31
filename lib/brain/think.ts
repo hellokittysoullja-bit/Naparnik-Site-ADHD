@@ -174,6 +174,8 @@ function talk(t: Thread, ask: Ask, said: string, p: string, pick: Talk['pick'], 
   return { t, ask, said, p, pick, luck, live, found: () => (found ??= search(aloud(said))), deals: () => (deals ??= dealsIn(said)) }
 }
 
+const BYE_ALONE = /^(?:(?:ну|ладно|все|всё|ок|окей)[\s,]+)*(?:пока(?:[\s-]+пока)?|до\s+(?:завтра|встречи|свидания|скорого)|спокойной(?:\s+ночи)?|(?:добрых|сладких)\s+снов|бай|чао|увидимся)(?:\s+(?:кот\p{L}*|друг|бро|всем))?[\s!.)]*$/u
+
 function answer(k: Talk, bot: boolean | 'here'): Reply {
   const { t, ask, said, p, pick } = k
   // беда, срочное, горе, лекарства, «напомни»: раньше любой нити и любого совпадения слов
@@ -218,6 +220,12 @@ function answer(k: Talk, bot: boolean | 'here'): Reply {
       const word = /утр/u.test(hi.word) ? 'Доброе утро!' : /веч/u.test(hi.word) ? 'Добрый вечер!' : /здравств/u.test(hi.word) ? 'Здравствуй!' : 'Привет!'
       return inner.kind === 'care' || inner.text.startsWith('Привет') ? inner : { ...inner, text: `${word} ${inner.text}` }
     }
+  }
+
+  // просто «пока» и «до завтра» — прощание, о чём бы ни говорили до этого
+  if (BYE_ALONE.test(p)) {
+    const by = bye(said, ask, pick)
+    if (by) return by
   }
 
   const near = guessed(k)
@@ -292,7 +300,8 @@ function answer(k: Talk, bot: boolean | 'here'): Reply {
   }
 
   const well = praise(k)
-  if (well && !(sure && !/^(?:pohv|chat)/u.test(top.card.id))) return well
+  // «выспался», «сдал экзамен» — это целиком победа, а похожая карточка про сон перед экзаменом ни при чём
+  if (well && (words(p).length <= 3 || !(sure && !/^(?:pohv|chat)/u.test(top.card.id)))) return well
 
   // дело или вопрос: вопросительная фраза с похожей карточкой — вопрос, остальное — дело
   const asks = HOW.test(p) || TELL.test(p) || /\?\s*$/.test(said)

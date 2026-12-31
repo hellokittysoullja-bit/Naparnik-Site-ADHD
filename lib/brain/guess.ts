@@ -55,7 +55,8 @@ export function halfHeard(k: Talk, found: readonly Found[], vote: { theme: strin
   if (!first) return top.card.part === 'chat' && top.score >= 0.48 && top.score - (found[1]?.score ?? 0) >= 0.06 ? takeCard(k, top.card) : null
   if (!ABOUT[first]) return null
   if (vote?.theme === first && top.score >= 0.45 && (vote.share >= 0.35 || top.score - (found[1]?.score ?? 0) >= 0.1)) {
-    const r = takeCard(k, top.card)
+    // догадка кнопки «Начинаю» не даёт: сначала пусть человек скажет, что угадано верно
+    const r = { ...takeCard(k, top.card), startStep: undefined, minutes: undefined }
     const name = ABOUT[first][0]
     return { ...r, text: `${k.pick('half', [`Похоже, это про ${name}.`, `Если верно слышу, это про ${name}.`, `Кажется, это про ${name}.`])} ${r.text}` }
   }
@@ -66,7 +67,19 @@ export function halfHeard(k: Talk, found: readonly Found[], vote: { theme: strin
 }
 
 /** Ответ на «это про сон или про усталость?» */
+/** кот спросил «дело, вопрос или просто выговориться?»: ответ одним словом ведёт дальше, а не по кругу */
+const ASKED = /дело, вопрос или просто выговориться|начать, спросить или поболтать/u
+const ONE_WORD: readonly [RegExp, string][] = [
+  [/(?<!\p{L})(?:выговор\p{L}*|поболта\p{L}*|поговор\p{L}*|болта\p{L}*|пожаловаться|поныть|просто|треть\p{L}*|ничего|никак\p{L}*)(?!\p{L})/u, 'Тогда *слушаю*. Можно без порядка и без запятых, а советовать буду, только если попросишь.'],
+  [/(?<!\p{L})(?:вопрос\p{L}*|спросить|спрошу|узнать|втор\p{L}*)(?!\p{L})/u, 'Спрашивай. Лучше *одной строкой*, так я пойму вернее.'],
+  [/(?<!\p{L})(?:дел[оа]|начать|сделать|задач\p{L}*|перв\p{L}*)(?!\p{L})/u, 'Хорошо, *дело*. Назови его в трёх словах, хоть криво, и я найду самый маленький вход.'],
+]
+
 export function guessed(k: Talk): Reply | null {
+  if (ASKED.test(k.t.lastCat) && words(k.p).length <= 3) {
+    const row = ONE_WORD.find(([re]) => re.test(k.p))
+    if (row) return { text: row[1], kind: 'chat', key: 'guess' }
+  }
   const asked = k.t.guess
   k.t.guess = null
   // «Похоже, это про сон» — «нет»: промах признаём и слушаем заново, а не «нет так нет»
