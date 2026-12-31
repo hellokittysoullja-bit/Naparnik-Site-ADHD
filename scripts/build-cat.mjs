@@ -31,6 +31,8 @@ export const OUT_ANSWERS = 'lib/brain/answers.generated.ts'
  */
 const ANSWER_KEYS = { спрашивают: 'ask', ответ: 'say', почему: 'why', другое: 'other', дальше: 'next', шаг: 'step', 'к делу': 'about', слова: 'must', 'в боте': 'bot', 'в телеграме': 'tg', источник: 'src' }
 const ANSWER_MAX = 330
+/** «раздел: приложение» в шапке файла: коту важно, про что полка (lib/brain/think.ts) */
+const ANSWER_PARTS = { приложение: 'app', разговор: 'chat', знания: 'fact', 'внутри дела': 'aside' }
 const STEP_WORDS = 9
 
 /**
@@ -218,6 +220,9 @@ function buildAnswers(root, errors) {
     const [head, ...parts] = raw.split(/^## /m)
     // «источник обязателен» в шапке файла: темы, где кот говорит о здоровье и науке
     const needSource = /источник обязателен/.test(head)
+    const named = /^раздел: *(.+)$/m.exec(head)?.[1].trim()
+    const partOf = ANSWER_PARTS[named]
+    if (named && !partOf) errors.push(`${file}: раздела «${named}» нет (можно: ${Object.keys(ANSWER_PARTS).join(', ')})`)
     for (const part of parts) {
       const [first, ...lines] = part.split('\n')
       const id = first.trim()
@@ -225,7 +230,7 @@ function buildAnswers(root, errors) {
       if (!/^[a-z0-9-]{2,40}$/.test(id)) errors.push(`${at}: имя карточки — латиница, цифры и дефис`)
       if (seen.has(id)) errors.push(`${at}: такое имя уже есть в ${seen.get(id)}`)
       seen.set(id, file)
-      const card = { id, ask: [], say: [] }
+      const card = { id, ...(partOf ? { part: partOf } : {}), ask: [], say: [] }
       let source = ''
       for (const line of lines) {
         const t = line.trim()

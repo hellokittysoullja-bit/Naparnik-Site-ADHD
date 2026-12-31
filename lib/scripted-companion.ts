@@ -285,27 +285,12 @@ export function aboutReminders(text: string, bot: boolean): ScriptedReply | null
   return timerIn(text) && !dealIn(text) ? { text: 'Засекаю я в *Фокусе*: открой его в меню внизу, выбери минуты и жми «Начали». Сяду рядом до самого конца.' } : null
 }
 
-// ---------- генератор ----------
-
-export function scriptedReply(
-  userText: string,
-  memory: Pick<MemoryContextPayload, 'plan' | 'recentFinds' | 'patterns'> | null,
-  hour: number,
-  // чат в Telegram связан с сайтом: там бот поставит напоминание и без ИИ. here — это он и отвечает: про напоминания он
-  // уже решил сам (lib/tg/bot.ts)
-  bot: boolean | 'here' = false,
-  // «меня укусила собака» — план на эту минуту (lib/urgent.ts). Таблица большая, поэтому не импортом: сайт отдаёт её из
-  // куска простых планов, который качается заранее, бот — сразу
-  urgent?: (text: string) => UrgentPlan | null,
-): ScriptedReply {
-  const text = userText.trim()
-  const isEvening = hour >= 18 || hour < 4
-  const isMorning = hour >= 5 && hour < 12
-  const plan = memory?.plan ?? null
-  const finds = memory?.recentFinds ?? []
-  const lastFind = finds.length > 0 ? finds[finds.length - 1] : null
-  const totalStarts = memory?.patterns.totalStarts ?? 0
-
+/**
+ * То, что идёт раньше любого другого ответа: беда, срочное, горе, лекарства и просьба позвать. Одно на оба мозга — на
+ * маленький запасной ниже и на большой (lib/brain/think.ts): разойтись в этом они не могут. null — ничего такого нет
+ */
+export function gravely(said: string, bot: boolean | 'here' = false, urgent?: (text: string) => UrgentPlan | null): ScriptedReply | null {
+  const text = said.trim()
   // Беда — раньше всего остального: заготовка показывается, когда ИИ недоступен (сеть, лимит запросов), и без этой
   // проверки на «не хочу жить» отвечала «хороший зверь, но большой… Кнопка ниже» с кнопкой старта (аудит 12.11).
   // 29.12: и скорая, пожар, газ, насилие — одна проверка на весь продукт (lib/care.ts)
@@ -336,8 +321,34 @@ export function scriptedReply(
     return { text: 'Про лекарства и дозы я не подскажу, это вопрос к твоему *врачу*. А с делами помогу: что сейчас висит?' }
   }
 
-  const own = bot === 'here' ? null : aboutReminders(text, bot)
-  if (own) return own
+  return bot === 'here' ? null : aboutReminders(text, bot)
+}
+
+// ---------- генератор ----------
+
+export function scriptedReply(
+  userText: string,
+  memory: Pick<MemoryContextPayload, 'plan' | 'recentFinds' | 'patterns'> | null,
+  hour: number,
+  // чат в Telegram связан с сайтом: там бот поставит напоминание и без ИИ. here — это он и отвечает: про напоминания он
+  // уже решил сам (lib/tg/bot.ts)
+  bot: boolean | 'here' = false,
+  // «меня укусила собака» — план на эту минуту (lib/urgent.ts). Таблица большая, поэтому не импортом: сайт отдаёт её из
+  // куска простых планов, который качается заранее, бот — сразу
+  urgent?: (text: string) => UrgentPlan | null,
+): ScriptedReply {
+  const text = userText.trim()
+  const isEvening = hour >= 18 || hour < 4
+  const isMorning = hour >= 5 && hour < 12
+  const plan = memory?.plan ?? null
+  const finds = memory?.recentFinds ?? []
+  const lastFind = finds.length > 0 ? finds[finds.length - 1] : null
+  const totalStarts = memory?.patterns.totalStarts ?? 0
+
+  const first = gravely(text, bot, urgent)
+  if (first) return first
+  // дело внутри фразы словами человека; рассказ и чувство делом не считаются (lib/has-deal.ts)
+  const deal = dealIn(text)
 
   // «Меня не было, начнём заново» — встречаем и спрашиваем, без карточки и без вопросов про паузу
   if (matches(text, RX.comeback) && !deal) {

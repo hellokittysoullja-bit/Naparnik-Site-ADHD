@@ -164,7 +164,7 @@ export const SAME: ReadonlyMap<string, string> = new Map(
 
 export const same = (s: string) => SAME.get(s) ?? s
 
-export const words = (text: string) => plain(text).match(/[\p{L}\p{N}]+(?:-[\p{L}\p{N}]+)*/gu) ?? []
+export const words = (text: string): string[] => plain(text).match(/[\p{L}\p{N}]+(?:-[\p{L}\p{N}]+)*/gu) ?? []
 
 /** Основы содержательных слов, в порядке фразы, без повторов */
 export function gist(text: string): string[] {

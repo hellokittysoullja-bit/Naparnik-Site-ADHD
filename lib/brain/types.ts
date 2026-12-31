@@ -19,6 +19,8 @@ export type Where = {
   place: 'site' | 'tg' | 'bot'
   /** умеет ли бот звать первым (lib/tg/ready.ts): обещаем только тогда */
   calls: boolean
+  /** адрес сайта для ссылок из чата бота; на самом сайте ссылка — просто путь */
+  host?: string
 }
 
 export type Ask = {

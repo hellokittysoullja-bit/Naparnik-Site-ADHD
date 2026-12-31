@@ -1,0 +1,228 @@
+import { answerWithoutModel, exactTitle, knownPlan } from '@/lib/ai/agents/breakdown-base'
+import { compileReply } from '@/lib/ai/answers'
+import { blankTitle, breakable, complains, nameless } from '@/lib/break-task'
+import { isFeeling } from '@/lib/care'
+import { isInfinitive, isPast } from '@/lib/infinitive'
+import { knowsVerb } from '@/lib/simple-plan'
+import { urgentPlan } from '@/lib/urgent'
+import { runsIn } from '@/lib/when'
+import { cap, plain, stem, words } from './text'
+
+/**
+ * Дело в переписке (31.12). Кот узнаёт дело тем же, чем Фокус и «Дела»: список собирает компилятор, план берётся из базы
+ * (readyPlan → срочное → опасное → простой план по глаголу). Своё здесь одно: в разговоре к делу прилипают хвосты («написать
+ * маме, давно не звонил»), рассказ и жалоба стоят рядом с делом, — их надо отрезать, а не разбивать на шаги.
+ */
+export type DealStep = { text: string; minutes?: number }
+export type Deal = {
+  /** слова человека без хвоста */
+  title: string
+  steps: DealStep[]
+  from: 'base' | 'urgent' | 'danger' | 'simple' | 'general'
+  /** «в 10», «завтра» — как сказано */
+  when?: string
+  /** начало этого времени в минутах от полуночи, если названо: по нему дела встают в очередь */
+  at?: number
+}
+
+/** чужими руками: «сделай за меня», «помой мне» — кот не сделает, но начать поможет */
+const FOR_ME = /(?<!\p{L})(?:за меня|вместо меня|ты сам[аи]?|сам[аи]? сделай)(?!\p{L})/gu
+export const wantsOther = (said: string) => new RegExp(FOR_ME.source, 'u').test(plain(said))
+
+/** слово, с которого начинается не дело, а рассказ о нём */
+const TAIL =
+  /^(?:мне|меня|я|он|она|они|оно|мы|там|тут|давно|месяц\p{L}*|недел\p{L}*|год|года|лет|полгода|уже|все|всё|никак|фу|фуу|ужас|бр+|блин|капец|потому|чтобы|чтоб|пока|если|когда|котор\p{L}*|наконец|ведь|же|хотя|хоть|стыдно|страшно|боюсь|лень|тяжело|сложно|надоел\p{L}*|достал\p{L}*|не|ни|а|но|что|как|где|третий|второй|очень|прям|просто|кстати|пожалуйста|плиз|помоги|поможешь|самой|самому|сам|сама)$/u
+const PREP = /^(?:на|в|во|за|для|с|со|у|по|от|из|к|ко|о|об|про|перед|после|до|через|над|под|при|без|между)$/u
+const LINK = /^(?:и|или|да|либо|а|но|на|в|за|для|с|у|по|от|из|к|о|до|через|перед|после)$/u
+/** после этих слов инфинитив — продолжение, а не новое дело: «начать писать», «сходить купить» */
+const LEADS = /^(?:начать|начинать|закончить|продолжить|попробовать|успеть|помочь|забыть|хотеть|мочь|надо|нужно|пора|хочу|могу|пойти|сходить|съездить|поехать|заставить|не|чтобы|чтоб|как|решить|решиться|собраться|сесть|научиться|учиться|перестать|бросить|или|хотя|дать|бы)$/u
+
+const lower = (s: string) => s.toLowerCase().replace(/ё/g, 'е')
+const wordList = (s: string): string[] => s.match(/[\p{L}\p{N}«»"%№/.:-]+/gu) ?? []
+const bare = (w: string) => lower(w).replace(/[^\p{L}\p{N}-]/gu, '')
+
+/** «Полить цветы вынести мусор протереть пыль» — три дела, а не одно */
+export function splitVerbs(item: string): string[] {
+  const list = wordList(item)
+  const out: string[][] = [[]]
+  list.forEach((w, i) => {
+    const b = bare(w)
+    const prev = i ? bare(list[i - 1]) : ''
+    const last = out.at(-1)!
+    if (i && last.length && isInfinitive(b) && !LEADS.test(prev) && (last.length > 1 || (isInfinitive(prev) && exactTitle(cap(prev))))) out.push([])
+    out.at(-1)!.push(w)
+  })
+  return out.map((ws) => {
+    while (ws.length > 1 && LINK.test(bare(ws.at(-1)!))) ws.pop()
+    return ws.join(' ')
+  })
+}
+
+/** без времени и слов-паразитов: «Помыть бы кошку вечером» → «Помыть кошку» */
+function untimed(text: string): { text: string; when?: string; at?: number } {
+  const runs = runsIn(text)
+  if (!runs.length) return { text }
+  let out = text
+  for (const r of [...runs].reverse()) out = `${out.slice(0, r.from)} ${out.slice(r.to)}`
+  const ws = wordList(out)
+  while (ws.length > 1 && LINK.test(bare(ws.at(-1)!))) ws.pop()
+  const found = runs.flatMap((r) => r.pieces).find((p) => p.found.h !== undefined)?.found
+  return {
+    text: ws.length ? ws.join(' ') : text,
+    when: text.slice(runs[0].from, runs[0].to).trim(),
+    at: found?.h !== undefined ? found.h * 60 + (found.m ?? 0) : undefined,
+  }
+}
+
+/** дело без хвоста: до первой запятой или слова, с которого начался рассказ */
+function trimmed(text: string): string {
+  const head = text.split(/[,;!?…]|\.(?:\s|$)|\s[-—–]\s/u)[0]
+  const ws = wordList(head).filter((w, i) => i === 0 || !/^(?:бы|б|ли|уж|наконец-то|срочно|быстро|быстренько|хотя)$/u.test(bare(w)))
+  let end = ws.length
+  for (let i = 1; i < ws.length; i++) {
+    // «позвонить мне в банк» — «мне» сразу после глагола ещё не рассказ
+    if (TAIL.test(bare(ws[i])) && !(i === 1 && /^(?:мне|все|всё|там|тут|уже|очень)$/u.test(bare(ws[i])))) {
+      end = i
+      break
+    }
+  }
+  const cut = ws.slice(0, end)
+  while (cut.length > 1 && LINK.test(bare(cut.at(-1)!))) cut.pop()
+  return cut.join(' ')
+}
+
+/** короче и короче: «сварить борщ на три дня» → «сварить борщ». Первая группа после глагола остаётся всегда */
+function shorter(text: string): string[] {
+  const ws = wordList(text)
+  const out: string[] = []
+  if (/^(?:начать|начинать|закончить|доделать)$/u.test(bare(ws[0] ?? '')) && isInfinitive(bare(ws[1] ?? '')) && ws.length > 2) {
+    out.push(cap(ws.slice(1).join(' ')))
+    return [...out, ...shorter(out[0])]
+  }
+  for (let i = ws.length - 1; i > 1; i--) if (PREP.test(bare(ws[i])) && i > (PREP.test(bare(ws[1])) ? 2 : 1)) out.push(ws.slice(0, i).join(' '))
+  if (ws.length > 3 && !out.length) out.push(ws.slice(0, 3).join(' '))
+  const two = ws.slice(0, PREP.test(bare(ws[1] ?? '')) ? 3 : 2).join(' ')
+  if (ws.length > 2 && !out.includes(two) && two !== text) out.push(two)
+  return out
+}
+
+type Known = { steps: DealStep[]; from: Deal['from'] } | null
+const zip = (steps: readonly string[], minutes: readonly (number | undefined)[] | undefined): DealStep[] =>
+  steps.map((text, i) => ({ text, ...(minutes?.[i] ? { minutes: minutes[i] } : {}) }))
+
+const plans = new Map<string, Known>()
+/** план из базы для этих слов; опечатка в разговоре уводит в чужое дело, поэтому не годится (урок 30.12) */
+function fromBase(phrase: string): Known {
+  const k = lower(phrase)
+  const had = plans.get(k)
+  if (had !== undefined) return had
+  const p = knownPlan(phrase)
+  const got: Known = p && !p.typo ? { steps: zip(p.steps, p.minutes), from: p.from } : null
+  if (plans.size > 400) plans.clear()
+  plans.set(k, got)
+  return got
+}
+
+/** Настоящий план для названного дела: точное название, целиком, без хвоста, короче; в крайнем случае — простой по глаголу */
+export function planFor(phrase: string): { steps: DealStep[]; from: Deal['from'] } | null {
+  const tries = [phrase, ...shorter(phrase)]
+  for (const t of tries) if (exactTitle(t)) {
+    const hit = fromBase(t)
+    if (hit) return hit
+  }
+  for (const t of tries.slice(0, 3)) {
+    const hit = fromBase(t)
+    if (hit) return hit
+  }
+  const r = answerWithoutModel({ task: phrase })
+  if (r.kind !== 'steps') return null
+  return { steps: zip(r.steps, r.minutes), from: knowsVerb(phrase) ? 'simple' : 'general' }
+}
+
+/** «начать писать диплом» → «писать диплом»: начать — это и есть первый шаг */
+function startOnly(text: string): string {
+  const ws = wordList(text)
+  return ws.length > 2 && /^(?:начать|начинать|взяться|приняться|заставить|попробовать|успеть)$/u.test(bare(ws[0])) && isInfinitive(bare(ws[1])) ? ws.slice(1).join(' ') : text
+}
+
+const VERB_ALONE = /^(?:не\s+)?\p{L}+$/u
+const NOT_DEAL = /^(?:ебать|идти|звать|ругать|убить|спеть|петь|вести|благодарить|начинать|продолжать|деть|съесть|тянуть|копить|терять|ставить|зажечь|уснуть|заснуть|спать|встать|вставать|проснуться|начать|начинать|собраться|сосредоточиться|взяться|приступить|сделать|делать|жить|терпеть|плакать|успокоиться|расслабиться|сойти|понять|знать|быть|стать|думать|говорить|болтать|поговорить|поболтать|пообщаться|молчать|забыть|вспомнить|помнить|справиться|дожить|выжить|уйти|исчезнуть|сдохнуть|умереть|перестать|бросить|хватить|смочь|уметь|успеть|попробовать|ответить|спросить|рассказать|объяснить|узнать|казаться|бояться|сидеть|лежать|ждать|хотеть|мочь|остаться|забить|послать|верить|любить|смотреть|слушать|видеть|посмотреть|заставить|заставлять|посоветовать|подсказать|помочь|сказать|прокрастинировать|откладывать|отвлекаться|опаздывать|опоздать|устать|уставать|злиться|волноваться|переживать|нервничать)$/u
+/** с предметом эти глаголы — всё-таки дело: «посмотреть кран», «ответить бабушке» */
+const WITH_OBJECT = /^(?:ответить|спросить|узнать|рассказать|объяснить|посмотреть|уйти|помочь|забрать|сказать|сделать|попробовать|бросить|вспомнить)$/u
+
+/** «играю», «теряю», «беру» — о себе сейчас; «скажи», «спой», «убери» — просьба к коту (дела из неё — IMPERATIVE) */
+const SAYS_I = /(?:ю|у|юсь|усь|аем|яем|ешь|ишь)$/u
+const ORDER = /(?:й|йте|и|ите)$/u
+const WILL = /(?<!\p{L})(?:сейчас|щас|ща|потом|собираюсь|планирую|завтра|послезавтра|буду|пойду|сегодня|вечером|утром|днем)(?!\p{L})/u
+
+/** Дело ли этот кусок. null — рассказ, чувство, заглушка */
+export function dealOf(piece: string, said = piece): Deal | null {
+  const own = piece.trim().replace(/^(?:(?:и|а|но|или|ну|да|либо|хотя|бы|потом|ещ[её])\s+)+/iu, '')
+  const clean = trimmed(startOnly(own))
+  if (!clean || !breakable(clean) || /^(?:как|почему|зачем|что|сколько|когда|где|можно|какой|какая|какие)(?!\p{L})/iu.test(clean)) return null
+  const time = untimed(clean)
+  const title = cap(time.text || clean)
+  const [first = '', second = ''] = wordList(title).map(bare)
+  if (nameless(title) && !blankTitle(title)) return null
+  if (complains(title) || isFeeling(title)) return null
+  const verb = isInfinitive(first)
+  if (verb) {
+    if (NOT_DEAL.test(first) && !(WITH_OBJECT.test(first) && second)) return null
+    if (VERB_ALONE.test(title) && !exactTitle(title)) return null
+    if (/^(?:что-то|чего-то|что-нибудь|чего-нибудь|что|оно|это|его|её|их)$/u.test(second) && wordList(title).length < 3) return null
+    // «не завтракала», «играю в доту» — рассказ о себе, а не дело; «завтра схожу в банк» — дело
+    const text = plain(said)
+    const list = words(text)
+    if (!list.includes(first)) {
+      const root = first.replace(/(?:ть|ти|чь)(?:ся|сь)?$/u, '').slice(0, 5).replace(/[аеиоуыяюэ]+$/u, '')
+      const told = root.length > 1 ? list.find((w) => w.startsWith(root) && w !== first) : undefined
+      if (told && isPast(told)) return null
+      if (told && ORDER.test(told)) return null
+      if (told && SAYS_I.test(told) && !time.when && !WILL.test(text)) return null
+      if (!told && !fromBase(title)) return null
+    }
+  } else {
+    // без глагола — только то, что база знает делом: «врач в 10», «курсовая», «посуда»
+    const hit = exactTitle(title) || (wordList(title).length <= 4 && fromBase(title))
+    if (!hit) return null
+  }
+  const plan = planFor(title)
+  if (!plan || !plan.steps.length) return null
+  return { title, steps: plan.steps, from: plan.from, when: time.when, at: time.at }
+}
+
+/** «помой за меня посуду» → «помой посуду»: просьбу к коту читаем как своё дело */
+const unwrap = (said: string) =>
+  said
+    .replace(new RegExp(FOR_ME.source, 'giu'), ' ')
+    .replace(/(?<!\p{L})(?:напомни(?:\s+мне)?|пожалуйста|плиз|котик|кот|слушай|короче|типа|блин|блять|бля|сука|нахуй|нахер)(?!\p{L})/giu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+
+const IMPERATIVE: Readonly<Record<string, string>> = {
+  сделай: 'сделать', помой: 'помыть', напиши: 'написать', закажи: 'заказать', купи: 'купить', позвони: 'позвонить', убери: 'убрать', приготовь: 'приготовить', свари: 'сварить', реши: 'решить', запиши: 'записать', разбери: 'разобрать', отправь: 'отправить', оплати: 'оплатить', найди: 'найти', переведи: 'перевести', вынеси: 'вынести', погладь: 'погладить', постирай: 'постирать', почисти: 'почистить', прочитай: 'прочитать', полей: 'полить', накорми: 'накормить', составь: 'составить',
+}
+
+/** Все дела фразы по порядку. Пусто — человек говорил не о делах */
+export function dealsIn(said: string): Deal[] {
+  let text = unwrap(said)
+  const first = lower(text.split(/\s+/)[0] ?? '')
+  if (IMPERATIVE[first]) text = text.replace(/^\S+(?:\s+мне)?/u, IMPERATIVE[first])
+  const out: Deal[] = []
+  for (const item of compileReply({ text }).items.slice(0, 10)) {
+    for (const piece of splitVerbs(item)) {
+      const d = dealOf(piece, text)
+      if (d && !out.some((x) => lower(x.title) === lower(d.title))) out.push(d)
+    }
+  }
+  // срочное важнее всего остального и узнаётся целой фразой
+  return out
+}
+
+/** Срочное, но не беда: ожог, протечка, укус (lib/urgent.ts) */
+export const urgentDeal = (said: string): Deal | null => {
+  const u = urgentPlan(said)
+  return u ? { title: cap(said.trim().replace(/\s+/g, ' ')).slice(0, 60), steps: zip(u.steps, u.minutes), from: 'urgent' } : null
+}
+
+export const minutesOf = (d: Pick<Deal, 'steps'>, from = 0) => d.steps.slice(from).reduce((a, s) => a + (s.minutes ?? 5), 0)

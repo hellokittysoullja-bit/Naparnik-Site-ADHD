@@ -25,6 +25,11 @@ export type Card = {
   about?: readonly string[]
   /** слово, без которого карточка не подходит, как бы ни совпало остальное */
   must?: readonly string[]
+  /** тот же вопрос в чате бота и в мини-аппе: там другие кнопки */
+  bot?: readonly string[]
+  tg?: readonly string[]
+  /** раздел файла: про приложение, болтовня, общие знания, подсказка внутри дела. Нет — знания о СДВГ и делах */
+  part?: 'app' | 'chat' | 'fact' | 'aside'
 }
 
 type Phrase = { stems: string[]; sum: number }
