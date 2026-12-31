@@ -6,22 +6,27 @@ import { urgentPlan } from '@/lib/urgent'
 import { readable } from '@/lib/verb-plans'
 import { timeIn } from '@/lib/when'
 import { capital } from './capitals'
+import { calendar, oneHour } from './calendar'
 import { count } from './count'
 import { dates } from './dates'
 import { dealsIn, type Deal } from './deal'
+import { factOf } from './facts'
 import type { Found } from './find'
 import { another, follow, listen, onTopic, saysDone } from './follow'
 import { keep, named } from './keep'
+import { match } from './keys'
 import { mine, pickUp, tiny } from './mine'
 import { choose, cityMove, guessNumber, linkWord, riddle, solved } from './play'
 import { praise } from './praise'
 import { guessed, halfHeard } from './guess'
+import { heard } from './heard'
 import { isPast } from '@/lib/infinitive'
-import { dealsReply, placeOf, reply, startCard, TOGETHER, stepAt, stepWords, takeCard, takeDeal, themeReply } from './reply'
+import { dealsReply, placeOf, reply, startCard, TOGETHER, stepAt, stepWords, takeCard, takeDeal, takeFact, themeReply } from './reply'
 import { idleThing } from './situation'
 import { bye, greet, hello, scrap, thanks, welcome } from './small'
 import { cap, plain, words } from './text'
-import { fresh, search, shelfOfAll, themeOf, type Talk, type Thread } from './thread'
+import { fresh, search, shelfOfAll, sift, themeOf, type Talk, type Thread } from './thread'
+import { sums } from './sums'
 import type { Ask, Reply } from './types'
 import { units } from './units'
 import { aboutWorld, isQuestion, outside, unknown } from './unknown'
@@ -159,7 +164,7 @@ export function step(t: Thread, saidRaw: string, ask: Ask, live = false): Reply 
   if (live && out.kind !== 'care' && out.kind !== 'urgent' && cap(out.text) === cap(t.lastCat)) {
     out = another(now) ?? { ...out, text: pick('same', ['Повторяюсь, *знаю*. Скажи чуть иначе: что сейчас мешает больше всего?', 'Я уже *говорил* это, новое не придумаю без подсказки. Что изменилось с прошлой минуты?']), key: 'same' }
   }
-  heard(t, out.text)
+  spoke(t, out.text)
   // «поругался с девушкой» — «сам виноват» — «написать ей?»: тема та же, пока речь о ней
   if ((out.kind === 'feel' || out.kind === 'urgent') && !t.deal && !t.card) t.about = t.lastKind === 'feel' || t.lastKind === 'urgent' ? words(`${t.about} ${said}`).slice(-14).join(' ') : said
   t.lastKind = out.kind
@@ -176,7 +181,7 @@ function unfilled(said: string): string | null {
   return rest !== said && words(rest).length > 0 ? rest : null
 }
 
-function heard(t: Thread, text: string) {
+function spoke(t: Thread, text: string) {
   t.lastCat = text
   t.told = [...t.told.slice(-9), cap(text)]
 }
@@ -196,9 +201,28 @@ const aloud = (said: string) => {
 
 /** поиск карточек и дел дорогой, а спрашивают о них в разных местах: считаем один раз на фразу */
 function talk(t: Thread, ask: Ask, said: string, p: string, pick: Talk['pick'], luck: number, live: boolean): Talk {
+  let close: Found[] | null = null
   let found: Found[] | null = null
   let deals: Deal[] | null = null
-  return { t, ask, said, p, pick, luck, live, found: () => (found ??= search(aloud(said))), deals: () => (deals ??= dealsIn(said)) }
+  const h = heard(said)
+  const near = () => (close ??= search(aloud(said)))
+  return { t, ask, said, p, pick, luck, live, h, close: near, found: () => (found ??= sift(near(), h)), deals: () => (deals ??= dealsIn(said)) }
+}
+
+/**
+ * Точный ответ: справочник (facts.ts) или карточка с ключами. Отдаёт не сам ответ, а «ответить»: до него ещё должны
+ * высказаться беда и просьба позвать
+ */
+function exactly(k: Talk): (() => Reply) | null {
+  const fact = factOf(k.h)
+  if (fact) return () => takeFact(k, fact.text)
+  const { keyed, keys } = shelfOfAll()
+  const hit = match(keys, k.h)
+  if (!hit) return null
+  const card = keyed[hit.row]
+  // слово в слово вопрос другой карточки: у неё ответ точнее, чем у признаков
+  if (k.close()[0]?.score >= 0.985 && k.close()[0].card !== card && k.found()[0] === k.close()[0]) return null
+  return () => takeCard(k, card)
 }
 
 const BYE_ALONE = /^(?:(?:ну|ладно|все|всё|ок|окей)[\s,]+)*(?:пока(?:[\s-]+пока)?|до\s+(?:завтра|встречи|свидания|скорого)|спокойной(?:\s+ночи)?|(?:добрых|сладких)\s+снов|бай|чао|увидимся)(?:\s+(?:кот\p{L}*|друг|бро|всем))?[\s!.)]*$/u
@@ -213,6 +237,8 @@ function answer(k: Talk, bot: boolean | 'here'): Reply {
   if (split) return { text: split.line, kind: 'care', care: split.key }
   const name = named(k)
   if (name) return name
+  // точный вопрос к знаниям — раньше слов-команд: «напомни теорему Пифагора» не просьба позвать, «кто первый космонавт» не болтовня
+  const exact = exactly(k)
   const grave = gravely(said, bot, urgentPlan)
   if (grave && !grave.startStep && !grave.remind && mournsIn(said) && !missed(k, grave)) {
     // «уволили, надо резюме, а руки опускаются»: сначала посочувствовать, потом показать самый маленький вход
@@ -222,7 +248,7 @@ function answer(k: Talk, bot: boolean | 'here'): Reply {
       return { text: `Мне жаль, это правда *тяжело*. Если есть хоть капля сил, вот самое маленькое: ${stepWords(stepAt(need[0]).text)}. Не сейчас, так позже, я подожду.`, kind: 'deal', ...startCard(need[0]) }
     }
   }
-  if (grave && !missed(k, grave)) return { text: grave.text, kind: grave.remind ? 'remind' : 'urgent', ...(grave.startStep ? { startStep: grave.startStep, minutes: grave.minutes, deal: grave.deal } : {}) }
+  if (grave && !missed(k, grave) && !(exact && grave.remind && !timeIn(said).length)) return { text: grave.text, kind: grave.remind ? 'remind' : 'urgent', ...(grave.startStep ? { startStep: grave.startStep, minutes: grave.minutes, deal: grave.deal } : {}) }
 
   // «запомни, что…», «меня зовут…», «забудь про…»
   const kept = keep(k)
@@ -236,6 +262,12 @@ function answer(k: Talk, bot: boolean | 'here'): Reply {
   }
   const guess = solved(said, t.lastCat)
   if (guess) return reply(guess, 'game')
+  // пример, уравнение и день недели от слов человека: запись точная, со словами её не спутать
+  const school = sums(said)
+  if (school) return reply(school, 'count')
+  const when = calendar(said, { now: ask.now, tz: ask.tz })
+  if (when) return reply(when, 'date')
+  if (exact) return exact()
 
   // привет — отдельно, остальное слушаем как обычно и здороваемся одним словом
   const hi = hello(said)
@@ -298,7 +330,7 @@ function answer(k: Talk, bot: boolean | 'here'): Reply {
 
   const sum = count(said)
   if (sum) return reply(sum.text, 'count')
-  const day = dates(said, { now: ask.now, tz: ask.tz })
+  const day = dates(oneHour(said), { now: ask.now, tz: ask.tz })
   if (day) return reply(day, 'date')
   const unit = units(said)
   if (unit) return reply(unit, 'unit')
@@ -392,7 +424,7 @@ function answer(k: Talk, bot: boolean | 'here'): Reply {
     const card = sure && ((!must && (top.whole || !lean)) || (real[0].loose === true && top.whole && !(must && real[0].from === 'base')))
     if (real.length === 1 && ((lean && !card) || TOGETHER.test(p))) return takeDeal(k, real[0])
   } else if (deals.length === 1 && TOGETHER.test(p)) return takeDeal(k, deals[0])
-  const theme = found.length ? themeIn(found) : null
+  const theme = k.close().length ? themeIn(k.close()) : null
   const kin = theme !== null && top !== null && themeOf(top.card) === theme.theme && theme.share >= 0.5
   // одна карточка заметно лучше всех остальных: ей верим и пониже порога
   const alone = top !== null && top.score >= 0.5 && top.mass >= 3 && top.score - (found[1]?.score ?? 0) >= 0.15
@@ -417,7 +449,7 @@ function answer(k: Talk, bot: boolean | 'here'): Reply {
     const say = themeReply(k, theme.theme)
     if (say) return say
   }
-  return (!inside && !t.deal && !aboutWorld(said) && halfHeard(k, found, theme)) || (aboutWorld(said) ? null : listen(k)) || lost(k)
+  return (!inside && !t.deal && !aboutWorld(said) && halfHeard(k, k.close(), theme)) || (aboutWorld(said) ? null : listen(k)) || lost(k)
 }
 
 const cache = new Map<string, Thread>()
@@ -440,7 +472,7 @@ export function think(ask: Ask): Reply {
     }
     step(t, turn.text, ask)
     // кот тогда ответил иначе (нейросеть, прошлая сборка): важны его слова, а не то, что сказали бы мы
-    if (cat !== null && cat !== cap(t.lastCat)) heard(t, cat)
+    if (cat !== null && cat !== cap(t.lastCat)) spoke(t, cat)
     if (cache.size > 60) cache.clear()
     cache.set(key, copy(t))
   }

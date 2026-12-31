@@ -29,6 +29,10 @@ export type Card = {
   about?: readonly string[]
   /** слово, без которого карточка не подходит, как бы ни совпало остальное */
   must?: readonly string[]
+  /** точный поиск: какие слова обязаны быть и какой это вопрос (keys.ts) */
+  keys?: string
+  /** слова, которые могут стоять рядом с ключами и смысла не меняют */
+  near?: readonly string[]
   /** тот же вопрос в чате бота и в мини-аппе: там другие кнопки */
   bot?: readonly string[]
   tg?: readonly string[]

@@ -149,6 +149,13 @@ export function takeDeal(k: Talk, found: Deal): Reply {
   return dealReply(k, d)
 }
 
+/** Точный факт; посреди дела — и одно слово о том, на чём остановились */
+export function takeFact(k: Talk, text: string): Reply {
+  const { t } = k
+  const line = fill(text, k.ask)
+  return { text: t.deal ? `${line} И обратно: ${stepWords(stepAt(t.deal, t.at).text)}.` : line, kind: 'fact', key: 'fact' }
+}
+
 export function takeCard(k: Talk, c: Card): Reply {
   const { t } = k
   // посреди дела спросили «почему небо голубое»: ответить и вернуться, дело никуда не делось

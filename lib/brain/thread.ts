@@ -1,6 +1,9 @@
 import { ANSWERS } from './answers.generated'
 import type { Deal } from './deal'
 import { find, shelfOf, type Card, type Found, type Shelf } from './find'
+import { fitOf, trusted } from './fit'
+import type { Heard } from './heard'
+import { keysOf, type Keys } from './keys'
 import type { Cities } from './play'
 import type { Ask, Kind } from './types'
 import type { Draft } from './write'
@@ -59,19 +62,32 @@ export type Talk = {
   pick: (key: string, list: readonly string[]) => string
   /** случай для игр: от разговора и времени, не от Math.random — ответ можно проверить */
   luck: number
-  /** найденные карточки и дела фразы; считаются один раз */
+  /** разбор фразы: тип вопроса, про кого она, какие слова несут смысл */
+  h: Heard
+  /** карточки, которым можно верить: о том же, про того же и без чужих слов (fit.ts); считаются один раз */
   found: () => Found[]
+  /** всё похожее подряд: по нему узнаётся только тема, сам ответ брать отсюда нельзя */
+  close: () => Found[]
   deals: () => Deal[]
   /** реплика звучит сейчас, а не проигрывается из прошлого: только с ней сверяем «Дела» на телефоне */
   live: boolean
 }
 
-let shelves: { all: Shelf; aside: Shelf } | null = null
+type Shelves = { all: Shelf; aside: Shelf; /** карточки с ключами: точный поиск */ keyed: readonly Card[]; keys: Keys }
+let shelves: Shelves | null = null
+const shelvesOf = (cards: readonly Card[]): Shelves => {
+  const keyed = cards.filter((c) => c.keys)
+  // карточку без живых формулировок узнают только по ключам: по словам ответа её искать нельзя
+  const asked = cards.filter((c) => c.ask.length)
+  return { all: shelfOf(asked.filter((c) => c.part !== 'aside')), aside: shelfOf(asked.filter((c) => c.about?.length)), keyed, keys: keysOf(keyed.map((c) => ({ keys: c.keys, near: c.near, exact: c.part === 'chat' }))) }
+}
 /** Полки собираются один раз, при первом вопросе (или заранее — `warm`) */
-export const shelfOfAll = () => (shelves ??= { all: shelfOf(ANSWERS.filter((c) => c.part !== 'aside')), aside: shelfOf(ANSWERS.filter((c) => c.about?.length)) })
+export const shelfOfAll = () => (shelves ??= shelvesOf(ANSWERS))
 export const search = (said: string): Found[] => find(shelfOfAll().all, said)
+/** Из похожих — только те, что правда о том же. Дальше первых десяти искать незачем: там уже случайные совпадения */
+export const sift = (list: readonly Found[], h: Heard): Found[] => list.slice(0, 10).filter((f) => trusted(f.card, fitOf(shelfOfAll().all, f.card, h), h, f.score))
 /** Другой набор карточек вместо полного: только для замера «оставь одну» (research/39-cat-brain) */
-export const shelve = (cards: readonly Card[]) => (shelves = { all: shelfOf(cards.filter((c) => c.part !== 'aside')), aside: shelfOf(cards.filter((c) => c.about?.length)) })
+export const shelve = (cards: readonly Card[]) => (shelves = shelvesOf(cards))
 
 /** Тема карточки — начало её названия: «son-ne-usnut» → son. Болтовня и справочник тем не дают */
 export const themeOf = (c: Card): string | null => (c.part === 'app' ? 'app' : c.part ? null : c.id.split('-')[0])
