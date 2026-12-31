@@ -174,6 +174,8 @@ export async function breakdown(input: {
   signal?: AbortSignal
   /** «Ещё мельче»: человек уже видел план из базы и просит другой — его пишет модель */
   again?: boolean
+  /** дело сложено из вопроса кота и ответа (lib/half.ts): экран знает только ответ */
+  whole?: boolean
   /** прямо перед моделью: здесь маршрут считает лимит — ответы без модели (база, беда, мастер) лимит не тратят */
   beforeModel?: () => void
 }): Promise<BreakdownResult> {
@@ -217,5 +219,5 @@ export async function breakdown(input: {
   if (risky) return { kind: 'steps', ...safePlan(risky), source: 'library', title: ownWords(input.task) }
   // шагам, которым модель не поставила минуты, — время самого похожего шага базы (step-time.ts): время есть везде
   const deal = input.context?.['Это часть дела'] ?? input.task
-  return { ...value, minutes: value.steps.map((st, i) => value.minutes?.[i] ?? estimateStep(st, deal)) }
+  return { ...value, minutes: value.steps.map((st, i) => value.minutes?.[i] ?? estimateStep(st, deal)), ...(input.whole ? { title: ownWords(input.task) } : {}) }
 }

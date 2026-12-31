@@ -3,7 +3,7 @@ import { postButtons } from './post-buttons'
 import { SPHERES, STEPS, FIRST_MINUTES, type Sphere } from '@/lib/onboarding'
 import { dealTime, OWN_PACE, shortDuration, stepTimeShort } from '@/lib/how-long'
 import { startOf, stepHref } from '@/lib/break-task'
-import { startsWithVerb } from '@/lib/infinitive'
+import { wholeOf } from '@/lib/half'
 import { careOf, careText, CARE, feelingOf, type Care } from '@/lib/care'
 import { checkInput } from '@/lib/ai/guards/input'
 import { talkReply } from '@/lib/brain/answer'
@@ -1255,11 +1255,11 @@ async function onMessage(msg: TgUpdate['message'], d: Deps): Promise<void> {
     return void (await d.store.saveUser(u))
   }
   // «Помыть что?» — «Посуду»: дело целиком. Имя остаётся с заглавной («Позвонить кому?» — «Олегу»)
-  const half = u.awaiting === 'task' && !startsWithVerb(text) ? u.half : undefined
+  const half = u.awaiting === 'task' ? u.half : undefined
   u.half = undefined
   if (u.awaiting === 'task' && breakTask === null && !text.startsWith('/') && text.length >= 2) {
     u.awaiting = null
-    return void (await breakAndOffer(d, u, startOf(half ? `${half.verb} ${half.who ? text : text[0].toLowerCase() + text.slice(1)}` : text), true))
+    return void (await breakAndOffer(d, u, startOf(wholeOf(half, text, (t) => !!d.known?.(t))), true))
   }
   if (u.awaiting === 'task') u.awaiting = null
   // вопрос бота снят, если человек написал о другом: дальше разговор, а не «мне нужен час» по кругу

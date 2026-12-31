@@ -4,6 +4,7 @@ import { breakInput, breakReply } from '@/lib/ai/answers'
 import { newTurn } from '@/lib/ai/core/turn'
 import { ClientSnapshotMemory } from '@/lib/ai/memory/provider'
 import { handle, rateLimit, readJsonBody, sameOrigin } from '@/lib/api-guard'
+import { isHalf, type Half } from '@/lib/half'
 import { startOf } from '@/lib/start-of'
 
 /**
@@ -32,6 +33,8 @@ const Body = z.object({
   siblings: z.array(words).transform((s) => s.slice(0, 12)).optional().catch(undefined),
   // «Ещё мельче»: план из базы человек уже видел — нужен другой, его пишет модель
   more: z.boolean().optional().catch(undefined),
+  // «Помыть что?» — «окна»: названная раньше половина дела
+  half: z.custom<Half>(isHalf).optional().catch(undefined),
 })
 
 export const POST = handle(async (req) => {
