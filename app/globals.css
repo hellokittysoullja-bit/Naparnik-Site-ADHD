@@ -1683,6 +1683,10 @@ body[data-focus-immersive] .session-main {
   min-height: 0;
   overflow: hidden;
 }
+/* Праздник закрытого дела идёт без меню, а стоит сразу там, где будет с ним: меню вернулось — ничего не сдвинулось */
+body[data-focus-immersive] [data-deal-closed] {
+  margin-bottom: calc(4.5rem + var(--sab));
+}
 /* без «резинки» Safari, пока идёт сессия: страница не тянется и не показывает край под собой */
 html:has(body[data-focus-immersive]),
 body[data-focus-immersive] {

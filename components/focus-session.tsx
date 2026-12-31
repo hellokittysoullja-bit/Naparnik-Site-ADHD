@@ -28,6 +28,7 @@ import type { Template } from '@/lib/templates'
 // простое, и без сети экран не роняют (lib/lazy-part.ts)
 const TemplatesSheet = lazyPart(() => import('@/components/templates-sheet').then((m) => m.TemplatesSheet))
 const WinCards = lazyPart(() => import('@/components/win-cards').then((m) => m.WinCards))
+const DealClosed = lazyPart(() => import('@/components/deal-closed/deal-closed').then((m) => m.DealClosed))
 const TimeDialSheet = lazyPart(() => import('@/components/time-dial-sheet').then((m) => m.TimeDialSheet))
 const TgRemind = lazyPart(() => import('@/components/tg-remind').then((m) => m.TgRemind))
 const pauseNotes = lazyCode(() => import('@/lib/pause-note'))
@@ -90,6 +91,7 @@ import { botCalls, peekTgState, warmTgState } from '@/lib/tg-link'
 import {
   addCard,
   addThought,
+  dealDone,
   dealIdOf,
   fixWords,
   getDeals,
@@ -217,6 +219,9 @@ const WAIT_LINE = 'Устройся. Я жду, *не тороплю*.'
 
 /** сколько «Сделал» не отвечает после старта: оно встаёт туда, где только что были «Поехали» и «Начали» */
 const SETTLE_MS = 1500
+
+/** Дождаться, но не дольше срока: не успело — false */
+const soon = (ready: Promise<boolean>, ms: number): Promise<boolean> => Promise.race([ready, new Promise<boolean>((r) => window.setTimeout(() => r(false), ms))])
 
 /** Экран под пальцем сменился: второй тап по старой кнопке не должен нажать то, что встало на её место */
 function muteTaps(ms = 500) {
@@ -1065,6 +1070,8 @@ function FocusScreens() {
   // Самый первый старт в жизни продукта — пик называем по имени шага,
   // а не общей фразой: это момент, который человек запомнит (Peak-End)
   const [firstEver, setFirstEver] = useState(false)
+  /** этим шагом закрыто всё дело: вместо обычного финала — листок с печатью (владелец 31.12) */
+  const [closed, setClosed] = useState<{ title: string; steps: string[] } | null>(null)
 
   // Награда: что выросло на острове после этого старта.
   // Ориентир (старты 1-10) или находка из пула с редкостью (старты 11+).
@@ -1834,6 +1841,10 @@ function FocusScreens() {
             ? { kind: 'next', step: queue.steps[0], minutes: timeOf(), queueTask: queue.task }
             : NOTHING_NEXT
     aim(next)
+    // Последний шаг дела — праздник. У самой первой сессии свой финал, а дело в один шаг — это просто сделанный шаг. Экран
+    // праздника не доехал (сети не было с самого начала) — финал обычный, ждать его незачем
+    const whole = own && n > 1 && own.steps.length > 1 && dealDone(own) ? own : null
+    setClosed(whole && (await soon(DealClosed.load(), 400)) ? { title: whole.title, steps: whole.steps.map((s) => s.text) } : null)
     // карточка итога ложится в копилку «Дел» (три строки: получилось, дальше, понял — последнюю человек выберет сам)
     setWorked(Math.round(workedMin))
     cardIdRef.current = addCard({ win: part ? `Начато: ${task}` : task, next: next.wait ?? next.step ?? undefined, minutes: Math.round(workedMin) }).id
@@ -1841,7 +1852,7 @@ function FocusScreens() {
     setPhase('done')
     trackEvent('session_completed')
     // «целиком» и «полная сессия» — только когда время правда вышло (раньше кот говорил так и через 5 секунд)
-    fetchVoice(part ? 'early-exit' : full ? 'done' : 'step-done', task).then(setDoneVoice)
+    if (!whole) fetchVoice(part ? 'early-exit' : full ? 'done' : 'step-done', task).then(setDoneVoice)
   }
 
   /** Первый экран Фокуса с чистого листа (раньше «Ещё одна сессия» возвращала на прошлую разбивку) */
@@ -1850,6 +1861,7 @@ function FocusScreens() {
     setTask(text)
     setMinutes(pickDuration(ownMinutes.current))
     setGrownElement(null)
+    setClosed(null)
     setDoneVoice(null)
     setUnfinished(false)
     setPhase('setup')
@@ -2662,18 +2674,25 @@ function FocusScreens() {
           >
             {nextUp.step ? `${nextUp.wait ? 'Когда дождёшься' : 'Продолжим'}: «${trimLabel(nextUp.step, 40)}»${nextUp.split ? '' : `\u00a0·\u00a0${nextUp.minutes}\u00a0мин`}` : 'Продолжим'}
           </Button>
-          <Button
-            variant="ghost"
-            className="h-11 text-muted-foreground"
-            onClick={() => {
-              setGrownElement(null)
-              setRestRevealed(true)
-              setPhase('done')
-              endDay()
-            }}
-          >
-            На сегодня всё
-          </Button>
+          {closed ? (
+            // перерыв после закрытого дела: договариваться о следующем разе не о чем, и праздник второй раз не играет
+            <Button render={<Link href="/app" onClick={() => saveNextUp(null)} />} nativeButton={false} variant="ghost" className="h-11 text-muted-foreground">
+              На сегодня всё
+            </Button>
+          ) : (
+            <Button
+              variant="ghost"
+              className="h-11 text-muted-foreground"
+              onClick={() => {
+                setGrownElement(null)
+                setRestRevealed(true)
+                setPhase('done')
+                endDay()
+              }}
+            >
+              На сегодня всё
+            </Button>
+          )}
         </div>
       </div>
     )
@@ -2721,6 +2740,27 @@ function FocusScreens() {
   const canSplit = !!nextUp.step && !nextUp.wait && nextUp.kind !== 'wanted'
   const finer = canSplit && howWas === 'Тяжело'
   const nextPlan = { task: nextUp.queueTask ?? task, firstStep: nextUp.step ?? task }
+  if (closed)
+    return (
+      <DealClosed title={closed.title} steps={closed.steps} onReady={() => setRestRevealed(true)}>
+        <button type="button" onClick={() => goNext()} onTouchStart={() => {}} className="btn-chunky block w-full select-none rounded-[16px] text-left outline-none">
+          {nextUp.step ? (
+            <NextFace title={nextTitle(nextUp)} step={nextUp.step} later={!!nextUp.wait} />
+          ) : (
+            <span className="btn-face flex h-[56px] items-center justify-center rounded-[16px] bg-primary px-6 text-[17px] font-bold text-primary-foreground">Взять новое дело</span>
+          )}
+        </button>
+        <div className="flex gap-2">
+          <button type="button" onClick={takeBreak} className="glass glass-interactive press h-12 flex-1 rounded-2xl text-sm font-semibold">
+            Перерыв 5 минут
+          </button>
+          {/* договариваться о следующем разе не о чем: дело закрыто */}
+          <Link href="/app" onClick={() => saveNextUp(null)} className="glass glass-interactive press flex h-12 flex-1 items-center justify-center rounded-2xl text-sm font-semibold">
+            На сегодня всё
+          </Link>
+        </div>
+      </DealClosed>
+    )
   return (
     <div className="relative z-10 mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center gap-2 px-4 pb-3 pt-[max(0.75rem,var(--sat))]">
       <MascotSvg expression="excited" action="celebrate" label="Напарник радуется" size={72} className="size-[clamp(52px,calc((100dvh-var(--sat))*0.2-78px),72px)]" />

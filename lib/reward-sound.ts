@@ -205,3 +205,40 @@ export function playPurr() {
   mid.stop(t + dur + 0.05)
   lfo.stop(t + dur + 0.05)
 }
+
+/**
+ * Печать падает на листок закрытого дела (31.12): короткий удар и шорох бумаги, следом восходящий перезвон. Динамик
+ * телефона ниже ~500 Гц почти не играет, поэтому удар слышен шорохом 1–3 кГц, а не низким гулом.
+ */
+export function playStamp() {
+  if (typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  const ac = audioCtx()
+  if (!ac) return
+  const t = ac.currentTime + 0.005
+  const knock = ac.createOscillator()
+  const body = ac.createGain()
+  knock.frequency.setValueAtTime(420, t)
+  knock.frequency.exponentialRampToValueAtTime(90, t + 0.09)
+  body.gain.setValueAtTime(0.2, t)
+  body.gain.exponentialRampToValueAtTime(0.0001, t + 0.16)
+  knock.connect(body).connect(ac.destination)
+  knock.start(t)
+  knock.stop(t + 0.18)
+  const n = Math.round(ac.sampleRate * 0.06)
+  const paper = ac.createBuffer(1, n, ac.sampleRate)
+  const data = paper.getChannelData(0)
+  for (let i = 0; i < n; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / n) ** 2
+  const rustle = ac.createBufferSource()
+  const band = ac.createBiquadFilter()
+  const loud = ac.createGain()
+  rustle.buffer = paper
+  band.type = 'bandpass'
+  band.frequency.value = 1700
+  band.Q.value = 0.7
+  loud.gain.value = 0.16
+  rustle.connect(band).connect(loud).connect(ac.destination)
+  rustle.start(t)
+  note(ac, SCALE[2], t + 0.12, 0.32, 0.05)
+  note(ac, SCALE[4], t + 0.24, 0.36, 0.05)
+  note(ac, SCALE[5], t + 0.38, 0.9, 0.055)
+}
