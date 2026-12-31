@@ -11,7 +11,7 @@ WANT = [{'impr', 'sing', 'excl'}, {'impr', 'plur', 'excl'}, {'indc', '1per', 'si
         {'past', 'masc'}, {'past', 'femn'}, {'past', 'neut'}, {'past', 'plur'}]
 SKIP = {'мой', 'три', 'стой', 'дай', 'нет', 'есть', 'буду', 'стать', 'клей', 'дели', 'тем', 'пока', 'мои', 'домой', 'ушей', 'полей', 'дам', 'дали'}
 verbs = {}
-for name in ('frames-home.ts', 'frames-life.ts', 'frames-any.ts'):
+for name in ('frames-home.ts', 'frames-life.ts', 'frames-any.ts', 'frames-more.ts'):
     for line in open(os.path.join(LIB, name), encoding='utf-8'):
         if line.startswith('= '):
             for s in re.sub(r'\([^)]*\)', '', line[2:]).split(','):

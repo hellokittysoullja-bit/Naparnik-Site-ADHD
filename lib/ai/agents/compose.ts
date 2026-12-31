@@ -1,6 +1,7 @@
 import { FRAMES_ANY } from './frames-any'
 import { FRAMES_HOME } from './frames-home'
 import { FRAMES_LIFE } from './frames-life'
+import { FRAMES_MORE } from './frames-more'
 import { isFiller, normalize } from './breakdown-match'
 import { NOUN_CLASSES, NOUN_ENDINGS, NOUN_WORDS } from './nouns-pack'
 import { lemmas } from './russian-words'
@@ -112,7 +113,7 @@ function actions() {
   if (acts) return acts
   const byWord = new Map<string, Act[]>()
   const heads = new Map<string, Block[]>()
-  for (const text of [FRAMES_HOME, FRAMES_LIFE, FRAMES_ANY]) {
+  for (const text of [FRAMES_HOME, FRAMES_LIFE, FRAMES_ANY, FRAMES_MORE]) {
     for (const part of text.split('\n= ').slice(1)) {
       const nl = part.indexOf('\n')
       const names = [...part.slice(0, nl).matchAll(/([^,(]+)(?:\(([^)]*)\))?,?/g)].map((m) => ({ name: plain(m[1]).trim(), preps: (m[2] ?? '').split(',').map((p) => p.trim()).filter(Boolean) })).filter((x) => x.name)
@@ -199,7 +200,7 @@ const LIGHT = set(`мой моя мое мои моего моей моему м
   пора можно должен должна давно скорее поскорее сейчас сегодня завтра послезавтра дома там тут здесь где-нибудь что-нибудь какой-нибудь какую-нибудь какие-нибудь какое-нибудь хоть только именно просто
   шт штук штуки раз раза кг килограмм килограмма кило литр литра литров грамм нового новую новый новое новые новых`)
 /** мера перед предметом: «пачку масла», «бутылку воды», «набор отвёрток» */
-const MEASURE = /^(?:пачк|бутылк|бутылоч|коробк|коробоч|банк|баночк|пакет|пакетик|кус|кусоч|упаковк|десят|мешок|мешоч|порци|набор|комплект|стакан|пузыр|пузыреч|рулон|тюбик|блок|ящик|кучу|гору|партию|пар)[а-я]{0,3}$/
+const MEASURE = /^(?:пачк|бутылк|бутылоч|коробк|коробоч|банк|баночк|пакет|пакетик|кус|кусоч|упаковк|десят|мешок|мешоч|порци|набор|комплект|стакан|пузыр|пузыреч|рулон|тюбик|блок|ящик|кучу|гору|партию|пар|половин|остат)[а-я]{0,3}$/
 /** глаголы, за которыми стоит само дело: «пойти купить», «успеть сдать», «не забыть позвонить», «сесть написать» */
 const LEADS = set(`пойти сходить съездить поехать дойти доехать зайти заехать заскочить сбегать прийти приехать приступить взяться приняться сесть садиться засесть встать успеть начать начинать закончить заканчивать завершить
   продолжить продолжать попробовать пробовать попытаться пытаться постараться собраться собираться решиться решить забыть заставить хотеть мочь смочь помочь выйти отправиться взять договориться попросить научиться
@@ -224,7 +225,7 @@ function tokens(said: string): Tok[] {
     const at = m.index
     const cut = i > 0 && /[,.;:!()—–]|\s-\s|\n/.test(text.slice(end, at))
     end = at + m[0].length
-    const kind = times.some((t) => at >= t.from && at < t.to) ? 'time' : LIGHT.has(w) || (isFiller(w) && !PREPS.has(w) && w !== 'и') || isHow(w) ? 'light' : /^\d/.test(w) ? 'num' : PREPS.has(w) ? 'prep' : ''
+    const kind = SPAN.test(w) ? 'time' : times.some((t) => at >= t.from && at < t.to) ? 'time' : LIGHT.has(w) || (isFiller(w) && !PREPS.has(w) && w !== 'и') || isHow(w) ? 'light' : /^\d/.test(w) ? 'num' : PREPS.has(w) ? 'prep' : ''
     return { w, raw: m[0], kind, cut }
   })
   for (let i = 1; i < out.length; i++) {
@@ -234,6 +235,8 @@ function tokens(said: string): Tok[] {
   }
   return out
 }
+/** «планка минуту», «погулять часик», «стоматолог втр»: сколько и когда, а не что */
+const SPAN = /^(?:минут|минуту|минуты|минутку|минутки|минуток|полминуты|часик|часок|часика|полчаса|полчасика|секунд|секунды|пн|вт|ср|чт|пт|сб|вс|втр|срд|чтв|птн|суб|вск|пон)$/
 const RUBLES = /^(?:р|руб|рублей|рубля|тыс|тысяч|тысячи|тыщ|тыщи|косарь|косаря|косарей|к|долларов|баксов|евро)$/
 const isMoney = (toks: readonly Tok[], ws: readonly string[], i: number) =>
   /^\d+(?:к|тыс|тыщ|р|руб|рублей)$/.test(ws[i]) || (/^\d{2,}$/.test(ws[i]) && RUBLES.test(ws[i + 1] ?? '')) || (/^\d{3,}$/.test(ws[i]) && (i + 1 === ws.length || toks[i + 1].kind === 'prep' || toks[i + 1].cut || toks[i + 1].kind === 'time'))
@@ -465,7 +468,7 @@ const NOUN_ACTS: Readonly<Record<string, string>> = Object.fromEntries(
   обновление:обновить удаление:удалить настройка:настроить подключение:подключить отключение:отключить бронь:забронировать бронирование:забронировать отмена:отменить возврат:вернуть рисование:нарисовать сборка:собрать
   разборка:разобрать разбор:разобрать починка:починить готовка:приготовить приготовление:приготовить варка:сварить жарка:пожарить кормежка:покормить кормление:покормить прогулка:погулять выгул:погулять полив:полить поливка:полить
   пересадка:пересадить посадка:посадить покраска:покрасить поклейка:поклеить упаковка:упаковать съемка:снять монтаж:смонтировать публикация:выложить планирование:спланировать заполнение:заполнить подсчет:посчитать расчет:посчитать
-  сравнение:сравнить закрытие:закрыть открытие:открыть сдача:сдать пересдача:пересдать вынос:вынести утилизация:выбросить вызов:вызвать аренда:арендовать составление:составить заточка:заточить чинка:починить ремонт:починить
+  сравнение:сравнить закрытие:закрыть открытие:открыть сдача:сдать пересдача:пересдать вынос:вынести утилизация:выбросить вызов:вызвать аренда:арендовать составление:составить заточка:заточить прополка:прополоть вакцинация:привить ревью:отревьюить ретушь:отретушировать переплет:переплести чинка:починить ремонт:починить
   организация:организовать проведение:провести создание:создать разработка:разработать подготовка:подготовить украшение:украсить накопление:накопить обсуждение:обсудить заучивание:выучить повторение:повторить доставка:забрать`
     .trim().split(/\s+/).map((p) => p.split(':') as [string, string]),
 )
@@ -498,7 +501,7 @@ function mendVerb(w: string): string | null {
   // «зделать», «здать» — самая частая ошибка
   const sz = /^з[бвгджзклмнпрстфхцчшщ]/.test(w) ? 'с' + w.slice(1) : /^с[бгджз]/.test(w) ? 'з' + w.slice(1) : null
   if (sz && byWord.has(sz)) return sz
-  const soft = /тся$/.test(w) ? w.replace(/тся$/, 'ться') : /[аияеу]т$/.test(w) ? w + 'ь' : null
+  const soft = /тся$/.test(w) ? w.replace(/тся$/, 'ться') : /[аияеуы]т$/.test(w) ? w + 'ь' : null
   if (soft && byWord.has(soft)) return soft
   if (w.length < 6 || !/(?:т|ть|ти|чь|тся|ться|тьс|тс)$/.test(w) || lemmas(w).size) return null
   if (!verbList) {
@@ -619,11 +622,76 @@ export function composed(task: string): Composed | null {
   const colon = task.match(/^[^:\d]{2,24}:\s+(.+)$/u)
   if (colon) return composed(colon[1])
   const toks = tokens(task)
-  return toks.length && toks.length <= 18 ? read(toks) : no('пусто или длинно')
+  if (!toks.length || toks.length > 18) return no('пусто или длинно')
+  const plan = read(toks)
+  if (plan) return plan
+  const why = miss
+  const again = respell(task, toks)
+  return (again && read(tokens(again))) || no(why)
+}
+const KEYS = Object.fromEntries([..."qwertyuiop[]asdfghjkl;'zxcvbnm,.`"].map((k, i) => [k, [...'йцукенгшщзхъфывапролджэячсмитьбюё'][i]]))
+/** «сделатьуроки» — пробел потерялся; «rjhvbnm rjnf» — забыли сменить раскладку */
+function respell(task: string, toks: readonly Tok[]): string | null {
+  if (!/[а-яё]/i.test(task) && /[a-z]{3}/i.test(task)) {
+    const said = [...task.toLowerCase()].map((c) => KEYS[c] ?? c).join('')
+    return /[аеиоуыэюя]/.test(said) ? said : null
+  }
+  for (const t of toks) {
+    if (t.kind || t.w.length < 9 || lemmas(t.w).size || !/^[а-я]+$/.test(t.w)) continue
+    for (let i = 5; i <= t.w.length - 3; i++) {
+      const left = t.w.slice(0, i)
+      if (actions().byWord.has(left) && /(?:ть|ти|чь|ся)$/.test(left) && nounAt([t.w.slice(i)], 0)) return task.replace(t.raw, `${left} ${t.w.slice(i)}`)
+    }
+  }
+  return null
+}
+
+/** «узнать, когда дадут воду», «выяснить, почему мигает», «уточнить у мастера, во сколько приедет»: дело — получить ответ */
+const ASKING = set('узнать выяснить уточнить разузнать спросить поинтересоваться понять проверить посмотреть глянуть')
+const QUESTION = set('когда где сколько почему зачем какой какая какое какие какую каким каких кто что чем кому куда откуда можно нужно надо есть нужен нужна нужны скока')
+const CHOOSING = set('выбрать решить определиться придумать')
+const plain4 = (verb: string, steps: readonly (readonly [string, number])[]): Composed => ({ steps: steps.map(([s]) => s), minutes: steps.map(([, m]) => m), verb, noun: '' })
+function asks(ws: readonly string[], toks: readonly Tok[]): Composed | null {
+  const at = firstWord(toks)
+  if (at < 0) return null
+  const verb = [ws[at], ...(actions().forms.get(ws[at]) ?? [])].find((v) => ASKING.has(v) || CHOOSING.has(v))
+  if (!verb || told(ws[at])) return null
+  // между действием и вопросом — только у кого спросить: «узнать у Оксаны, как прошёл собес»
+  let i = at + 1
+  if (/^(?:у|в|на|по|с)$/.test(ws[i] ?? '')) i += ws[i + 2] && !QUESTION.has(ws[i + 2]) && !toks[i + 2].cut && !toks[i + 2].kind ? 3 : 2
+  const w = ws[i] ?? ''
+  const li = ws[i + 1] === 'ли' ? 1 : -1
+  const how = w === 'как' || w === 'во' || w === 'до' || w === 'со' || w === 'через' || w === 'на'
+  if (!(QUESTION.has(w) || (how && (w === 'как' || /^(?:сколько|скольки|какой|какого|что)$/.test(ws[i + 1] ?? ''))) || li > 0)) return null
+  // «посмотреть, что у нас с деньгами», «проверить, что взять» — тоже вопрос, но «проверить, есть ли штрафы» — про штрафы: у него своя рамка
+  if (li > 0 && /^(?:нет|есть)$/.test(w)) return null
+  if (CHOOSING.has(verb))
+    return w === 'что' || w === 'какой' || w === 'какую' || w === 'какие' || w === 'куда' || w === 'где' || how
+      ? plain4(verb, [['Записать три варианта, не больше', 2], ['Вычеркнуть тот, что нравится меньше всех', 1], ['Представить каждый из двух завтра утром', 1], ['Взять тот, от которого спокойнее, и больше не сравнивать', 1]])
+      : null
+  if (verb === 'понять') return null
+  return plain4(verb, [['Записать вопрос одной фразой', 1], ['Решить, кто знает точно: сайт, приложение или человек', 1], ['Посмотреть или спросить', 5], ['Записать ответ и что теперь сделать', 1]])
+}
+/** «не жрать после шести», «перестать ругать себя»: дело — удержаться, и помогает не сила воли, а подготовка */
+const KEEP_IN_MIND = /^(?:забы|забудь|пропусти|проспа|опозда|упусти|потеря|проеба|прозева|профука|просра|слить)/
+const INNER = /^(?:руга|вини|жалова|дума|пережива|боять|волнова|нервнича|сравнива|злить|обижа|накручива|грузить|стыди|критик|загонять|бесить|зацикл)/
+function avoids(ws: readonly string[], toks: readonly Tok[]): Composed | null {
+  const at = ws.findIndex((w, i) => toks[i].kind !== 'time' && !(toks[i].kind === 'light' && w !== 'не') && !/^(?:начать|попробовать|постараться|решить)$/.test(w))
+  if (at < 0) return null
+  const verb = ws[at + 1] ?? ''
+  const stop = /^(?:перестать|прекратить|хватит|бросить)$/.test(ws[at])
+  if (!stop && ws[at] !== 'не') return null
+  if (!/(?:ать|ять|ить|еть|уть|ыть|оть|ти|чь)(?:ся|сь)?$/.test(verb) || KEEP_IN_MIND.test(verb) || nounAt(ws, at + 1)) return null
+  if (INNER.test(verb))
+    return plain4(stop ? ws[at] : 'не', [['Поймать этот момент и сказать себе «стоп»', 1], ['Записать мысль на листок как есть', 2], ['Написать рядом, что ответить на это другу', 2], ['Сделать одно маленькое дело руками', 3]])
+  return plain4(stop ? ws[at] : 'не', [['Записать правило одной строкой и повесить там, где сорвёшься', 1], ['Убрать с глаз то, что тянет', 2], ['Придумать, чем занять руки и голову вместо этого', 2], ['Отметить каждый раз, когда вышло, хотя бы галочкой', 1]])
 }
 
 function read(all: readonly Tok[]): Composed | null {
   let toks = all
+  const words = all.map((t) => t.w)
+  const answer = asks(words, all) ?? avoids(words, all)
+  if (answer) return answer
   // причина и условие — не дело: «помыть кошку, а то пахнет», «позвонить маме, пока не забыла»
   const first = toks.findIndex((t) => !t.kind && actsAt([t.w], 0).length > 0)
   const cut = toks.findIndex((t, i) => i > 0 && i > first && CLAUSE.has(t.w) && t.kind !== 'time')
@@ -646,6 +714,16 @@ function read(all: readonly Tok[]): Composed | null {
   const word = (vs: readonly Verb[]) => infinitive(ws[vs[0].from])
   // «пойти купить», «успеть сдать»: дело — последний глагол. «Сходить к врачу и купить лекарства» — два дела
   while (strong.length > 1 && LEADS.has(word(strong[0])) && !toks.slice(strong[0][0].to, strong[1][0].from).some((t) => t.w === 'и' || t.cut)) strong = strong.slice(1)
+  if (strong.length) {
+    const lost = ws.slice(0, strong[0][0].from).find((w, i) => !toks[i].kind && w.length > 5 && /(?:ать|ять|ить|еть|уть)(?:ся|сь)?$/.test(w) && !LEADS.has(w) && !actsAt(ws, i).length && !nounAt(ws, i))
+    const seam = lost ? toks.findIndex((x, i) => i > 0 && i <= strong[0][0].from && i > ws.indexOf(lost) && (x.w === 'и' || x.cut)) : -1
+    if (seam > 0) {
+      // первое дело незнакомо, второе — да: первое идёт шагом, словами человека
+      const said = toks.slice(0, seam).map((x) => x.raw).join(' ')
+      const rest = seam <= 6 ? read(toks.slice(ws[seam] === 'и' ? seam + 1 : seam).map((x, i) => (i ? x : { ...x, cut: false }))) : null
+      return rest ? { ...rest, steps: [said.charAt(0).toUpperCase() + said.slice(1), ...rest.steps], minutes: [10, ...rest.minutes] } : no(`глагол: ${lost}`)
+    }
+  }
   if (strong.length > 1) {
     const head = strong[0][0].act.block.head
     if (TAKES.has(word(strong[0])) || (TALK.has(head) && strong.slice(1).every((vs) => ASK.has(verbOf(ws, vs))))) return single(toks.slice(0, strong[1][0].from), ws.slice(0, strong[1][0].from), strong[0], TAKES.has(word(strong[0])))
@@ -754,6 +832,8 @@ function withVerb(toks: readonly Tok[], ws: readonly string[], said: readonly Ve
       const plan = act && words ? anyPlan(act, words, false) : null
       if (plan) return plan
     }
+    // «записать клиентку на мелирование»: записывает мастер, а не идёт сам
+    if (/^запи(?:сать|шу|ши|шем|шите)$/.test(ws[from]) && groups.some((g) => g.prep && g.found?.nouns.some((n) => n.classes.some((c) => SIGN_UP.has(c)))) && groups.some((g) => !g.prep && !(g.found && g.found.nouns.some((n) => n.classes.some((c) => MINE.has(c)))))) return no(`кого записать: ${ws.slice(to).join(' ')}`)
     for (const v of verbs) {
       let { act } = v
       const at = objectOf(act, groups, to, ws)
@@ -786,6 +866,8 @@ function withVerb(toks: readonly Tok[], ws: readonly string[], said: readonly Ve
 }
 
 const OWED = set('долг деньги')
+const SIGN_UP = set('процедура врач ветеринар школа курс спорт обследование')
+const MINE = set('ребёнок родные собака кошка грызун кролик птица имя друг')
 const CARRY = set('отдать сдать отнести отвезти вернуть нести везти отдавать сдавать')
 const FIXING = /^(?:ремонт|починку|заточку|чистку|проявку|реставрацию|настройку|перетяжку|переделку|диагностику|полировку|перешив|замену)$/
 const SHOP = set('продукт овощ фрукт мясо корм химия хозтовар алкоголь лекарство канцтовар косметика выпечка')
@@ -860,6 +942,27 @@ function withoutVerb(toks: readonly Tok[], ws: readonly string[]): Composed | nu
   const groups = groupsIn(toks, ws, 0, ws.length)
   const g = groups[0]
   if (!g?.found) return no(`без глагола, предмет: ${g ? ws.slice(g.from, g.to).join(' ') : ''}`)
+  const is = (x: Group, classes: ReadonlySet<string>) => !!x.found?.nouns.some((n) => n.classes.some((c) => classes.has(c)))
+  // «туалетной бумаги нет», «порошок кончился»: купить
+  const gone = groups[1]
+  if (gone && !gone.prep && gone.from === g.to && !g.prep && is(g, SHOP) && GONE.test(ws[gone.from])) {
+    for (const { act: a } of actsAt(['купить'], 0)) {
+      const plan = planFor(a, groups, 0)
+      if (plan) return plan
+    }
+  }
+  // «физика формулы на шпору», «алгебра самостоялка по корням»: предмет и тема. Есть само задание — дело в нём, нет — в предмете
+  if (!g.prep && is(g, STUDY) && groups.length > 1) {
+    const work = groups.find((x) => !x.prep && is(x, STUDY_WORK)) ?? g
+    const noun = work.found!.nouns.find((n) => n.classes.some((c) => STUDY_WORK.has(c) || STUDY.has(c)))!
+    for (const v of noun.classes.some((c) => STUDY_WORK.has(c)) ? USUAL.filter(([c]) => noun.classes.includes(c)).map(([, x]) => x) : ['заняться']) {
+      for (const { act: a } of actsAt([v], 0)) {
+        const got = frameFor(a.block, noun)
+        const filled = got && fill(got.row.steps!, noun, pluralOf(work), work)
+        if (filled) return { ...filled, verb: v, noun: noun.name }
+      }
+    }
+  }
   if (doubtful(groups, 0, ws)) return no(`неясно: ${g.found.nouns[0].name}`)
   // второй предмет без предлога — «военка конспект», «хлеб молоко»: что из них дело, не ясно
   if (groups.slice(1).some((x) => !x.prep && !(x.found && x.found.mask & 0b10000010))) return no(`без глагола, два предмета: ${groups.map((x) => ws.slice(x.from, x.to).join(' ')).join(' + ')}`)
@@ -880,6 +983,10 @@ function withoutVerb(toks: readonly Tok[], ws: readonly string[]): Composed | nu
   }
   return no(`без глагола, класс: ${g.found.nouns.map((n) => n.classes.join('/')).join('|')}`)
 }
+
+const GONE = /^(?:нет|нету|кончил(?:ся|ась|ось|ись)|закончил(?:ся|ась|ось|ись)|заканчива(?:ется|ются)|кончается|кончаются)$/
+const STUDY = set('предмет навык')
+const STUDY_WORK = set('работа_письм задание конспект экзамен наизусть рабдок')
 
 /** для проверок: все предметы и рамки как есть */
 export const INSIDE = {
