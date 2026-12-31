@@ -105,8 +105,12 @@ export function knownPlan(task: string): KnownPlan | null {
   // база увидела опечатку, а все слова написаны верно: «помыть кота» — не «помыть кеды». «Помыть пасуду» — правда опечатка
   // начатое («дописать диплом») продолжают с места остановки — это ниже, а не рамка «написать»
   const made = what || (hit && !hit.typo) ? null : madePlan(task)
-  if (hit && !(made && hit.typo && spelled(task)) && !urgentWins(task, hit.title)) return { ...hit.value, title: hit.title, typo: hit.typo, from: 'base' }
+  const over = made !== null && hit !== null && hit.typo && spelled(task)
+  if (hit && !over && !urgentWins(task, hit.title)) return { ...hit.value, title: hit.title, typo: hit.typo, from: 'base' }
   const own = { title: ownWords(task), typo: false }
+  // «купить органайзеры», «мытьё посуды»: то же дело другой формой — план базы, а название — слова человека
+  const twin = over ? composed(hit.title) : null
+  if (twin && twin.noun === made!.noun && twin.minutes.join() === made!.minutes.join() && !urgentWins(task, hit!.title)) return { ...hit!.value, ...own, from: 'base' }
   // «проводку бы поставить вечером» — то же, что «поставить проводку»: и опасное, и план базы ищутся по прямым словам тоже
   const say = made?.say && normalize(made.say) !== normalize(task) ? made.say : null
   const now = urgentPlan(task) ?? (say && urgentPlan(say))

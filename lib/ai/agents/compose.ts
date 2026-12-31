@@ -248,7 +248,7 @@ const unmask = (text: string) =>
   text.replace(/[\p{L}\p{N}@]+/gu, (w) => (/[а-яё]/i.test(w) && /[a-z\d@]/i.test(w) && !/^\d+[а-яё]+$/i.test(w) && !/[а-яё]\d+$/i.test(w) ? w.replace(/[a-zA-Z036@]/g, (c) => MASKS[c] ?? c) : w))
 
 /** что стоит рядом с действием: предмет с предлогом или без; незнакомое слово на месте предмета — found: null */
-type Group = { prep: string | null; found: Found | null; from: number; to: number; odd: boolean; part?: boolean }
+type Group = { prep: string | null; found: Found | null; from: number; to: number; odd: boolean; part?: boolean; of?: boolean }
 function groupsIn(toks: readonly Tok[], ws: readonly string[], from: number, to: number): Group[] {
   const out: Group[] = []
   let prep: string | null = null
@@ -409,6 +409,7 @@ const ORDER: Record<string, readonly number[]> = {
 /** единственное или множественное сказал человек */
 const pluralOf = (g: Group): boolean => {
   const mask = g.found!.mask
+  if (g.of) return !(mask & (1 << 1))
   // «купить хлеба», «пачку масла»: часть чего-то, а не несколько
   if (mask & (1 << 1) && (g.part || (!g.prep && g.found!.nouns.some((n) => n.classes.some((c) => PART_OF.has(c)) && !/^яйц/.test(n.name))))) return false
   return ((ORDER[g.prep ?? ''] ?? ORDER['']).find((f) => mask & (1 << f)) ?? (mask & 0x3f ? 0 : 6)) > 5
@@ -971,6 +972,8 @@ function withoutVerb(toks: readonly Tok[], ws: readonly string[]): Composed | nu
       // «запись к врачу» управляет предлогом, «мытьё посуды» — родительным
       const at = a.preps.length ? objectOf(a, groups, start + 1, ws) : groups.findIndex((g) => !g.prep)
       if (at !== 0 || !groups[at].found || doubtful(groups, at, ws)) continue
+      // «мытьё посуды» — одной посуды, а не «посуды» во множественном
+      groups[at].of = !groups[at].prep
       const plan = planFor(a, groups, at)
       if (plan) return plan
     }

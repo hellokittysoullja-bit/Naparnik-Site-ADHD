@@ -6,6 +6,7 @@ import fs from 'node:fs'
 const ROOT = process.cwd()
 const { INSIDE, composed } = await import(`${ROOT}/lib/ai/agents/compose.ts`)
 const { readyPlan, knownPlan } = await import(`${ROOT}/lib/ai/agents/breakdown-base.ts`)
+const { nameless } = await import(`${ROOT}/lib/break-task.ts`)
 const { dictionary, actions, rowsOf, frameFor, formOf, whereTo, isAlive } = INSIDE
 const OUT = `${ROOT}/research/27-breakdown/batch13/`
 const CAP = Number(process.argv[2] ?? 28)
@@ -172,7 +173,7 @@ for (const acts of byWord.values()) for (const act of acts) {
       }
       for (const phrase of tries) {
         const plan = composed(phrase)
-        if (!plan || !sameRow(plan.steps, row)) continue
+        if (!plan || !sameRow(plan.steps, row) || nameless(phrase)) continue
         const id = phrase.toLowerCase().replaceAll('ё', 'е')
         if (seen.has(id)) break
         seen.add(id)
@@ -229,6 +230,7 @@ const same = (a: { steps: string[] } | null, b: { steps: string[] }) => !!a && a
 let good = 0
 const bad: string[] = []
 const said: string[] = []
+let last: Deed | null = null
 const pool = chosen.map((d) => [random(), d] as const).sort((a, b) => a[0] - b[0]).map(([, d]) => d)
 pool.forEach((d, i) => {
   const rest = d.phrase.slice(d.verb.length + 1)
@@ -238,11 +240,11 @@ pool.forEach((d, i) => {
     const v = WAYS[(i * 2 + k) % WAYS.length](d.verb, rest, f)
     if (!v) continue
     const plan = knownPlan(v)
-    if (whole && same(plan, whole)) { good++; said.push(`${v} = ${d.phrase}`) }
+    if (whole && same(plan, whole)) { good++; if (last !== d) said.push(`${v} = ${d.phrase}`); last = d }
     else bad.push(`${v} = ${d.phrase} | ${plan ? plan.steps.slice(0, 2).join(' / ') : 'нет плана'}`)
   }
 })
-fs.writeFileSync(`${OUT}variations.txt`, `# ${good} формулировок тех же дел: план слово в слово тот же, что у дела справа. Собирает tools/deeds.mts, руками не править.\n${said.join('\n')}\n`)
+fs.writeFileSync(`${OUT}variations.txt`, `# ${said.length} формулировок тех же дел, по одной на дело (проверено ${good}): план слово в слово тот же, что у дела справа. Собирает tools/deeds.mts, руками не править.\n${said.join('\n')}\n`)
 if (process.env.BAD) fs.writeFileSync(process.env.BAD, bad.join('\n'))
 if (process.env.KEYED) fs.writeFileSync(process.env.KEYED, lines.flatMap((l) => l.deeds.map((d) => `${d.phrase}\t${l.key}`)).join('\n'))
 console.log({ total, known, rows: lines.length, kept, good, bad: bad.length })
