@@ -142,7 +142,14 @@ function known(shelf: Shelf, s: string): string {
 /** Слова фразы, понятные этой полке */
 export const readAs = (shelf: Shelf, text: string): string[] => [...new Set(tokens(text).map((s) => known(shelf, s)))]
 
-export type Found = { card: Card; score: number; /** сколько веса правда совпало с вопросами карточки */ mass: number }
+export type Found = {
+  card: Card
+  score: number
+  /** сколько веса правда совпало с вопросами карточки */
+  mass: number
+  /** подошла вся фраза, а не один её кусок */
+  whole: boolean
+}
 
 function lettersOf(shelf: Shelf, text: string): Map<number, number> {
   const g = trigrams(text)
@@ -175,12 +182,14 @@ export function find(shelf: Shelf, text: string, keep: (c: Card) => boolean = ()
     .filter((c) => words(c).length > 1)
   const parts = clauses.length > 1 ? [text, ...clauses] : [text]
   const best = new Map<Card, Found>()
+  let full = 0
   parts.forEach((part, k) => {
     const q = new Set(readAs(shelf, part))
     if (!q.size) return
     const w = (s: string) => shelf.weight.get(s) ?? (isSmall(s) ? SMALL : ALIEN)
     let whole = 0
     for (const s of q) whole += w(s)
+    if (!k) full = whole
     const near = lettersOf(shelf, part)
     const seen = new Set<number>()
     for (const s of q) for (const i of shelf.byWord.get(s) ?? []) seen.add(i)
@@ -209,10 +218,10 @@ export function find(shelf: Shelf, text: string, keep: (c: Card) => boolean = ()
         if (f > like) like = f
       }
       let score = BAG * Math.min(1, bag / whole) + PHRASE * like + LETTERS * (near.get(i) ?? 0)
-      // часть фразы слабее целой: рядом могло стоять то, что меняет смысл
-      if (k) score *= 0.9
+      // часть фразы слабее целой: рядом могло стоять то, что меняет смысл; огрызок («это плохо?») — слабее вдвойне
+      if (k) score *= 0.66 + 0.26 * Math.min(1, whole / (0.6 * full))
       const had = best.get(row.card)
-      if (!had || had.score < score) best.set(row.card, { card: row.card, score, mass })
+      if (!had || had.score < score) best.set(row.card, { card: row.card, score, mass, whole: !k })
     }
   })
   return [...best.values()].sort((a, b) => b.score - a.score || b.mass - a.mass)

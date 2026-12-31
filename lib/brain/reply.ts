@@ -1,0 +1,138 @@
+import { THEMES } from './answers.generated'
+import { minutesOf, wantsOther, type Deal } from './deal'
+import type { Card } from './find'
+import { themeOf, type Talk } from './thread'
+import { cap, plural, small } from './text'
+import type { Ask, Kind, Reply } from './types'
+
+/** Как кот отвечает на дело, на список дел и карточкой (31.12) */
+
+export const reply = (text: string, kind: Kind): Reply => ({ text, kind })
+export const stepAt = (d: Deal, i = 0) => d.steps[Math.min(i, d.steps.length - 1)]
+
+/** шаг внутри фразы: с маленькой буквы, без пояснения после двоеточия и без точки */
+export function stepWords(text: string): string {
+  const cut = text.length > 70 ? text.split(/[:(]|,\s+(?:при|чтобы|если)/u)[0] : text
+  return small(cut.trim().replace(/[.;,]+$/u, ''))
+}
+export const minutesWords = (m: number | undefined) => (m ? `${m} ${plural(m, 'минута', 'минуты', 'минут')}` : '')
+/** «, 3 минуты» после шага; большое число пугает, его не говорим */
+export const about = (m: number | undefined, max = 15) => (m && m <= max ? `, ${minutesWords(m)}` : '')
+
+/** Карточка «Начинаю» под ответом: шаг и всё дело с планом */
+export function startCard(d: Deal, i = 0): Pick<Reply, 'startStep' | 'minutes' | 'deal' | 'steps'> {
+  const s = stepAt(d, i)
+  return { startStep: s.text, minutes: s.minutes ?? 5, deal: d.title, steps: d.steps }
+}
+
+const LONG_AGO = /месяц|недел(?:ю|и|ь)(?!\p{L})|год(?:а|у)?(?!\p{L})|полгода|давно|вечно|все\s+откладыва|тяну(?!\p{L})|третий\s+(?:день|год)/u
+const SCARED = /боюсь|страшн|страх|стремно|ссу(?!\p{L})|пуга|тревож|волну/u
+const NO_FORCE = /нет\s+(?:никаких\s+)?сил|сил\s+(?:вообще\s+)?нет|устал|лень|не\s+могу|заставить|вымота|еле(?!\p{L})|никак(?!\p{L})|неохота|не\s+хочется|не\s+хочу/u
+const SHAME = /стыд|позор|неудобно|совест/u
+/** срочность — про это дело, а не «напиши, что не успеваю» */
+const HURRY = /срочно|горит|через\s+(?:\d+|час|полчаса|пару)|до\s+прихода|(?<!что\s)не\s+успеваю?(?!\p{L})|опаздываю|дедлайн|к\s+(?:завтра|вечеру|утру)|на\s+завтра/u
+/** «посиди со мной, пока я разбираю налоги» */
+export const TOGETHER = /(?:по)?сид(?:и|ишь|и-ка)\s+(?:со\s+мной|рядом|тут|тихо)|побудь\s+(?:со\s+мной|рядом)|составь\s+(?:мне\s+)?компанию|вместе\s+со\s+мной|со\s+мной\s+пока/u
+const LOST = /не\s+знаю\s+(?:где|как|с\s+(?:какой|чего)|что)|непонятно\s+(?:как|с\s+чего)|с\s+какой\s+стороны|с\s+чего\s+начать/u
+
+/** «Берём»: начало ответа про дело — по тому, что рядом с ним сказано */
+export function dealReply(k: Talk, d: Deal): Reply {
+  const { p, pick } = k
+  const s = stepAt(d)
+  const first = stepWords(s.text) + about(s.minutes)
+  const n = d.steps.length
+  const rest = n > 2 ? pick('rest', [` Дальше ещё ${n - 1}, но их пока не видно.`, ' Остальное подскажу по одному.', ` Всего ${n} ${plural(n, 'шаг', 'шага', 'шагов')}, но смотрим только на этот.`]) : ''
+  let text: string
+  if (TOGETHER.test(p)) text = `*Сажусь рядом*, хвост вокруг лап. Начинай с этого: ${first}. Я никуда не тороплюсь.`
+  else if (wantsOther(k.said)) text = `Сделать за тебя не выйдет, у меня *лапки*. Зато вместе легко: сначала ${first}.${rest}`
+  else if (SHAME.test(p)) text = `Стыд пусть *посидит в сторонке*, делу он не помощник. Сейчас только: ${first}.${rest}`
+  else if (SCARED.test(p)) text = `Страшно, *понимаю*. Самое страшное пока не трогаем, сначала только: ${first}. Я рядом.`
+  else if (NO_FORCE.test(p)) text = pick('noforce', [`Сил мало, значит берём *самое лёгкое*: ${first}. Сделаешь только это, уже считается.`, `Не хочется, и *не надо хотеть*. Просто ${first}. Дальше решишь, идти ли.`])
+  else if (HURRY.test(p) && !LONG_AGO.test(p)) text = `Успеваем, идём *коротко*. Сейчас только одно: ${first}.${rest}`
+  else if (LOST.test(p)) text = `С какой стороны подойти, *покажу*. Начни так: ${first}.${rest}`
+  else if (LONG_AGO.test(p)) text = `Висело долго, *бывает*. Сдвинем с места одним движением: ${first}.${rest}`
+  else if (d.from === 'general') text = `«${d.title}», берём. С чего руки начнут *сами*? Если не знаешь, вот вход: ${first}.`
+  else
+    text = pick('deal', [
+      `Берём! Первый шаг *маленький*: ${first}.${rest}`,
+      `Давай. Сначала только *одно*: ${first}.${rest}`,
+      `Хорошо, *режу на кусочки*. Первый: ${first}.${rest}`,
+      `Вижу дело, ставлю *лапу*. Начни с этого: ${first}.${rest}`,
+    ])
+  return { text, kind: 'deal', ...startCard(d) }
+}
+
+/** Несколько дел: перечислить, поставить по времени и предложить одно */
+export function dealsReply(k: Talk, list: Deal[]): Reply {
+  const timed = list.filter((d) => d.at !== undefined).sort((a, b) => a.at! - b.at!)
+  const loose = list.filter((d) => d.at === undefined)
+  const weight = (d: Deal) => (d.steps[0].minutes ?? 5) + minutesOf(d) / 10
+  const easiest = [...(loose.length ? loose : timed)].sort((a, b) => weight(a) - weight(b))[0]
+  const label = (d: Deal) => `${small(d.title)}${d.when ? ` ${d.when}` : ''}`
+  const n = list.length
+  const head = `Вижу ${n} ${plural(n, 'дело', 'дела', 'дел')}: ${list.slice(0, 6).map(label).join(', ')}.`
+  const order = timed.length > 1 ? ` По часам: сначала ${timed.map(label).join(', потом ')}.` : timed.length ? ` К часу привязано одно: ${label(timed[0])}.` : ''
+  const why = loose.length > 1 ? 'Начни с самого *лёгкого*' : loose.length === 1 && timed.length ? 'Между ними *помещается*' : 'Сейчас *готовимся* к первому'
+  const target = loose.length ? easiest : timed[0]
+  k.t.list = list
+  k.t.deal = target
+  k.t.at = 0
+  k.t.card = k.t.draft = k.t.offer = k.t.theme = k.t.hint = null
+  k.t.about = k.said
+  return { text: `${head}${order} ${why}: ${small(target.title)}. Первый шаг: ${stepWords(target.steps[0].text)}.`, kind: 'deals', ...startCard(target) }
+}
+
+const fill = (text: string, ask: Ask) => text.replace(/\{тест\}/g, `${ask.where?.host ?? ''}/test`).replace(/\{(\/?[^{}]+)\}/g, '$1')
+
+/** Ответ карточки: свой в боте и в мини-аппе, новый вариант каждый раз, шаг — кнопкой */
+export function cardReply(k: Talk, c: Card, text?: string): Reply {
+  const place = k.ask.where?.place ?? 'site'
+  const own = place === 'bot' ? c.bot : place === 'tg' ? c.tg : undefined
+  const kind: Kind = c.part === 'app' ? 'app' : c.part === 'chat' ? 'chat' : c.part === 'fact' ? 'fact' : 'card'
+  const lines = own ?? c.say
+  let line = text ?? k.pick(c.id, lines)
+  // спросили о том же ещё раз — значит, нужно сказать иначе, а не то же самое
+  const heard = (x: string) => k.t.told.includes(cap(fill(x, k.ask)))
+  if (!text && heard(line)) line = [...lines, c.next, ...(c.other ?? []), c.why].find((x) => x && !heard(x)) ?? line
+  const step = c.step && lines.includes(line) ? { startStep: c.step, minutes: c.minutes ?? 5 } : {}
+  return { text: fill(line, k.ask), kind, key: c.id, ...step }
+}
+
+/** Понятно только, о чём речь: ответ по теме и один вопрос */
+export function themeReply(k: Talk, theme: string): Reply | null {
+  const list = THEMES[theme]
+  k.t.theme = theme
+  k.t.card = null
+  k.t.about = k.said
+  return list ? { text: k.pick(`theme-${theme}`, list), kind: 'card', key: `тема ${theme}` } : null
+}
+
+export function takeDeal(k: Talk, d: Deal): Reply {
+  const { t } = k
+  if (t.deal && t.deal.title !== d.title) t.shelf = [{ deal: t.deal, at: t.at }, ...t.shelf.filter((x) => x.deal.title !== d.title)].slice(0, 6)
+  t.deal = d
+  t.at = 0
+  t.card = t.offer = t.draft = t.theme = t.hint = null
+  t.about = k.said
+  return dealReply(k, d)
+}
+
+export function takeCard(k: Talk, c: Card): Reply {
+  const { t } = k
+  // посреди дела спросили «почему небо голубое»: ответить и вернуться, дело никуда не делось
+  if (t.deal && c.part) {
+    const out = cardReply(k, c)
+    return { ...out, text: `${out.text} И обратно: ${stepWords(stepAt(t.deal, t.at).text)}.` }
+  }
+  // совет вместо дела: дело ждёт на полке, «давай вернёмся» его достанет
+  if (t.deal) {
+    t.shelf = [{ deal: t.deal, at: t.at }, ...t.shelf.filter((x) => x.deal.title !== t.deal!.title)].slice(0, 6)
+    t.deal = null
+  }
+  t.card = c
+  t.tried = 0
+  t.draft = t.offer = t.hint = null
+  t.theme = themeOf(c)
+  t.about = k.said
+  return cardReply(k, c)
+}

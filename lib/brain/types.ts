@@ -61,4 +61,6 @@ export type Reply = {
   deal?: string
   steps?: { text: string; minutes?: number }[]
   care?: CareKey
+  /** какая карточка или тема ответила: для проверок, человеку не показывается */
+  key?: string
 }

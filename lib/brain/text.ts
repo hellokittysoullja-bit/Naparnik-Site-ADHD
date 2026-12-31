@@ -166,6 +166,12 @@ export const same = (s: string) => SAME.get(s) ?? s
 
 export const words = (text: string): string[] => plain(text).match(/[\p{L}\p{N}]+(?:-[\p{L}\p{N}]+)*/gu) ?? []
 
+/** как пишут в чате → как пишут в карточках */
+const CHAT: Readonly<Record<string, string>> = {
+  че: 'что', чо: 'что', шо: 'что', чего: 'что', ща: 'сейчас', щас: 'сейчас', счас: 'сейчас', скока: 'сколько', скок: 'сколько', чет: 'что-то', чето: 'что-то', 'че-то': 'что-то', ваще: 'вообще', вобще: 'вообще', тя: 'тебя', мя: 'меня', када: 'когда', норм: 'нормально', прост: 'просто', оч: 'очень', седня: 'сегодня', сегодн: 'сегодня', грит: 'говорит', пчм: 'почему', чем: 'чем', инет: 'интернет', комп: 'компьютер', ноут: 'ноутбук', универ: 'университет', норма: 'нормально',
+}
+const read = (w: string) => CHAT[w] ?? w
+
 /** Обращения и звуки: не говорят ни о чём, даже о тоне */
 const NOISE = new Set('а и но да же ли бы б ну вот это кот котик котя напарник пожалуйста плиз блин короче просто вообще слушай скажи подскажи посоветуй'.split(' '))
 /**
@@ -175,7 +181,8 @@ const NOISE = new Set('а и но да же ли бы б ну вот это ко
  */
 export function tokens(text: string): string[] {
   const out: string[] = []
-  for (const w of words(text)) {
+  for (const raw of words(text)) {
+    const w = read(raw)
     if (NOISE.has(w)) continue
     const s = EMPTY.has(w) ? `·${w}` : same(stem(w))
     if (!out.includes(s)) out.push(s)
@@ -186,7 +193,8 @@ export function tokens(text: string): string[] {
 /** Основы содержательных слов, в порядке фразы, без повторов */
 export function gist(text: string): string[] {
   const out: string[] = []
-  for (const w of words(text)) {
+  for (const raw of words(text)) {
+    const w = read(raw)
     if (EMPTY.has(w)) continue
     const s = same(stem(w))
     if (!out.includes(s)) out.push(s)

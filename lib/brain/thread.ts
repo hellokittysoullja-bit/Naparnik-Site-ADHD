@@ -1,0 +1,63 @@
+import { ANSWERS } from './answers.generated'
+import type { Deal } from './deal'
+import { find, shelfOf, type Card, type Found, type Shelf } from './find'
+import type { Cities } from './play'
+import type { Ask, Kind } from './types'
+import type { Draft } from './write'
+
+/** Нить разговора: что кот помнит между репликами. Собирается заново из прошлых реплик (`think`), нигде не хранится */
+export type Thread = {
+  /** дело, о котором речь, и номер шага */
+  deal: Deal | null
+  at: number
+  /** дела, названные раньше: «вернёмся к отчёту» */
+  shelf: { deal: Deal; at: number }[]
+  /** только что перечисленные дела: «давай первое» */
+  list: Deal[]
+  /** кот предложил это дело («дальше ждёт…»): «давай» относится к нему */
+  offer: Deal | null
+  card: Card | null
+  /** сколько «другое» уже сказано про карточку */
+  tried: number
+  /** о чём разговор, если карточки нет: на вопрос «лечь, уснуть или встать?» отвечают одним словом */
+  theme: string | null
+  /** маленькое действие из подсказки («поставь будильник»): «да» и «сделал» — про него, а не про шаг дела */
+  hint: { text: string; minutes: number } | null
+  /** фраза, с которой началась тема: «в гараже бардак» — по ней узнаются подсказки внутри дела */
+  about: string
+  draft: Draft | null
+  /** о чём писали текст: «набросай», «покороче» */
+  topic: string
+  game: Cities | null
+  lastCat: string
+  lastKind: Kind | null
+  /** что кот уже говорил: второй раз то же самое не скажет */
+  told: string[]
+  /** какие варианты уже звучали */
+  said: Record<string, number>
+  turn: number
+}
+export const fresh = (): Thread => ({ deal: null, at: 0, shelf: [], list: [], offer: null, card: null, tried: 0, theme: null, hint: null, about: '', draft: null, topic: '', game: null, lastCat: '', lastKind: null, told: [], said: {}, turn: 0 })
+
+export type Talk = {
+  t: Thread
+  ask: Ask
+  /** слова человека сейчас */
+  said: string
+  p: string
+  /** вариант без повтора подряд: на каждый ключ свой круг */
+  pick: (key: string, list: readonly string[]) => string
+  /** случай для игр: от разговора и времени, не от Math.random — ответ можно проверить */
+  luck: number
+  /** найденные карточки и дела фразы; считаются один раз */
+  found: () => Found[]
+  deals: () => Deal[]
+}
+
+let shelves: { all: Shelf; aside: Shelf } | null = null
+/** Полки собираются один раз, при первом вопросе (или заранее — `warm`) */
+export const shelfOfAll = () => (shelves ??= { all: shelfOf(ANSWERS.filter((c) => c.part !== 'aside')), aside: shelfOf(ANSWERS.filter((c) => c.about?.length)) })
+export const search = (said: string): Found[] => find(shelfOfAll().all, said)
+
+/** Тема карточки — начало её названия: «son-ne-usnut» → son. Болтовня и справочник тем не дают */
+export const themeOf = (c: Card): string | null => (c.part === 'app' ? 'app' : c.part ? null : c.id.split('-')[0])
