@@ -291,6 +291,8 @@ function talk(t: Thread, ask: Ask, said: string, p: string, pick: Talk['pick'], 
  * Точный ответ: справочник (facts.ts) или карточка с ключами. Отдаёт не сам ответ, а «ответить»: до него ещё должны
  * высказаться беда и просьба позвать
  */
+/** названо само приложение: «как добавить подругу, чтоб вместе сидеть в фокусе» */
+const HERE = /(?<!\p{L})(?:в\s+фокусе|фокуса?(?!\p{L})|в\s+приложени|на\s+остров|в\s+делах|на\s+доме|в\s+боте|боту?(?!\p{L})|телеграм|напарник|таймер|кот[уа]?(?!\p{L}))/u
 const AFTER_HOW = /^.*?(?<!\p{L})как\s+(?:мне\s+|правильно\s+|лучше\s+|быстро\s+)?/u
 
 /** «объясни косинус. 9 класс»: просьба объяснить и без вопросительного знака вопрос */
@@ -511,7 +513,7 @@ function answer(k: Talk, bot: boolean | 'here'): Reply {
   const past = words(p).some(isPast) || /считается|продуктивн|удался/u.test(p)
   const found = past ? [...k.found()] : k.found().filter((f) => f.card.id !== 'pohv-maloe' && f.card.id !== 'pohv-horoshiy-den')
   // «как обновить игру», «как установить браузер»: такое дело есть в базе, а карточка о приложении похожа только глаголом
-  const howTo = found[0]?.card.part === 'app' && found[0].score < 0.98 && HOW.test(p) && dealsIn(p.replace(AFTER_HOW, '')).some((d) => d.from === 'base')
+  const howTo = found[0]?.card.part === 'app' && !HERE.test(p) && found[0].score < 0.98 && HOW.test(p) && dealsIn(p.replace(AFTER_HOW, '')).some((d) => d.from === 'base')
   if (howTo) found.splice(0, found.length, ...found.filter((f) => f.card.part !== 'app'))
   const top = found[0] ?? null
   const sure = top !== null && top.score >= SURE

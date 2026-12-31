@@ -32,6 +32,8 @@ function holds(shelf: Shelf, p: string): ReadonlySet<Card> {
   const line = ` ${p} `
   return new Set(list.filter(([a]) => a.length >= p.length * 0.5 && line.includes(` ${a} `)).map(([, card]) => card))
 }
+/** насколько похож по смыслу длинный вопрос о приложении: свои от 8,6, чужие до 7,1 (40 чужих и 38 своих вопросов, 31.12) */
+const APP_SENSE = 8.5
 const SAYS = /(?:[юу]|[еи]шь|[еи]т|[уюая]т|л[аои]?)(?:сь|ся)?$/u
 const sureOf = (m: number) => 1 / (1 + Math.exp(SLOPE * (MIDDLE - m)))
 
@@ -65,6 +67,7 @@ export function fuse(shelf: Shelf, near: readonly Found[], kept: readonly Found[
   const other = against(said)
   const thin = h.ask === null && !/\?\s*$/.test(said) && h.list.filter((w) => !w.soft && !isWeak(w.stem)).length <= 2 && !h.list.some((w) => SAYS.test(w.raw))
   const life = !APP.test(h.p)
+  const heavy = h.list.filter((w) => !w.soft && !isWeak(w.stem)).length
   const held = holds(shelf, h.p)
   // «тебя как звать то»: почти слово в слово и ни на что другое по словам не похоже
   const clear = near[0] && near[0].score >= 0.92 && near[0].score - (near[1]?.score ?? 0) >= 0.15 ? near[0].card : null
@@ -78,7 +81,9 @@ export function fuse(shelf: Shelf, near: readonly Found[], kept: readonly Found[
     // сказано слово в слово как в карточке: спорить не о чем
     const exact = had && passed.has(card) && (had.score >= 0.985 || card === clear) ? Math.max(had.score, 0.97) : 0
     if (card.part === 'fact' && !passed.has(card) && !factual(shelf, card, h, sure)) continue
-    if (card.part === 'app' && !passed.has(card) && !aboutApp(shelf, card, h)) continue
+    // короткий вопрос о приложении — весь из слов таймера, «Дел» и острова («как обновить аватарку» — не он); в длинном чужие слова —
+    // обстоятельства: «СТОП, как на паузу поставить, в дверь звонят», и решает смысл
+    if (card.part === 'app' && !passed.has(card) && !aboutApp(shelf, card, h) && !(heavy >= 4 && s.of(card) >= APP_SENSE && fitOf(shelf, card, h).ask)) continue
     const score = Math.max(exact, scoreOf(sure))
     if (score < 0.3) continue
     list.push({ card, score, mass: Math.max(had?.mass ?? 0, sure >= 0.35 ? 3 : 0), whole: had?.whole === true || sure >= 0.5 })

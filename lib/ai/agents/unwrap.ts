@@ -297,6 +297,9 @@ function plainly(task: string): { deeds: string[]; sure?: string } {
     if (thing) for (const act of ['помыть', 'постирать', 'протереть', 'почистить']) join(act, thing.name)
   }
   // «волосы отросли», «батарейка села», «кран капает на кухне»: что случилось с вещью — states.ts
+  // «мытьё мусорного ведра, оно воняет»: действие названо, а запах — причина
+  const clause = task.split(/[,;—–]|\s-\s/)[0].trim()
+  if (clause && clause !== task.trim() && INSIDE.namesAct(ws[0])) out.push(clause)
   for (const deed of ofState(ws, flat)) out.push(deed)
   const creased = /^(?:мят|помят)\p{L}+$/u
   if (ws.some((w) => creased.test(w))) {
