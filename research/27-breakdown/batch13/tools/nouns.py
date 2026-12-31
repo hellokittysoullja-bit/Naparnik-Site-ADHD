@@ -91,6 +91,9 @@ HAND = {
     'винда': ('f', 0, 'винда винды винде винду виндой винде', ''),
     'листья': ('p', 0, '', 'листья листьев листьям листья листьями листьях'),
     'лор': ('m', 1, 'лор лора лору лора лором лоре', 'лоры лоров лорам лоров лорами лорах'),
+    'глава': ('f', 0, 'глава главы главе главу главой главе', 'главы глав главам главы главами главах'),
+    'цветок': ('m', 0, 'цветок цветка цветку цветок цветком цветке', 'цветы цветов цветам цветы цветами цветах'),
+    'цветы': ('p', 0, '', 'цветы цветов цветам цветы цветами цветах'),
     'приора': ('f', 0, 'приора приоры приоре приору приорой приоре', ''),
 }
 HAND = {k: v for k, v in HAND.items() if v}
@@ -143,7 +146,10 @@ def guess(w):
 
 
 # классы, где предмет живой; в остальных винительный — как именительный («купить цитрамон», «сыграть в крокодил»)
-LIVE = set('собака кошка грызун кролик птица рыбки рептилия скот ребёнок родные друг коллега имя врач ветеринар процедура специалист попутчик вредители вакансия'.split())
+LIVE = set('собака кошка грызун кролик птица рыбки рептилия скот ребёнок родные друг коллега имя врач ветеринар процедура специалист попутчик вредители вакансия игрушка'.split())
+# а здесь живые все, даже если pymorphy3 так не думает («бигль», «младший», «нефролог»)
+ALIVE = set('собака кошка грызун кролик птица рептилия скот ребёнок родные друг коллега врач ветеринар специалист попутчик'.split())
+NOT_ALIVE = set('клиника ветклиника передержка бригада команда пара отношения знакомства начальство руководство родня семья клининг класс коллектив отдел гувернантка-час сервис компания персонал народ'.split())
 
 
 def forms_of_noun(w):
@@ -216,7 +222,7 @@ def adj_forms(w, g, anim, plural_only):
 
 
 # стоят перед существительным и не склоняются: «жд билеты», «usb кабель», «онлайн курс»
-BEFORE = set('жд ж/д usb hdmi гугл яндекс онлайн офлайн видео фото аудио смарт веб vip спа авиа 3d it айти hr smm seo мини медиа аудио эко фитнес бизнес рок поп'.split())
+BEFORE = set('мед жд ж/д usb hdmi гугл яндекс онлайн офлайн видео фото аудио смарт веб vip спа авиа 3d it айти hr smm seo мини медиа аудио эко фитнес бизнес рок поп'.split())
 
 
 def build(entry):
@@ -225,6 +231,9 @@ def build(entry):
     head = None
     for i, w in enumerate(ws):
         if w in BEFORE and i + 1 < len(ws) and re.search('[а-яё]', ws[i + 1]) and any('nomn' in p.tag for p in M.parse(ws[i + 1])):
+            continue
+        # «зубной врач», «трудовая книжка»: само по себе — предмет, перед существительным — прилагательное
+        if w in ('зубной', 'трудовая', 'малая', 'малой', 'мелкая') and i + 1 < len(ws) and any('nomn' in p.tag and p.tag.POS == 'NOUN' for p in M.parse(ws[i + 1])):
             continue
         if w in FIXED or w in HAND or not re.search('[а-яё]', w):
             head = i
@@ -263,6 +272,7 @@ def build(entry):
 entries = {}   # (формы) → данные
 order = []
 bad = []
+alive = []
 classes = []
 for line in open(os.path.join(HERE, '../nouns.txt'), encoding='utf-8'):
     line = line.strip()
@@ -281,6 +291,22 @@ for line in open(os.path.join(HERE, '../nouns.txt'), encoding='utf-8'):
             bad.append(f'{cls}: {raw}')
             continue
         g, anim, sg, pl, head = r
+        # «монстера», «тиндер»: слова нет в словаре — «ё» в нём придумана
+        for i, w in enumerate(low.split()):
+            if 'ё' not in w and not M.word_is_known(w):
+                for line in (sg, pl):
+                    if line:
+                        line[i] = [f.replace('ё', 'е') for f in line[i]]
+        hw = low.split()[head]
+        if cls in ALIVE and hw not in NOT_ALIVE and not all(x == hw for x in ((sg or pl)[head])):
+            was = (sg[head][3] if sg else '', pl[head][3] if pl else '')
+            anim = 1
+            for w in (sg or [])[:head + 1] if g != 'f' else []:
+                w[3] = w[1]
+            for w in (pl or [])[:head + 1]:
+                w[3] = w[1]
+            if was != (sg[head][3] if sg else '', pl[head][3] if pl else ''):
+                alive.append(raw)
         if anim and cls not in LIVE:
             anim = 0
             for w in (sg or []) if g != 'f' else []:
@@ -350,6 +376,7 @@ export const NOUN_WORDS = {json.dumps(text, ensure_ascii=False)}
 open(os.path.join(ROOT, 'lib/ai/agents/nouns-pack.ts'), 'w', encoding='utf-8').write(out)
 print('классов', len(classes), 'предметов', len(rows), 'наборов', len(paradigms), 'байт', len(out.encode()), 'не разобрано', len(bad))
 print('\n'.join(bad[:80]))
+print('живые по классу:', ', '.join(alive))
 if '--dump' in sys.argv:
     with open(sys.argv[sys.argv.index('--dump') + 1], 'w', encoding='utf-8') as f:
         for key in order:
