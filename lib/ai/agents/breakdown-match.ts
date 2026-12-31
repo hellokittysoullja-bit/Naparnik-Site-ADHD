@@ -150,7 +150,9 @@ const DETAILS = TIME_DETAILS.map((d) => d.split(' ')).sort((x, y) => y.length - 
  * дословно, синонимом, другой формой или формулировкой («Пойти к психиатру» → план «Сходить к психиатру») остаётся словами
  * человека (владелец 22.11: «менять запрещено, если опечатки нет и просто по-другому написано»)
  */
-export type Matcher<T> = { find: (text: string) => { title: string; value: T; corrected: boolean; typo: boolean } | null }
+type Hit<T> = { title: string; value: T; corrected: boolean; typo: boolean } | null
+/** known — без исправления опечаток: слова уже написаны верно (их сложил конструктор), и похожее чужое дело им не нужно */
+export type Matcher<T> = { find: (text: string) => Hit<T>; known: (text: string) => Hit<T> }
 
 /** запись, которую ищут: название, план и слова названия без паразитов */
 export type Entry<T> = { title: string; value: T; ws: string[] }
@@ -487,9 +489,9 @@ export function matcherOn<T>(shelf: Shelf<T>, opts: { understand?: boolean } = {
     return r ? { ...r, corrected: true } : null
   }
 
-  return { find: (text) => findOnce(text) ?? findState(text) ?? findVerb(text) }
+  return { find: (text) => findOnce(text) ?? findState(text) ?? findVerb(text), known: (text) => findOnce(text, true) }
 
-  function findOnce(text: string): ReturnType<Matcher<T>['find']> {
+  function findOnce(text: string, spelled = false): ReturnType<Matcher<T>['find']> {
     {
       const ws = meaningful(words(text))
       const flipped = fromLatinLayout(text)
@@ -511,6 +513,7 @@ export function matcherOn<T>(shelf: Shelf<T>, opts: { understand?: boolean } = {
           return { title, value: u.e.value, corrected: true, typo: false }
         }
       }
+      if (!e && spelled) return null
       // 3) опечатки
       if (!e) {
         e = tryWords(ws)

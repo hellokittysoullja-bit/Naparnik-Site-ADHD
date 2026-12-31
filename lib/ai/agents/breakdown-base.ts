@@ -93,6 +93,14 @@ export function readyPlan(task: string) {
 export const urgentWins = (task: string, title: string) => !startsWithVerb(task) && urgentIn(task) !== null && urgentIn(title) === null
 
 export type KnownPlan = Ready & { title: string; typo: boolean; from: 'base' | 'urgent' | 'danger' }
+/** «сварить яйца для салата» — те же «сварить яйца»: у базы план написан ровно для этого дела. Второе дело фразы — шагом в конце */
+function corePlan({ core, rest }: Composed): Ready | null {
+  for (const t of core ?? []) {
+    const plan = nameless(t) ? null : READY.known(t)?.value
+    if (plan) return rest ? { steps: [...plan.steps, ...rest.steps], minutes: plan.minutes && [...plan.minutes, ...rest.minutes] } : plan
+  }
+  return null
+}
 /** план, собранный из действия и предмета (compose.ts), — только для дела: у чувства и у слов без дела плана нет */
 function madePlan(task: string): Composed | null {
   const made = composed(task)
@@ -120,6 +128,8 @@ export function knownPlan(task: string): KnownPlan | null {
   if (danger) return { steps: danger.steps, minutes: danger.minutes, ...own, from: 'danger' }
   const same = say ? readyPlan(say) : null
   if (same && !same.typo) return { ...same.value, ...own, from: 'base' }
+  const core = made && corePlan(made)
+  if (core) return { ...core, ...own, from: 'base' }
   if (made) return { steps: made.steps, minutes: made.minutes, ...own, from: 'base' }
   // «дописать», «доделать», «закончить» — с места остановки: «Дописать диплом» начиналось с «Выбрать тему» (30.12, №34).
   // Подробности есть («дописать раздел диплома про методику») — сначала модель: она помнит человека; без неё план тот же, по глаголу
