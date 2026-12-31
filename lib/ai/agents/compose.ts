@@ -217,7 +217,7 @@ const CLAUSE = set('да но хотя зато чтобы чтоб потому
 /** слова с несколькими значениями: с незнакомым прилагательным или родительным рядом — это уже другой предмет */
 const RISKY = set('машина карта карточка права лист щетка доска плита ручка коробка замок ключ ключи крышка лента стекло батарея трубка свеча форма номер панель система кран язык пластинка блок касса печать модель сетка рама стойка')
 const ADJ = /(?:ый|ий|ой|ая|яя|ое|ее|ые|ие|ую|юю|ого|его|ому|ему|ым|им|ых|их|ыми|ими|ою|ею)$/
-const isAdj = (w: string) => (ADJ.test(w) && [...lemmas(w)].some((l) => /(?:ый|ий|ой)$/.test(l))) || /(?:вш|ющ|ящ|ущ|ащ)(?:ий|ая|ее|ие|ую|его|ей|их|им|ем|ими|ему)(?:ся)?$/.test(w)
+const isAdj = (w: string) => /^лучш[аегиумйюя]+$/.test(w) || (ADJ.test(w) && [...lemmas(w)].some((l) => /(?:ый|ий|ой)$/.test(l))) || /(?:вш|ющ|ящ|ущ|ащ)(?:ий|ая|ее|ие|ую|его|ей|их|им|ем|ими|ему)(?:ся)?$/.test(w)
 /** прилагательные, с которыми слово остаётся собой */
 const SAME = /^(?:стар|нов|грязн|чист|больш|маленьк|красн|син|бел|черн|зелен|желт|розов|сер|голуб|любим|зимн|летн|осенн|весенн|мокр|сух|дорог|дешев|хорош|плох|красив|тепл|холодн|кухонн|детск|мужск|женск|важн|срочн|последн|перв|втор|втор|следующ|цел|полн|пуст|свеж|мятый|мят|рабоч|домашн|кожан|деревян|железн|пластиков|стеклян|бумажн|нужн|ненужн|лишн|сломан|разбит|порван|потерян)/
 
@@ -677,13 +677,15 @@ const ASK = set(`спросить узнать уточнить выяснить
 const TAKES = set('научиться учиться научить попросить напомнить помочь уговорить упросить придумать планировать запланировать учить обучить помогать договориться решить')
 
 /** все слова фразы написаны верно: ни одно не пришлось чинить */
-export const spelled = (task: string) =>
-  tokens(task).every((t) => {
+export const spelled = (task: string) => {
+  const wish = /(?:^|[^а-яё])бы?(?=[^а-яё]|$)/i.test(task) // «помыл бы дочу» — просьба, и «дочу» здесь не «дача»
+  return tokens(task).every((t) => {
     if (t.kind) return true
     // «снят квартиру»: такая форма бывает, но просят не ею — действие с ошибкой
-    if (actsAt([t.w], 0).length) return !PAST_OR_THEY.test(t.w) || actions().byWord.has(t.w)
+    if (actsAt([t.w], 0).length) return wish || !PAST_OR_THEY.test(t.w) || actions().byWord.has(t.w)
     return nounAt([t.w], 0) !== null || (lemmas(t.w).size > 0 && !mendVerb(t.w))
   })
+}
 
 export function composed(task: string): Composed | null {
   if (task.length > 140 || /[?]/.test(task)) return no('длинно или вопрос')
@@ -974,6 +976,9 @@ function withVerb(toks: readonly Tok[], ws: readonly string[], said: readonly Ve
   const words = own && isThing(verbs) && ABSTRACT.test(own.split(' ').slice(-1)[0].toLowerCase()) ? null : own
   const living = groups.some((g) => !g.prep && g.found?.nouns.some(isAlive) && g.found.mask & OBJECT)
   const direct = !closed && groups.some((g) => !g.prep)
+  // «засолить шкаф», «распечатать суп»: слова знакомые, а пара — нет
+  const food = groups.map((g) => (!g.prep && g.found && g.found.mask & OBJECT ? g.found.nouns.some((n) => n.classes.some((c) => FOOD.has(c))) : null))
+  if ((food.includes(false) && SALT.test(ws[from])) || (food.includes(true) && ON_PAPER.test(ws[from]))) return no('несовместимо')
   for (const { act } of verbs) {
     const core = coresOf(act, groups, null, ws)
     const plan = anyPlan(act, words ?? (act.preps.length && groups.some((g) => g.prep && act.preps.includes(g.prep)) ? 'это' : null), living, core) ?? (!direct || alone ? anyPlan(act, null, false, core) : null)
@@ -982,6 +987,9 @@ function withVerb(toks: readonly Tok[], ws: readonly string[], said: readonly Ve
   return no(why || 'нет рамки')
 }
 
+const FOOD = set('продукт овощ фрукт мясо выпечка еда суп салат мясное быстрое каша гарнир паста сковородное заготовка')
+const SALT = /^(?:за|по|под)?(?:сол[иею]|марин|кваси|квашу)/
+const ON_PAPER = /^(?:рас|на|от)?(?:печат|скан)|^(?:скача|загрузи|опублик|переимен|запост)/
 const FILES = set('файлы медиа аудио дизайн код контент')
 const SHOW = /^(?:концерт|спектакл|театр|кино$|цирк|балет|мюзикл|матч|фестивал|выставк|музе[йея]|зоопарк|аквапарк|стендап|экскурси)/
 /** слова рядом меняют само действие: «ящик не задвигается, посмотреть» — чинить, «поставить телефон на зарядку» — зарядить, «занести в таблицу» — внести */
@@ -1147,7 +1155,7 @@ export function bareAction(task: string): string[] | null {
 }
 
 export const INSIDE = {
-  dictionary, actions, rowsOf, frameFor, formOf, fill, whereTo, isAlive,
+  dictionary, actions, rowsOf, frameFor, formOf, fill, whereTo, isAlive, nounAt,
   why(task: string): string {
     miss = ''
     return composed(task) ? '' : miss
