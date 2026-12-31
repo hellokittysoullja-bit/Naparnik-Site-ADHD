@@ -691,8 +691,8 @@ function FocusScreens() {
     pick(list[0])
     upsertDeal(t.title, list)
   }
-  /** половина дела, которую человек уже назвал, пока кот ждёт вторую */
-  const half = useRef<Half>(undefined)
+  /** половина дела, которую человек уже назвал, пока кот ждёт вторую; from — его слова: под ними дело могло лежать в «Делах» */
+  const half = useRef<{ is: Half; from: string }>(undefined)
   function typeTask(v: string) {
     setTask(v)
     saveDraft('focus', v)
@@ -748,7 +748,7 @@ function FocusScreens() {
         memory: memoryForRequest(),
         energy: e ?? undefined,
         fineness: finer ? 'fine' : fineness === 'normal' ? undefined : fineness,
-        ...(finer ? { more: true } : named ? { half: named } : {}),
+        ...(finer ? { more: true } : named ? { half: named.is } : {}),
         // шаг дробится внутри своего дела: модель видит дело целиком и не повторяет соседние шаги
         ...(inside
           ? { parent: startOf(whole), siblings: around.filter((b) => !sameText(b.text, target)).slice(0, 12).map((b) => startOf(b.text)) }
@@ -763,7 +763,7 @@ function FocusScreens() {
     if (got.kind === 'mood') return setBreakNote(got.reply)
     if (got.kind === 'unclear') {
       if (finer) return setFinerError(true)
-      half.current = got.half
+      half.current = got.half && { is: got.half, from: target }
       return setBreakNote(got.question ?? BREAK_UNCLEAR)
     }
     if (got.kind === 'lost') return finer ? setFinerError(true) : setBreakError(true)
@@ -788,6 +788,8 @@ function FocusScreens() {
       const title = target.length > TASK_MAX ? target : (got.title ?? target)
       if (sameText(readDraft('focus'), target)) clearDraft('focus')
       fixWords(target, title)
+      // «Дверь» уже лежала в «Делах», а теперь это «Починить дверь»: то же дело, а не второе рядом
+      if (named && ('verb' in named.is ? [`${named.is.verb} ${target}`] : [...named.is.like, `${target} ${named.is.noun}`]).some((w) => sameText(w, title))) fixWords(named.from, title)
       // под правильным названием в «Делах» уже лежит свой план — он, а не готовый (№21, 23)
       const mine = planOf(title)
       if (mine?.own) return showPlan(mine)

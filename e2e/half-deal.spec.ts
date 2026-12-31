@@ -29,6 +29,17 @@ for (const [first, question, second, whole] of [
   })
 }
 
+test('«Дверь» уже лежит в «Делах»: она и становится «Починить дверь», второго дела рядом нет', async ({ page }) => {
+  await page.addInitScript(() => {
+    if (!localStorage.getItem('naparnik:deals')) localStorage.setItem('naparnik:deals', JSON.stringify([{ id: 'd1', title: 'Дверь', steps: [], createdAt: 1 }, { id: 'd2', title: 'Купить хлеб', steps: [], createdAt: 1 }]))
+  })
+  await page.goto('/app/session')
+  await split(page, 'Дверь')
+  await expect(page.getByText(/^Дверь… а что сделать/)).toBeVisible()
+  await split(page, 'починить')
+  await expect.poll(() => deals(page)).toEqual(['Починить дверь', 'Купить хлеб'])
+})
+
 test('передумал: другое дело после вопроса остаётся собой', async ({ page }) => {
   await page.goto('/app/session')
   await split(page, 'Дверь')
