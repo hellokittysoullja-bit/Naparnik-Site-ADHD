@@ -282,7 +282,9 @@ function answer(k: Talk, bot: boolean | 'here'): Reply {
   // посреди дела короткая реплика почти всегда о нём: чужую карточку берём, только если совпала вся фраза
   const inside = (t.deal !== null || t.card !== null) && words(p).length <= 6
   // приложение, болтовня, справочник: свои точные слова, с делами и чувствами их не путают
-  if (sure && top.card.part && top.whole && !(MUST.test(p) && !HOW.test(p) && k.deals().some((d) => d.from !== 'general'))) return takeCard(k, top.card)
+  // слово в слово вопрос карточки («хочу написать создателям») — её и ответ, даже если на вид это дело; план из базы сильнее
+  const word = sure && top.score >= 0.98
+  if (sure && top.card.part && top.whole && !(MUST.test(p) && !HOW.test(p) && k.deals().some((d) => (word ? d.from === 'base' : d.from !== 'general')))) return takeCard(k, top.card)
 
   const deals = k.deals()
   const real = deals.filter((d) => d.from !== 'general')
@@ -310,7 +312,7 @@ function answer(k: Talk, bot: boolean | 'here'): Reply {
     const lean = !asks || (must && !(top && top.score >= GOOD))
     if (real.length > 1 && !(sure && asks)) return dealsReply(k, real)
     // карточка подошла только к куску («а сил нет»), а дело названо рядом: берёмся за дело, о силах скажет начало ответа
-    const card = sure && ((!must && (top.whole || !lean)) || (real[0].loose === true && top.whole))
+    const card = sure && ((!must && (top.whole || !lean)) || (real[0].loose === true && top.whole && !(must && real[0].from === 'base')))
     if (real.length === 1 && ((lean && !card) || TOGETHER.test(p))) return takeDeal(k, real[0])
   } else if (deals.length === 1 && TOGETHER.test(p)) return takeDeal(k, deals[0])
   const theme = found.length ? themeIn(found) : null

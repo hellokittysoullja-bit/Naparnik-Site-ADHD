@@ -209,6 +209,18 @@ export function voiceProblems(text) {
   return out
 }
 
+/** те же слова в другой форме или порядке коту ничего не добавляют: в исходнике пусть лежат, в телефон не едут */
+const FILLER = new Set('а ну и же вот да ли бы то вообще просто очень так уже прям прямо кот котик слушай'.split(' '))
+function freshAsks(ask) {
+  const seen = new Set()
+  return ask
+    .filter((q) => {
+      const key = (q.toLowerCase().match(/[\p{L}\d]+/gu) ?? []).filter((w) => !FILLER.has(w)).map((w) => w.slice(0, 5)).sort().join(' ')
+      return key === '' || (!seen.has(key) && seen.add(key))
+    })
+    .sort()
+}
+
 function buildAnswers(root, errors) {
   const dir = path.join(root, 'content/cat/answers')
   const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith('.md') && f !== 'README.md').sort() : []
@@ -254,6 +266,7 @@ function buildAnswers(root, errors) {
           if (step.split(/\s+/).length > STEP_WORDS) errors.push(`${at}: шаг длиннее ${STEP_WORDS} слов`)
           for (const p of textProblems(step)) errors.push(`${at}: в шаге ${p}`)
         } else {
+          if (value.includes('|')) errors.push(`${at}: в ответе знак «|», он отделяет варианты`)
           for (const p of voiceProblems(value)) errors.push(`${at}: в строке «${t.slice(0, 40)}…» ${p}`)
           const clean = value.replaceAll('·', '')
           if (key === 'say' || key === 'other' || key === 'bot' || key === 'tg') (card[key] ??= []).push(clean)
@@ -308,10 +321,16 @@ export function buildCat(root = ROOT) {
     )}\n`
   const themes = Object.fromEntries(answers.filter((a) => a.part === 'theme').map((a) => [a.id, a.say]))
   const whys = Object.fromEntries(answers.filter((a) => a.part === 'theme' && a.why).map((a) => [a.id, a.why]))
+  // вопросы лежат рядом с вопросами, ответы с ответами: так файл для телефона сжимается на 9 КБ лучше (31.12)
+  const plain = answers.filter((a) => a.part !== 'theme')
+  const column = (name, of) => `const ${name} = (\n${plain.map((a) => `  ${JSON.stringify(`${of(a).join('|')}\n`)} +\n`).join('')}  ''\n).split('\\n')\n\n`
   const answersTs =
     HEADER +
     "import type { Card } from './find'\n\n" +
-    `export const ANSWERS: readonly Card[] = [\n${answers.filter((a) => a.part !== 'theme').map((a) => `  ${JSON.stringify(a)},\n`).join('')}]\n\n` +
+    column('ASK', (a) => freshAsks(a.ask)) +
+    column('SAY', (a) => a.say) +
+    `const REST: readonly Omit<Card, 'ask' | 'say'>[] = [\n${plain.map(({ ask: _ask, say: _say, ...rest }) => `  ${JSON.stringify(rest)},\n`).join('')}]\n\n` +
+    `export const ANSWERS: readonly Card[] = REST.map((c, i) => ({ ...c, ask: ASK[i].split('|'), say: SAY[i].split('|') }))\n\n` +
     `/** начало названия карточек → что сказать, когда понятна только тема */\nexport const THEMES: Readonly<Record<string, readonly string[]>> = ${JSON.stringify(themes, null, 1)}\n\n` +
     `/** «почему?» к карточке, у которой своего объяснения нет */\nexport const WHY: Readonly<Record<string, string>> = ${JSON.stringify(whys, null, 1)}\n`
   return { errors, cards, books, answers, files: { [OUT_CARDS]: cardsTs, [OUT_PERSONA]: personaTs, [OUT_LIBRARY]: libraryTs, [OUT_ANSWERS]: answersTs } }
