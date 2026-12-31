@@ -32,10 +32,12 @@ import {
 } from '@/lib/memory'
 import { planDate } from '@/lib/when'
 import { loadSimplePlan } from '@/lib/simple-plan-load'
+import { askCat, askOf, isAlone, leftAlone, memoOf, wakeCat } from '@/lib/cat-line'
+import type { StartCard } from '@/lib/start-card'
+import { inTelegram } from '@/lib/tg-webapp'
 import { buildSuggestions } from '@/lib/chat-chips'
 import { fitMessages } from '@/lib/chat-fit'
 import { plainText } from '@/lib/emphasis'
-import { CARE } from '@/lib/care-lines'
 import { atTouch, lazyCode } from '@/lib/lazy-part'
 import { post, streamed } from '@/lib/post'
 import { plain, soon } from '@/lib/words'
@@ -68,6 +70,9 @@ function ownAnswer(said: string, before = ''): string | null {
 }
 /** слова самого человека: без цитаты, на которую он отвечает */
 const ownWords = (m?: UIMessage) => (m?.parts ?? []).map((p) => (p.type === 'text' ? p.text : '')).join(' ').replace(/^> .*\n\n/, '')
+/** часть ответа, которую рисует карточка инструмента, — как если бы её прислала модель */
+const shown = (name: 'startFocus' | 'memory', input: object) =>
+  ({ type: `tool-${name}`, toolCallId: `scripted-${name}-${Date.now()}`, state: 'output-available', input, output: TOOL_DONE[name] }) as UIMessage['parts'][number]
 
 type CompanionChatProps = {
   mode: 'companion' | 'focus'
@@ -229,46 +234,9 @@ export function CompanionChat({
     // Graceful degradation: LLM недоступен (нет ключа, лимит, сеть) —
     // напарник отвечает скриптовым мозгом из своей памяти. Никогда не молчит.
     async onError() {
-      // «меня укусила собака»: шаги на эту минуту лежат в куске простых планов, он уже скачан в простое (lib/simple-plan-load.ts)
-      const [, urgent] = await Promise.all([soon(getTalk), soon(loadSimplePlan).then((m) => m?.urgentPlan)])
-      setMessages((prev) => {
-        const lastUser = [...prev].reverse().find((m) => m.role === 'user')
-        const userText =
-          lastUser?.parts
-            .filter((p) => p.type === 'text')
-            .map((p) => (p.type === 'text' ? p.text : ''))
-            .join(' ') ?? ''
-        // беду обвязка смотрит по двум последним репликам («не хочу» / «жить»): заготовка — так же, одной проверкой на
-        // весь продукт (lib/care.ts)
-        const lastTwo = prev
-          .filter((m) => m.role === 'user')
-          .slice(-2)
-          .map((m) => m.parts.map((p) => (p.type === 'text' ? p.text : '')).join(' '))
-        const care = (talk ?? plain).careOf(userText) ?? (talk?.checkInput(lastTwo).crisis ? CARE.life : null)
-        const reply = care ? { text: care.line } : talk ? talk.scriptedReply(userText, memoryRef.current, new Date().getHours(), botCalls(), urgent) : { text: NO_LINK }
-
-        const parts: (typeof prev)[number]['parts'] = [{ type: 'text', text: reply.text }]
-        if ('startStep' in reply && reply.startStep) {
-          parts.push({
-            type: 'tool-startFocus',
-            toolCallId: `scripted-${Date.now()}`,
-            state: 'output-available',
-            input: { firstStep: reply.startStep, minutes: reply.minutes ?? 15 },
-            output: 'Кнопка «Начинаю» показана в чате.',
-          } as (typeof prev)[number]['parts'][number])
-        }
-
-        // Убираем возможный пустой/оборванный ответ ассистента после ошибки
-        const cleaned =
-          prev.length > 0 && prev[prev.length - 1].role === 'assistant'
-            ? prev.slice(0, -1)
-            : prev
-
-        return [
-          ...cleaned,
-          { id: `scripted-${Date.now()}`, role: 'assistant' as const, parts },
-        ]
-      })
+      // следующую реплику нейросеть, похоже, тоже не возьмёт: пять минут кот отвечает сам, без ожидания (lib/cat-line.ts)
+      leftAlone()
+      await onMyOwn()
     },
     onToolCall(toolCall) {
       if (toolCall.dynamic) return
@@ -365,6 +333,51 @@ export function CompanionChat({
       goneRef.current = true
     }
   }, [])
+  // отвечать, похоже, коту самому: база и правила просыпаются, пока человек пишет
+  useEffect(() => (isAlone() ? atTouch(() => (wakeCat(), Promise.resolve(true))) : undefined), [])
+
+  /**
+   * Кот отвечает сам: нейросеть реплику не взяла или её сейчас нет. Понимает и знает всё мозг в телефоне (lib/cat-line.ts), беду он
+   * смотрит первой. Не ответил и он — простые ответы (lib/talk.ts); нет и их — слова человека уже в переписке, терять нечего
+   */
+  async function onMyOwn() {
+    setHeld(true)
+    // самая свежая переписка: отказ бывает раньше, чем экран перерисовался с новой репликой
+    let list: readonly UIMessage[] = []
+    setMessages((prev) => ((list = prev), prev))
+    const at = list.findLastIndex((m) => m.role === 'user')
+    const asked = list[at]
+    if (!asked) return setHeld(false)
+    const said = ownWords(asked)
+    const hidden = hiddenFromModel(list)
+    const turns = list.slice(0, at).filter((m) => !hidden.has(m.id)).map((m) => ({ who: m.role === 'user' ? ('user' as const) : ('cat' as const), text: ownWords(m) }))
+    const [cat, urgent] = await Promise.all([
+      askCat(askOf(said, turns, memoOf(memoryRef.current), { place: inTelegram() ? 'tg' : 'site', calls: botCalls() })),
+      soon(getTalk).then(() => soon(loadSimplePlan)).then((m) => m?.urgentPlan),
+    ])
+    if (goneRef.current) return
+    const care = (talk ?? plain).careOf(said) ?? talk?.helpNow(said, turns.findLast((t) => t.who === 'user')?.text) ?? null
+    const reply = care ? { text: care.line } : (cat ?? (talk ? talk.scriptedReply(said, memoryRef.current, new Date().getHours(), botCalls(), urgent) : { text: NO_LINK }))
+    const parts: UIMessage['parts'] = [{ type: 'text', text: reply.text }]
+    if ('remember' in reply && reply.remember) {
+      const [kept] = await applyMemoryOps([{ op: 'add', ...reply.remember, evidence: said.slice(0, 80), source: 'explicit' }])
+      if (kept?.ok || kept?.reason === 'duplicate') parts.push(shown('memory', { op: 'add', ...reply.remember }))
+      else parts[0] = { type: 'text', text: 'Не записалось: на телефоне кончилось *место*. Попробуй ещё раз чуть позже.' }
+      memoryRef.current = await buildMemoryContext()
+    }
+    if ('startStep' in reply && reply.startStep) {
+      const { startStep, minutes, deal } = reply
+      const steps = 'steps' in reply ? reply.steps : undefined
+      parts.push(shown('startFocus', { firstStep: startStep, minutes: minutes ?? 15, ...(deal ? { deal: { title: deal, ...(steps?.length ? { steps } : {}) } } : {}) } satisfies StartCard))
+    }
+    setHeld(false)
+    setMessages((prev) => {
+      // пока кот думал, сказано другое (о беде — её ответ с кнопкой звонка уже стоит): старый ответ не нужен
+      if (prev.findLast((m) => m.role === 'user')?.id !== asked.id) return prev
+      // пустой или оборванный ответ модели после ошибки убираем
+      return [...prev.slice(0, prev.findLastIndex((m) => m.role === 'user') + 1), { id: `scripted-${Date.now()}`, role: 'assistant' as const, parts }]
+    })
+  }
   /** правила приехали, или ждать их больше незачем; false — человек ушёл с экрана */
   async function rulesHere(): Promise<boolean> {
     setHeld(true)
@@ -388,8 +401,11 @@ export function CompanionChat({
     void rulesHere().then((here) => {
       if (!here) return
       const own = ownAnswer(ownWords(last), ownWords(list.filter((m) => m.role === 'user').at(-2)))
-      if (own === null) void regenerate()
-      else setMessages((prev) => [...prev, scripted(own)])
+      if (own === null) {
+        if (!isAlone()) return void regenerate()
+        sentUserIdsRef.current.add(last.id)
+        void onMyOwn()
+      } else setMessages((prev) => [...prev, scripted(own)])
     })
   }
 
@@ -588,7 +604,13 @@ export function CompanionChat({
       if (list.some((m) => m.id === mine.id) && list.at(-1)?.id !== mine.id) return
     }
     const own = ownAnswer(said, before)
-    if (own === null) return void (early ? regenerate() : sendMessage({ text }))
+    if (own === null) {
+      if (!isAlone()) return void (early ? regenerate() : sendMessage({ text }))
+      // нейросети сейчас нет: ждать отказа незачем, кот отвечает сразу. Просьбы «забудь …» исполняются и так
+      sentUserIdsRef.current.add(mine.id)
+      if (!early) setMessages((prev) => [...prev, mine])
+      return void onMyOwn()
+    }
     if (status === 'submitted' || status === 'streaming') await stop()
     setMessages((prev) => [...prev, ...(early ? [] : [mine]), scripted(own)])
   }
@@ -1050,7 +1072,8 @@ export function CompanionChat({
               initial={{ opacity: 0, y: 6, scale: 0.97 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, scale: 0.9, transition: { duration: 0.15 } }}
-              transition={SPRING_SNAPPY}
+              // сам кот отвечает почти сразу: пузырь «печатает» на долю секунды только мелькал бы
+              transition={held ? { ...SPRING_SNAPPY, delay: 0.25 } : SPRING_SNAPPY}
             >
               {/* expression="focused", не reacting: reacting-кольцо семантически
                   означает «реплика только что пришла» (см. комментарий в

@@ -12,8 +12,8 @@ import { CallButtons } from '@/components/call-buttons'
 import { ChatBubble, type Reaction } from '@/components/chat-bubble'
 import { TgRemind } from '@/components/tg-remind'
 import { callsIn } from '@/lib/care-lines'
-import { focusHref } from '@/lib/deals'
 import { SPRING_SNAPPY } from '@/lib/motion'
+import { cardMinutes, startHref, type StartCard } from '@/lib/start-card'
 import { TOOL_REFUSED, coerceToolInput, readTool } from '@/lib/ai/tools/device'
 
 /**
@@ -164,11 +164,7 @@ export const ChatRow = memo(function ChatRow({
         }
 
         if (part.type === 'tool-startFocus' && part.state === 'output-available') {
-          const { firstStep, minutes } = part.input as {
-            firstStep: string
-            minutes?: number
-          }
-          const d = minutes && [15, 25, 45].includes(minutes) ? minutes : 15
+          const card = part.input as StartCard
           return (
             <div
               key={i}
@@ -176,15 +172,13 @@ export const ChatRow = memo(function ChatRow({
               style={{ '--glass-border': 'color-mix(in oklab, var(--primary) 45%, transparent)' } as CSSProperties}
             >
               <span className="font-mono text-xs uppercase tracking-widest text-primary">
-                готов к старту · {d} мин
+                готов к старту · {cardMinutes(card)} мин
               </span>
-              <span className="text-sm font-semibold">{firstStep}</span>
+              <span className="text-sm font-semibold">{card.firstStep}</span>
               <Button
                 size="sm"
                 className="cta-sheen h-11 gap-1.5 font-semibold"
-                onClick={() =>
-                  router.push(focusHref(firstStep, { d }))
-                }
+                onClick={() => router.push(startHref(card))}
               >
                 <Play className="size-3.5" aria-hidden="true" />
                 Начинаю

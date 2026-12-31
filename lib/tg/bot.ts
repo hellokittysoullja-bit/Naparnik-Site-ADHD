@@ -6,20 +6,19 @@ import { startOf, stepHref } from '@/lib/break-task'
 import { startsWithVerb } from '@/lib/infinitive'
 import { careOf, careText, CARE, feelingOf, type Care } from '@/lib/care'
 import { checkInput } from '@/lib/ai/guards/input'
-import { scriptedReply } from '@/lib/scripted-companion'
-import { urgentPlan } from '@/lib/urgent'
+import { talkReply } from '@/lib/brain/answer'
+import type { Memo } from '@/lib/brain/types'
 import { cancelIn, pendingIn, remindIn, saidWhen, timerIn, unremindIn, wakeIn, type RemindAsk, type Unremind } from '@/lib/remind-ask'
 import { fromChat } from '@/lib/dump'
 import { dealIn } from '@/lib/has-deal'
 import { idleCommands } from './ready'
 import { plainText } from '@/lib/emphasis'
-import { EMPTY_SNAPSHOT } from '@/lib/ai/memory/provider'
 import { linkCode } from './link'
 import { daysTo, plusDays, wallAt, wallKey } from '@/lib/plan-when'
 import { onlyTime, readWhen, runsIn, saidDay, timeIn, timesIn, unsureDay } from '@/lib/when'
 import {
   fromSite,
-  again, askingOf, callAt, clockText, comeBack, comesOn, DAY, dealNow, distinct, everyText, findCalls, freshTopic, hear, hold, HOUR_MAX, HOUR_MIN,
+  again, askingOf, callAt, clockText, comeBack, comesOn, DAY, distinct, everyText, findCalls, freshTopic, hear, hold, HOUR_MAX, HOUR_MIN,
   intervalDays, isSlot, list, MAX_CALLS, momentOf, nextAt, nextOwn, onWhen, over, planCall, promise, refit, same, shifted, skipDay, soonest, speaksOf,
   subject, tillText, unpause, usual, type Miss, type Slot,
 } from './call'
@@ -1377,17 +1376,47 @@ async function freeText(d: Deps, u: TgUser, text: string, isNew: boolean, forwar
   // пока кот думал, человек мог стереть себя (/forget): поздний ответ не должен вернуть запись
   if (!isNew && !(await d.store.getUser(chat))) return
   if (reply) return void (await catSays(d, u, text, reply))
-  // Модели не ответили или разговора нет: отвечает тот же запасной кот, что на сайте (lib/scripted-companion.ts). Делом
-  // считается только дело: раньше ломался на шаги любой текст, и «мне плохо», и «меня бросил парень» (29.12, №53)
+  // Модели не ответили или разговора нет: отвечает тот же кот, что на сайте без нейросети (lib/brain). Делом считается только
+  // дело: раньше ломался на шаги любой текст, и «мне плохо», и «меня бросил парень» (29.12, №53)
   if (forwarded) {
     await d.store.saveUser(u)
     return void (await say(d, chat, T.forwardedNoAi))
   }
-  const deal = dealNow(u, d.now())
-  const plan = deal ? { task: deal.task, firstStep: deal.step, forDate: '', startTime: deal.startTime } : null
-  const own = scriptedReply(text, { ...EMPTY_SNAPSHOT, plan }, localHour(d.now(), u.tz), 'here', urgentPlan)
-  if (own.deal) return void (await breakAndOffer(d, u, own.deal, false))
-  await catSays(d, u, text, { text: plainText(own.text), ...(own.startStep ? { startFocus: { firstStep: own.startStep, minutes: own.minutes } } : {}) })
+  const own = talkReply({ said: text, turns: recentHistory(u, d.now()), now: d.now(), tz: u.tz, memo: memoOf(u), where: { place: 'bot', calls: calls(d), host: d.site } })
+  if (!own) return
+  if (own.care) return void (await sayCare(d, u, text, CARE[own.care]))
+  const words = plainText(own.text)
+  const { startStep: step, deal, steps } = own
+  if (!step) return void (await answer(d, u, text, words))
+  // шаг договорённости: она остаётся главной, и напоминание будет о ней же
+  if (step === u.plan?.firstStep) return void (await answer(d, u, text, words, stepKeyboard(d, u)))
+  if (deal && steps?.some((s) => s.text === step)) {
+    // новое дело ломается той же дорогой, что и «Разбей …»; прежнее (или уже в разговоре) — идём по его шагам дальше
+    if (own.kind === 'deal' && u.task !== deal && steps[0].text === step) return void (await breakAndOffer(d, u, wordsOf(text, deal), false, { step, words, text }))
+    const at = u.task === deal ? (u.steps?.indexOf(step) ?? -1) : -1
+    if (at < 0) Object.assign(u, { task: deal, steps: steps.map((s) => s.text) })
+    u.plan = undefined
+    u.stepIdx = Math.max(at, u.steps!.indexOf(step))
+    turnTo(u, d.now())
+    return void (await answer(d, u, text, words, stepKeyboard(d, u)))
+  }
+  // маленький шаг из совета: начатое дело остаётся на своём месте, кнопка ведёт на этот шаг
+  if (u.task || u.plan) return void (await answer(d, u, text, words, [[sit(d, u, step)]]))
+  await catSays(d, u, text, { text: words, startFocus: { firstStep: step, minutes: own.minutes } })
+}
+
+/** название дела так, как его написал человек: мозг ставит заглавную букву */
+function wordsOf(text: string, deal: string): string {
+  const at = text.toLowerCase().indexOf(deal.toLowerCase())
+  return at < 0 ? deal : text.slice(at, at + deal.length)
+}
+
+/** Что бот помнит о человеке — для кота без нейросети: договорённость или разломанное дело с того шага, где остановились */
+function memoOf(u: TgUser): Memo {
+  if (u.plan) return { plan: { ...u.plan, forDate: '' } }
+  const at = u.stepIdx ?? 0
+  const left = u.task ? (u.steps ?? []).slice(at) : []
+  return left.length ? { deals: [{ title: u.task!, next: left[0], left: left.length, done: false, made: at, steps: left.map((text) => ({ text })) }] } : {}
 }
 
 /** Беда: слова кота с номером, больше ничего. Вопрос, который задал бот, снят */
@@ -1398,7 +1427,8 @@ async function sayCare(d: Deps, u: TgUser, text: string, care: Care) {
 }
 
 /** Дробление дела (то же, что на сайте: база готовых планов, понимание и опечатки, потом модель) → шаг или весь план */
-async function breakAndOffer(d: Deps, u: TgUser, task: string, whole: boolean) {
+/** said — кот уже ответил сам (lib/brain): шаг тот же — слова его, про силы и страх; база или модель решили иначе — обычные слова */
+async function breakAndOffer(d: Deps, u: TgUser, task: string, whole: boolean, said?: { step: string; words: string; text: string }) {
   const chat = u.id
   // просьба разбить — с полоской «котик разбивает задачу…», которая потом сама становится планом (владелец 20.11)
   // дробление стартует сразу, полоска рисуется параллельно
@@ -1415,15 +1445,15 @@ async function breakAndOffer(d: Deps, u: TgUser, task: string, whole: boolean) {
     return void (await say(d, chat, text))
   }
   const name = title || task
-  if (whole) remember(u, 'user', task, d.now())
+  if (whole || said) remember(u, 'user', said?.text ?? task, d.now())
   u.task = name
   u.plan = undefined
   u.steps = steps
   u.stepIdx = 0
   turnTo(u, d.now())
-  const msg = whole ? planText(name, steps) + (simple ? `\n\n${T.simplePlan}` : '') : T.stepFromTask(name, steps[0])
+  const msg = whole ? planText(name, steps) + (simple ? `\n\n${T.simplePlan}` : '') : said?.step === steps[0] ? said.words : T.stepFromTask(name, steps[0])
   // ответ остаётся в переписке: «а второй шаг какой?» кот поймёт из истории
-  if (whole) remember(u, 'cat', plain(msg), d.now())
+  if (whole || said) remember(u, 'cat', plain(msg), d.now())
   await d.store.saveUser(u)
   // полоска превращается в план тем же сообщением; не вышло (сообщение удалили, сеть) — план приходит новым.
   // Вопроса «Хочешь, буду звать раз в день?» под разбивкой нет (владелец 13.12: «не спамить, когда разбиваю задачу»)

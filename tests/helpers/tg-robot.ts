@@ -154,7 +154,7 @@ export async function chatWithBot(seed: number, turns = 40): Promise<string[]> {
 
     const said = sent.map((m) => m.text).join('\n')
     const told = said.replace(ASIDE, ' ')
-    if (/напомню|напишу|напоминать|позову|звать|писать/i.test(told) && !/не позову|не напомню|не пишу/i.test(told)) {
+    if (/(?<!\p{L})(?:напомню|напишу|напоминать|позову|звать|писать)(?!\p{L})/iu.test(told) && !/не позову|не напомню|не пишу/i.test(told)) {
       const day = (ms: number) => onWhen(wallKey(wallAt(ms, u.tz)), now, u.tz)
       const times = new Set([...calls.map((c) => clockText(c.hour, c.minute)), ...(u.hour != null ? [clockText(u.hour, u.minute)] : [])])
       const days = new Set([

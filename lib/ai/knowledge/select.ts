@@ -44,7 +44,7 @@ export function selectKnowledge(catalog: readonly KnowledgeCard[], texts: readon
  * для всех, а знание подаётся тому ходу, которому оно нужно. Текст карточек — наш, но формат тот же, что у
  * данных: одна граница для всего, что меняется от хода к ходу.
  */
-export function renderKnowledge(cards: readonly KnowledgeCard[]): string | undefined {
+export function renderKnowledge(cards: readonly Pick<KnowledgeCard, 'title' | 'text'>[]): string | undefined {
   if (cards.length === 0) return undefined
   return dataBlock('knowledge', Object.fromEntries(cards.map((c) => [c.title, c.text])), 600)
 }

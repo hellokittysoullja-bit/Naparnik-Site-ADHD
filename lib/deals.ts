@@ -478,6 +478,21 @@ export function nextAfter(step: string, dealId?: string | null): { deal: Deal; s
   return n && (n.step || n.wait) ? { deal: d, ...n } : null
 }
 
+/**
+ * «Начинаю» в переписке (31.12): дело ложится в «Дела» со всеми шагами, и Фокус открывается в нём, а не на голом шаге —
+ * после шага есть следующий. Шаги до этого человек в разговоре уже прошёл: они отмечены. Есть у дела свои шаги — остаются свои
+ */
+export function dealFromTalk(title: string, steps: readonly DealStep[], step: string): { id: string; step: string } | null {
+  // дело с этим шагом уже лежит — берём его как есть, со всеми шагами
+  const kept = upsertDeal(title, planOf(title)?.steps.some((s) => same(s.text, step)) ? [] : steps.map(bare))
+  if (!kept) return null
+  for (const s of steps.slice(0, Math.max(0, steps.findIndex((x) => same(x.text, step))))) {
+    if (planById(kept.id)?.steps.some((x) => same(x.text, s.text))) markStepDone(s.text, kept.id)
+  }
+  const open = planById(kept.id)?.steps ?? []
+  return { id: kept.id, step: (open.find((s) => same(s.text, step)) ?? nextWork(open).step)?.text ?? step }
+}
+
 export function removeDeal(id: string) {
   write(DEALS_KEY, getDeals().filter((d) => d.id !== id))
 }

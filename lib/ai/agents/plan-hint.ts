@@ -1,3 +1,6 @@
+import { talkReply } from '@/lib/brain/answer'
+import type { Kind, Where } from '@/lib/brain/types'
+import { plainText } from '@/lib/emphasis'
 import { dataBlock } from '../context'
 import { urgentPlan } from '@/lib/urgent'
 import { readyPlan, urgentWins } from './breakdown-base'
@@ -43,6 +46,17 @@ export function planCandidates(text: string): string[] {
     if (j - i >= 1) out.push(w.slice(i, j).join(' '))
   }
   return [...new Set(out)].slice(0, 8)
+}
+
+/**
+ * То, что кот знает точно и сам (lib/brain): счёт, даты, кнопки приложения, справочник. Модели это — готовым ответом:
+ * кнопок она не видит, а числа и дни недели выдумывает (31.12)
+ */
+const EXACT: ReadonlySet<Kind> = new Set<Kind>(['count', 'date', 'unit', 'fact', 'app'])
+export function ownAnswer(said: string, where: Where, now: number, tz: number): string | null {
+  if (said.length > 300) return null
+  const r = talkReply({ said, turns: [], now, tz, memo: null, where })
+  return r && EXACT.has(r.kind) && !r.startStep ? plainText(r.text) : null
 }
 
 export type PlanHint = { title: string; steps: string[]; minutes: (number | undefined)[] }

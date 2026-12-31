@@ -92,7 +92,8 @@ export function readyPlan(task: string) {
 /** срочный план важнее дела базы: случилось, а не задумано, и сама база не про этот случай */
 export const urgentWins = (task: string, title: string) => !startsWithVerb(task) && urgentIn(task) !== null && urgentIn(title) === null
 
-export type KnownPlan = Ready & { title: string; typo: boolean; from: 'base' | 'urgent' | 'danger' }
+/** made — план сложен из действия и предмета, самого дела в базе нет: «помидор» → «купить помидор» */
+export type KnownPlan = Ready & { title: string; typo: boolean; from: 'base' | 'urgent' | 'danger'; made?: true }
 /** «сварить яйца для салата» — те же «сварить яйца»: у базы план написан ровно для этого дела. Второе дело фразы — шагом в конце */
 function corePlan({ core, rest }: Composed): Ready | null {
   for (const t of core ?? []) {
@@ -127,10 +128,10 @@ export function knownPlan(task: string): KnownPlan | null {
   const danger = dangerPlan(task) ?? (say && dangerPlan(say))
   if (danger) return { steps: danger.steps, minutes: danger.minutes, ...own, from: 'danger' }
   const same = say ? readyPlan(say) : null
-  if (same && !same.typo) return { ...same.value, ...own, from: 'base' }
+  if (same && !same.typo) return { ...same.value, ...own, from: 'base', made: true }
   const core = made && corePlan(made)
-  if (core) return { ...core, ...own, from: 'base' }
-  if (made) return { steps: made.steps, minutes: made.minutes, ...own, from: 'base' }
+  if (core) return { ...core, ...own, from: 'base', made: true }
+  if (made) return { steps: made.steps, minutes: made.minutes, ...own, from: 'base', made: true }
   // «дописать», «доделать», «закончить» — с места остановки: «Дописать диплом» начиналось с «Выбрать тему» (30.12, №34).
   // Подробности есть («дописать раздел диплома про методику») — сначала модель: она помнит человека; без неё план тот же, по глаголу
   if (!what || what.split(' ').filter((w) => !SMALL_WORD.test(w)).length > 2 || !/^finish/.test(simpleKind(task))) return null
