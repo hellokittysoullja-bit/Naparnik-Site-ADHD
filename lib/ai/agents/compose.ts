@@ -2,6 +2,7 @@ import { FRAMES_ANY } from './frames-any'
 import { FRAMES_HOME } from './frames-home'
 import { FRAMES_LIFE } from './frames-life'
 import { FRAMES_MORE } from './frames-more'
+import { DETAILS_NEW, FRAMES_NEW, KINDS_NEW, SAME_ACTS } from './frames-new'
 import { FRAME_BANS } from './frame-bans'
 import { CHANGES, DETAILS, KINDS, PLAIN_ADJ, SHIFT_ADJ } from './frame-details'
 import { GROUPS } from './frame-groups'
@@ -289,7 +290,7 @@ function actions() {
   if (acts) return acts
   const byWord = new Map<string, Act[]>()
   const heads = new Map<string, Block[]>()
-  for (const text of [FRAMES_HOME, FRAMES_LIFE, FRAMES_ANY, FRAMES_MORE]) {
+  for (const text of [FRAMES_HOME, FRAMES_LIFE, FRAMES_ANY, FRAMES_MORE, FRAMES_NEW]) {
     for (const part of text.split('\n= ').slice(1)) {
       const nl = part.indexOf('\n')
       const names = [...part.slice(0, nl).matchAll(/([^,(]+)(?:\(([^)]*)\))?,?/g)].map((m) => ({ name: plain(m[1]).trim(), preps: (m[2] ?? '').split(',').map((p) => p.trim()).filter(Boolean) })).filter((x) => x.name)
@@ -304,6 +305,18 @@ function actions() {
         if (own) own.push(block)
         else heads.set(name, [block])
       }
+    }
+  }
+  // «отзвониться» — это «позвонить»: те же рамки под другим словом
+  for (const line of SAME_ACTS.split('\n')) {
+    const colon = line.indexOf(': ')
+    if (colon < 0) continue
+    const base = plain(line.slice(0, colon))
+    const known = (byWord.get(base.split(' ')[0]) ?? []).filter((a) => a.words.join(' ') === base)
+    for (const name of line.slice(colon + 2).split(',').map((x) => plain(x).trim())) {
+      const words = name.split(' ')
+      byWord.set(words[0], [...(byWord.get(words[0]) ?? []), ...known.map((a) => ({ ...a, words }))])
+      heads.set(name, [...(heads.get(name) ?? []), ...(heads.get(base) ?? [])])
     }
   }
   const forms = new Map<string, string[]>()
@@ -1025,10 +1038,10 @@ let details: { all: Detail[]; of: Map<string, Detail[]>; kind: Map<string, strin
 function detailTable() {
   if (details) return details
   const kind = new Map<string, string>()
-  for (const line of KINDS.trim().split('\n')) for (const head of line.slice(line.indexOf(':') + 1).split(',')) if (!kind.has(plain(head.trim()))) kind.set(plain(head.trim()), line.slice(0, line.indexOf(':')))
+  for (const line of (KINDS + KINDS_NEW).trim().split('\n')) for (const head of line.slice(line.indexOf(':') + 1).split(',')) if (!kind.has(plain(head.trim()))) kind.set(plain(head.trim()), line.slice(0, line.indexOf(':')))
   const all: Detail[] = []
   const of = new Map<string, Detail[]>()
-  for (const line of DETAILS.trim().split('\n')) {
+  for (const line of (DETAILS + DETAILS_NEW).trim().split('\n')) {
     const [who, preps, what, when] = line.split(/\s*\|\s*/)
     const d: Detail = { preps: preps.trim() ? preps.split(' ') : [''], sel: detailSel(what), when: when ? select(when) : undefined }
     if (who === 'всё') all.push(d)

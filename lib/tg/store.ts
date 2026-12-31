@@ -1,3 +1,4 @@
+import type { Half } from '@/lib/half'
 import type { Sphere } from '@/lib/onboarding'
 
 export type Tone = 'soft' | 'short' | 'humor'
@@ -78,7 +79,7 @@ export type TgUser = {
    */
   awaiting?: 'time' | 'hour' | 'fix' | 'remind' | 'move' | 'task' | null
   /** бот спросил «Помыть что?»: ответ «посуду» — вторая половина этого дела */
-  half?: { verb: string; who?: boolean }
+  half?: Half
   /** о каком напоминании речь; нет — о ежедневном часе */
   asking?: Asking
   /** обещанные напоминания */

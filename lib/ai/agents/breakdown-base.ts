@@ -2,7 +2,8 @@ import { basePlan, dealOf, dealTitle, entryTitle, MAIN, TEMPLATES_FROM, type Bas
 import { baseShelf, sameWords } from './base-shelf'
 import { calibratePlan, estimateStep } from './step-time'
 import { matcherOn, normalize } from './breakdown-match'
-import { askWhat, type Half } from './ask-what'
+import { wholeOf, type Half } from '@/lib/half'
+import { askWhat, askWhich, askWord } from './ask-what'
 import { composed, petWords, spelled, timeBox, withExtras, withRest, type Composed } from './compose'
 import { dangerPlan } from './breakdown-danger'
 import { lemmas } from './russian-words'
@@ -197,7 +198,7 @@ export type BreakdownResult =
   /** не дело, а беда или чувство: слова кота; care — вид беды (кнопки звонка), у чувства его нет (lib/care.ts) */
   | { kind: 'care'; reply: string; care?: CareKey }
   /** модель не поняла дело (набор букв): экран честно просит написать словами вместо общих шагов «для любого дела» */
-  | { kind: 'unclear'; /** названо действие без предмета: «Помыть *что*? Посуду, пол, окна?» */ question?: string; half?: Half }
+  | { kind: 'unclear'; /** дело названо наполовину: «Помыть *что*? Посуду, пол, окна?», «Дверь… а *что* сделать?» */ question?: string; half?: Half }
 
 export const BREAKDOWN_FALLBACK = ['Открыть то, что нужно для дела', 'Сделать одно крошечное действие', 'Записать, что дальше']
 
@@ -236,6 +237,9 @@ export function withoutModel(input: BreakInput): BreakdownResult {
     const p = simpleFiner(task, estimateStep(task, whole))
     return p ? { kind: 'steps', ...p, source: 'simple' } : { kind: 'steps', steps: BREAKDOWN_FALLBACK, source: 'fallback' }
   }
+  // «микроэкономика»: слово настоящее, действия нет и плана тоже
+  const word = simpleKind(task) === 'general' && makesSense(task) ? askWord(input.task) : null
+  if (word) return { kind: 'unclear', question: word }
   const p = makesSense(task) ? simplePlan(task) : null
   return p ? { kind: 'steps', ...p, source: 'simple', title: ownWords(input.task) } : { kind: 'unclear' }
 }
@@ -246,6 +250,15 @@ export type BreakInput = {
   context?: Record<string, string | undefined>
   /** «Ещё мельче»: человек уже видел план из базы и просит другой */
   again?: boolean
+  /** кот только что спросил вторую половину дела, и это ответ */
+  half?: Half
+  /** дело сложено из вопроса кота и ответа: экран знает только ответ, поэтому название возвращаем целиком */
+  whole?: boolean
+}
+/** Дело целиком: ответ на вопрос кота складываем с тем, что человек уже назвал */
+export const withHalf = (input: BreakInput): BreakInput => {
+  const task = wholeOf(input.half, input.task, (t) => !!knownPlan(t))
+  return task === input.task ? input : { ...input, task, half: undefined, whole: true }
 }
 
 /** Ответ, для которого модель не нужна; null — пусть думает она */
@@ -275,7 +288,7 @@ export function knownAnswer(input: BreakInput): BreakdownResult | null {
     // «дело», «что-то», «не знаю»: придумывать за человека нечего — ни модели, ни нам
     if (nameless(input.task)) return { kind: 'unclear' }
     // «помыть», «надо купить»: вторую половину дела знает только человек — спрашиваем её, а не нейросеть (31.12)
-    const what = askWhat(input.task)
+    const what = askWhat(input.task) ?? askWhich(input.task, (t) => !!knownPlan(t))
     if (what) return { kind: 'unclear', ...what }
   }
   // опасное — через мастера или врача, без модели (№52)

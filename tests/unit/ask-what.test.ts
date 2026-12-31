@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { asked, askWhat } from '@/lib/ai/agents/ask-what'
+import { asked, askedOf, askWhat, askWhich } from '@/lib/ai/agents/ask-what'
 import { breakdown } from '@/lib/ai/agents/breakdown'
-import { knownPlan } from '@/lib/ai/agents/breakdown-base'
+import { answerWithoutModel, knownPlan } from '@/lib/ai/agents/breakdown-base'
 import { breakInput, breakReply } from '@/lib/ai/answers'
 import { askBreak } from '@/lib/break-client'
+import { isHalf, wholeOf } from '@/lib/half'
 import { tell } from '@/lib/pocket-base.worker'
 import { handleUpdate, type Deps } from '@/lib/tg/bot'
 import { botBreakdown } from '@/lib/tg/deps'
@@ -49,6 +50,73 @@ describe('действие без предмета: кот спрашивает,
   })
 })
 
+/**
+ * 31.12. «Дверь», «мама», «зимняя куртка завтра» — вещь или человек без действия: из 6 056 таких слов 2 414 получали общий план
+ * «Достать или открыть то, что для этого нужно». Что с ними сделать, знает только человек
+ */
+describe('вещь или человек без действия: кот спрашивает, что сделать', () => {
+  const has = (t: string) => !!knownPlan(t)
+  const w = (t: string) => askWhich(t, has)
+  it('подсказка — дела, у которых есть план, в правильном падеже', () => {
+    const like = (t: string) => {
+      const h = w(t)?.half
+      return h && 'like' in h ? h.like : null
+    }
+    expect(w('дверь')?.question).toBe('Дверь… а *что* сделать? Помыть, покрасить, починить?')
+    expect(w('Моя зимняя куртка завтра')?.question).toBe('Зимняя куртка… а *что* сделать? Постирать, купить?')
+    expect(like('мама')).toEqual(['позвонить маме', 'навестить маму', 'поздравить маму'])
+    expect(like('Саша')).toEqual(['позвонить Саше', 'написать Саше', 'встретиться с Сашей'])
+    expect(like('двери')).toEqual(['помыть двери', 'покрасить двери', 'починить двери'])
+    expect(like('градусник')).toEqual(['купить градусник', 'найти градусник'])
+    // «старая» склонять не умеем, а терять слово нельзя: половину не запоминаем
+    expect(w('старая дверь')).toEqual({ question: 'Старая дверь… а *что* сделать? Помыть, покрасить, починить?' })
+    expect(w('родинка')).toEqual({ question: 'Родинка… а *что* сделать? Напиши *действием*, и разломаю' })
+  })
+  it('у каждого вида предметов подсказки приводят к плану', () => {
+    const bad: string[] = []
+    for (const [kind, deals] of askedOf()) if (deals.length < 2 || deals.length > 3 || deals.some((x) => !/^[а-яё]+(ть|ти|чь)(ся)? /.test(x))) bad.push(kind)
+    expect(bad).toEqual([])
+    for (const t of ['брат', 'ребёнок', 'собака', 'хомяк', 'рубашка', 'ботинки', 'простыня', 'аккумулятор', 'гантели', 'дрель', 'стул', 'утюг', 'планшет', 'фикус', 'теплица', 'коляска', 'кубики', 'деньги']) {
+      const h = w(t)?.half
+      expect(h && 'like' in h && h.like.length > 1 && h.like.every(has), t).toBe(true)
+    }
+  })
+  it('план у слова есть, действие названо или вещей две — не вопрос', () => {
+    for (const t of ['помыть дверь', 'дверь помыть', 'дверь на дачу к маме', 'хлеб и дверь', '', 'дело']) expect(w(t), t).toBeNull()
+    for (const t of ['посуда', 'реферат', 'стоматолог', 'хлеб', 'налоги']) expect(answerWithoutModel({ task: t }), t).toMatchObject({ kind: 'steps', source: 'library' })
+    // незнакомое настоящее слово: общий план ни о чём, а набор букв — по-прежнему «Не понял дело»
+    expect(answerWithoutModel({ task: 'Стратосфера' })).toEqual({ kind: 'unclear', question: 'Стратосфера… а *что* сделать? Напиши *действием*, и разломаю' })
+    expect(answerWithoutModel({ task: 'фывапр' })).toEqual({ kind: 'unclear' })
+  })
+})
+
+describe('ответ на вопрос складывается с тем, что уже названо', () => {
+  const has = (t: string) => !!knownPlan(t)
+  const door = { noun: 'дверь', like: ['помыть дверь', 'покрасить дверь'] }
+  it('одно правило на сайт, телефон и бота', () => {
+    expect(wholeOf({ verb: 'помыть' }, 'Окна', has)).toBe('помыть окна')
+    expect(wholeOf({ verb: 'позвонить', who: true }, 'Олегу', has)).toBe('позвонить Олегу')
+    expect(wholeOf({ noun: 'маму', like: ['позвонить маме', 'навестить маму'] }, 'Позвонить', has)).toBe('позвонить маме')
+    expect(wholeOf(door, 'Починить.', has)).toBe('починить дверь')
+    // ответили делом целиком или передумали
+    expect(wholeOf({ verb: 'помыть' }, 'Купить хлеб', has)).toBe('Купить хлеб')
+    expect(wholeOf({ verb: 'покормить' }, 'экзамен', has)).toBe('экзамен')
+    expect(wholeOf(door, 'дверь помыть', has)).toBe('дверь помыть')
+    expect(wholeOf(door, 'Позвонить маме', has)).toBe('Позвонить маме')
+    expect(wholeOf(undefined, 'окна', has)).toBe('окна')
+  })
+  it('сервер и телефон называют дело целиком: экран знает только ответ', async () => {
+    for (const [task, half, title] of [['окна', { verb: 'помыть' }, 'Помыть окна'], ['починить', door, 'Починить дверь']] as const) {
+      expect(isHalf(half)).toBe(true)
+      const r = await breakdown(breakInput({ task, half: half as never }))
+      expect(r).toMatchObject({ kind: 'steps', source: 'library', title })
+      expect(JSON.parse(tell({ id: 1, path: '/api/breakdown', body: { task, half } }).said!)).toEqual(JSON.parse(JSON.stringify(breakReply(r))))
+    }
+    // чужое поле в запросе — не половина
+    for (const h of [null, 5, 'мыть', {}, { verb: 5 }, { noun: 'дверь' }, { noun: 'дверь', like: [5] }, { verb: 'я'.repeat(99) }]) expect(isHalf(h)).toBe(false)
+  })
+})
+
 describe('экран показывает вопрос', () => {
   afterEach(() => vi.unstubAllGlobals())
   it('askBreak доносит его до Фокуса', async () => {
@@ -74,6 +142,14 @@ describe('бот: ответ на вопрос — вторая половина
     expect(r.last()).toBe('Помыть что? Посуду, пол, окна?')
     await r.msg('Окна')
     expect(await r.user()).toMatchObject({ task: 'Помыть окна', steps: knownPlan('помыть окна')!.steps, awaiting: null })
+    expect((await r.user())?.half).toBeUndefined()
+  })
+  it('«Разбей мама» → «Мама… а что сделать?» → «Позвонить» → план звонка маме', async () => {
+    const r = rig()
+    await r.msg('Разбей мама')
+    expect(r.last()).toBe('Мама… а что сделать? Позвонить, навестить, поздравить?')
+    await r.msg('Позвонить')
+    expect(await r.user()).toMatchObject({ task: 'Позвонить маме', awaiting: null })
     expect((await r.user())?.half).toBeUndefined()
   })
   it('имя остаётся с заглавной; ответ делом целиком — само это дело', async () => {

@@ -80,6 +80,7 @@ import { isAhead, reached, type Midway } from '@/lib/midway'
 import { forgetOwnTime, ownTime, saveOwnTime } from '@/lib/own-time'
 import { hushRing, playPauseCall, playStartSigh, playTimeUp, ringIn, wakeSound } from '@/lib/reward-sound'
 import { startAmbient, stopAmbient, wakeAmbient } from '@/lib/ambient'
+import type { Half } from '@/lib/half'
 import { hapticDone, hapticReaction, hapticReward, hapticStart, hapticThreshold } from '@/lib/haptics'
 import { celebrateCat, nextBreakCount, playLogReveal, preloadReveal, wordCount } from '@/components/break-reveal/log-reveal'
 import { fitStep, NoteDeco, WaitLog, WoodWords } from '@/components/break-reveal/note-parts'
@@ -690,6 +691,8 @@ function FocusScreens() {
     pick(list[0])
     upsertDeal(t.title, list)
   }
+  /** половина дела, которую человек уже назвал, пока кот ждёт вторую; from — его слова: под ними дело могло лежать в «Делах» */
+  const half = useRef<{ is: Half; from: string }>(undefined)
   function typeTask(v: string) {
     setTask(v)
     saveDraft('focus', v)
@@ -727,6 +730,9 @@ function FocusScreens() {
     const whole = from.title ?? dealTitle
     const around = from.steps ?? brokenSteps ?? []
     const inside = finer && whole && !sameText(whole, target)
+    // «Помыть что?» — «окна»: ответ на вопрос кота — вторая половина дела; складывает их база (lib/half.ts)
+    const named = half.current
+    half.current = undefined
     // экран сразу в «ожидании» (кот над поленом), без промежуточных кадров (17.11, владелец)
     setBreaking(true)
     setBreakPending(false)
@@ -742,7 +748,7 @@ function FocusScreens() {
         memory: memoryForRequest(),
         energy: e ?? undefined,
         fineness: finer ? 'fine' : fineness === 'normal' ? undefined : fineness,
-        ...(finer ? { more: true } : {}),
+        ...(finer ? { more: true } : named ? { half: named.is } : {}),
         // шаг дробится внутри своего дела: модель видит дело целиком и не повторяет соседние шаги
         ...(inside
           ? { parent: startOf(whole), siblings: around.filter((b) => !sameText(b.text, target)).slice(0, 12).map((b) => startOf(b.text)) }
@@ -755,7 +761,11 @@ function FocusScreens() {
     const lying = !finer && (got.kind !== 'steps' || got.source === 'simple') ? planOf(target) : null
     if (lying) return showPlan(lying)
     if (got.kind === 'mood') return setBreakNote(got.reply)
-    if (got.kind === 'unclear') return finer ? setFinerError(true) : setBreakNote(got.question ?? BREAK_UNCLEAR)
+    if (got.kind === 'unclear') {
+      if (finer) return setFinerError(true)
+      half.current = got.half && { is: got.half, from: target }
+      return setBreakNote(got.question ?? BREAK_UNCLEAR)
+    }
     if (got.kind === 'lost') return finer ? setFinerError(true) : setBreakError(true)
     const fresh: BStep[] = got.steps
     if (finer && whole) {
@@ -778,6 +788,8 @@ function FocusScreens() {
       const title = target.length > TASK_MAX ? target : (got.title ?? target)
       if (sameText(readDraft('focus'), target)) clearDraft('focus')
       fixWords(target, title)
+      // «Дверь» уже лежала в «Делах», а теперь это «Починить дверь»: то же дело, а не второе рядом
+      if (named && ('verb' in named.is ? [`${named.is.verb} ${target}`] : [...named.is.like, `${target} ${named.is.noun}`]).some((w) => sameText(w, title))) fixWords(named.from, title)
       // под правильным названием в «Делах» уже лежит свой план — он, а не готовый (№21, 23)
       const mine = planOf(title)
       if (mine?.own) return showPlan(mine)

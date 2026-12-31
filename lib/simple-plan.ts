@@ -26,7 +26,7 @@ const NEAR: readonly (readonly [Danger, RegExp])[] = [
   ['doctor', / (?:болит|болят|(?:за|раз)болел\p{L}*|тошнит|рвет|вырвало|голова кружится|кружится голова|температура|температурит|знобит|кашляю|кашляет|кашель|насморк|перелом|вывих\p{L}*|подвернул\p{L}*|растяжение|ушиб\p{L}*|об[жо]ж?ег\p{L}*|обожг\p{L}*|ожог|порезал(?:ся|ась)?|укусил[аи]?|укус|немеет|немеют|онемел\p{L}*|отравил(?:ся|ась|ись)|отравление|давление (?:скачет|высокое|низкое|упало|поднялось|\p{N}+)|сыпь|понос|диарея|запор|воспалил\p{L}*|гноится|опухл[аио]|опух) /u],
   ['doctor', / сломал[аи]? (?:\p{L}+ )?(?:рук|ног(?!о?т)|пал[еь]ц|ребр|ключиц|нос|зуб|запясть|лодыжк)\p{L}* | (?:перепутал|выпил|принял)[аи]? (?:\p{L}+ )?(?:лекарств|таблет|доз)\p{L}* /u],
 ]
-const BY_HAND = new Set(['general', 'setup', 'fix', 'make', 'sort', 'check', 'finish', 'cancel', 'gather', 'tiny', 'sortout', 'mend', 'batch'])
+const BY_HAND = new Set(['general', 'setup', 'fix', 'make', 'sort', 'check', 'finish', 'cancel', 'gather', 'tiny', 'sortout', 'mend', 'batch', 'workshop', 'yard', 'transfer', 'settings', 'measure', 'charge', 'fire', 'load'])
 /** помыть люстру и газовую плиту можно самому, а чистить дымоход — нет; «пережить отравление» — это врач, а не «побыть без спешки» */
 const ONLY: Readonly<Record<string, readonly Danger[]>> = { clean: ['height', 'pit'], calm: ['doctor'], rest: ['doctor'] }
 const nearDanger = (task: string): Danger | null => {

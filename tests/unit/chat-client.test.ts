@@ -131,7 +131,16 @@ const text = (id: string, ...words: string[]) => [{ type: 'text-start', id }, ..
 const step = (...inside: object[]) => [{ type: 'start-step' }, ...inside, { type: 'finish-step' }]
 const whole = (...inside: object[]) => [{ type: 'start' }, ...inside, { type: 'finish' }]
 const call = (toolCallId: string, toolName: string, input: object) => ({ type: 'tool-input-available', toolCallId, toolName, input })
-const settle = (ms = 60) => new Promise((go) => setTimeout(go, ms))
+/** ждёт, пока разговор замрёт: на занятой машине паузы в 60 мс не хватало, и тест падал сам по себе (31.12) */
+async function settle(t: Talk) {
+  let was = ''
+  for (let quiet = 0; quiet < 12; ) {
+    await new Promise((go) => setTimeout(go, 5))
+    const now = `${t.seen.screens.length} ${t.seen.asked.length} ${t.now().status}`
+    quiet = now === was ? quiet + 1 : 0
+    was = now
+  }
+}
 const SAVED: UIMessage[] = [
   { id: 'a', role: 'user', parts: [{ type: 'text', text: 'привет' }] },
   { id: 'b', role: 'assistant', parts: [{ type: 'step-start' }, { type: 'text', text: 'Привет!', state: 'done' }] },
@@ -151,14 +160,20 @@ const CASES: { name: string; replies: Reply[]; saved?: UIMessage[]; onTool?: OnT
   {
     name: 'инструмент ответил после конца ответа',
     replies: [{ pieces: whole(...step(call('t1', 'recall', { query: 'диплом' }))) }, { pieces: whole(...step(...text('1', 'Вспомнил'))) }],
-    onTool: (id, _, t) => void setTimeout(() => void t.answer(id, 'было'), 30),
-    play: (t) => t.say('помнишь?'),
+    play: async (t) => {
+      await t.say('помнишь?')
+      await t.answer('t1', 'было')
+    },
   },
   {
     name: 'два инструмента: кот ждёт обоих',
     replies: [{ pieces: whole(...step(call('t1', 'memory', { op: 'add' }), call('t2', 'startFocus', { firstStep: 'открыть' }))) }, { pieces: whole(...step(...text('1', 'Готово'))) }],
-    onTool: (id, _, t) => void setTimeout(() => void t.answer(id, 'ок'), id === 't1' ? 25 : 5),
-    play: (t) => t.say('давай'),
+    // отвечают после того, как ответ доехал, и не в том порядке, в каком их звали
+    play: async (t) => {
+      await t.say('давай')
+      await t.answer('t2', 'ок')
+      await t.answer('t1', 'ок')
+    },
   },
   {
     name: 'инструмент зовут дважды подряд',
@@ -198,7 +213,7 @@ const CASES: { name: string; replies: Reply[]; saved?: UIMessage[]; onTool?: OnT
     replies: [{ pieces: [{ type: 'start' }, { type: 'start-step' }, { type: 'text-start', id: '1' }, { type: 'text-delta', id: '1', delta: 'Нача' }], hold: true }],
     play: async (t) => {
       const told = t.say('а')
-      await settle()
+      await settle(t)
       await t.stop()
       await told
     },
@@ -209,7 +224,7 @@ const CASES: { name: string; replies: Reply[]; saved?: UIMessage[]; onTool?: OnT
     replies: [{ pieces: [], hold: true }],
     play: async (t) => {
       const told = t.say('мне плохо')
-      await settle()
+      await settle(t)
       await t.stop()
       t.put((prev) => [...prev, { id: 'own', role: 'assistant', parts: [{ type: 'text', text: 'Позвони 112' }] }])
       await told
@@ -224,7 +239,7 @@ describe('свой клиент переписки ведёт себя как б
         const run = async (make: typeof ours) => {
           const t = make(structuredClone(c.saved ?? []), structuredClone(c.replies.map((r) => ({ ...r, fail: undefined }))).map((r, i) => ({ ...r, fail: c.replies[i].fail })), c.onTool ?? (() => {}), cut)
           await c.play(t)
-          await settle()
+          await settle(t)
           return t
         }
         same(...((await Promise.all([run(theirs), run(ours)])) as [Talk, Talk]))
@@ -279,7 +294,7 @@ describe('чего библиотека не умела', () => {
     await chat.sendMessage({ text: 'сохрани' })
     leave()
     answer()
-    await settle()
+    await new Promise((go) => setTimeout(go, 60))
     expect(asked).toHaveLength(1)
     expect(chat.now.messages.at(-1)?.parts.at(-1)).toMatchObject({ state: 'output-available', output: 'ок' })
   })

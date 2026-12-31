@@ -70,7 +70,7 @@ let shelves: { all: Shelf; aside: Shelf } | null = null
 /** Полки собираются один раз, при первом вопросе (или заранее — `warm`) */
 export const shelfOfAll = () => (shelves ??= { all: shelfOf(ANSWERS.filter((c) => c.part !== 'aside')), aside: shelfOf(ANSWERS.filter((c) => c.about?.length)) })
 export const search = (said: string): Found[] => find(shelfOfAll().all, said)
-/** Другой набор карточек вместо полного: только для замера «оставь одну» (research/32-cat-brain) */
+/** Другой набор карточек вместо полного: только для замера «оставь одну» (research/39-cat-brain) */
 export const shelve = (cards: readonly Card[]) => (shelves = { all: shelfOf(cards.filter((c) => c.part !== 'aside')), aside: shelfOf(cards.filter((c) => c.about?.length)) })
 
 /** Тема карточки — начало её названия: «son-ne-usnut» → son. Болтовня и справочник тем не дают */
