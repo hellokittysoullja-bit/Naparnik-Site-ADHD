@@ -1,4 +1,5 @@
 import { INSIDE } from './compose'
+import { retold } from './retold'
 import { HAPPENED } from './states'
 import { lemmas } from './russian-words'
 import { isInfinitive, startsWithVerb } from '@/lib/infinitive'
@@ -377,7 +378,10 @@ export function unwrap(task: string): Inside | null {
     now = name ?? hit.rest
   }
   let sure: string | undefined
-  const happened: string[] = []
+  // «сыну нужна справка в лагерь», «побриться, завтра собес» — то же дело другими словами
+  const happened: string[] = retold(task)
+  sure ??= happened[0]
+  for (const deed of happened) deeds.add(deed)
   for (const t of new Set([now, task.trim()])) {
     const plain = plainly(t)
     for (const deed of plain.deeds) deeds.add(deed)
