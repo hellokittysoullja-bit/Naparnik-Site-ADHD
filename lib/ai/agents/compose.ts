@@ -3,6 +3,8 @@ import { FRAMES_HOME } from './frames-home'
 import { FRAMES_LIFE } from './frames-life'
 import { FRAMES_MORE } from './frames-more'
 import { DETAILS_NEW, FRAMES_NEW, KINDS_NEW, SAME_ACTS } from './frames-new'
+import { FRAMES_ROWS_A } from './frames-rows-a'
+import { FRAMES_ROWS_B } from './frames-rows-b'
 import { FRAME_BANS } from './frame-bans'
 import { CHANGES, DETAILS, KINDS, PLAIN_ADJ, SHIFT_ADJ } from './frame-details'
 import { GROUPS } from './frame-groups'
@@ -295,7 +297,7 @@ function actions() {
   if (acts) return acts
   const byWord = new Map<string, Act[]>()
   const heads = new Map<string, Block[]>()
-  for (const text of [FRAMES_HOME, FRAMES_LIFE, FRAMES_ANY, FRAMES_MORE, FRAMES_NEW]) {
+  for (const text of [FRAMES_HOME, FRAMES_LIFE, FRAMES_ANY, FRAMES_MORE, FRAMES_NEW, FRAMES_ROWS_A, FRAMES_ROWS_B]) {
     for (const part of text.split('\n= ').slice(1)) {
       const nl = part.indexOf('\n')
       const names = [...part.slice(0, nl).matchAll(/([^,(]+)(?:\(([^)]*)\))?,?/g)].map((m) => ({ name: plain(m[1]).trim(), preps: (m[2] ?? '').split(',').map((p) => p.trim()).filter(Boolean) })).filter((x) => x.name)
