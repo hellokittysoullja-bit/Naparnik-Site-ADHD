@@ -29,7 +29,7 @@ export const OUT_ANSWERS = 'lib/brain/answers.generated.ts'
  * (несколько строк «ответ» — варианты), «почему / другое / дальше» — на следующий вопрос, «шаг» — кнопка «Начинаю».
  * Источник остаётся в тексте: коту он не нужен, человеку, который правит, нужен.
  */
-const ANSWER_KEYS = { спрашивают: 'ask', ответ: 'say', почему: 'why', другое: 'other', дальше: 'next', шаг: 'step', 'к делу': 'about', слова: 'must', источник: 'src' }
+const ANSWER_KEYS = { спрашивают: 'ask', ответ: 'say', почему: 'why', другое: 'other', дальше: 'next', шаг: 'step', 'к делу': 'about', слова: 'must', 'в боте': 'bot', 'в телеграме': 'tg', источник: 'src' }
 const ANSWER_MAX = 330
 const STEP_WORDS = 9
 
@@ -194,7 +194,9 @@ function buildLibrary(root, errors) {
 const GENDER = /(?<!\p{L})(?:ты|сам[а]?)\s+(?:\p{L}+\s+){0,2}?\p{L}{2,}(?:ал|ел|ил|ул|ыл|ял|ёл|ала|ела|ила|ула|ыла|яла|лся|лась)(?!\p{L})|(?<!\p{L})(?:должен|должна|готова?|уверена?|сам(?:а|ой|ому|им|ого)?|обязана?|прав|права|виноват[а]?|рад[а]?|способен|способна)(?!\p{L})/iu
 /** «сам» и «готов» бывают и не о человеке: «сам таймер», «чай готов» — такие места помечаются «·» перед словом */
 export function voiceProblems(text) {
-  const out = textProblems(text)
+  // {тест}, {/stop} — места, куда движок подставит адрес или команду бота (lib/brain/app.ts)
+  // Telegram — имя, так его пишет весь сайт
+  const out = textProblems(text.replace(/\{[^{}]+\}/g, 'слово').replaceAll('Telegram', 'Телеграм'))
   const stars = text.match(/\*[^*\n]+\*/g) ?? []
   if (stars.length < 1 || stars.length > 2) out.push('должно быть одно, изредка два слова в *звёздочках*')
   if ((text.match(/\*/g) ?? []).length % 2) out.push('звёздочка без пары')
@@ -248,7 +250,7 @@ function buildAnswers(root, errors) {
         } else {
           for (const p of voiceProblems(value)) errors.push(`${at}: в строке «${t.slice(0, 40)}…» ${p}`)
           const clean = value.replaceAll('·', '')
-          if (key === 'say' || key === 'other') (card[key] ??= []).push(clean)
+          if (key === 'say' || key === 'other' || key === 'bot' || key === 'tg') (card[key] ??= []).push(clean)
           else card[key] = clean
         }
       }
