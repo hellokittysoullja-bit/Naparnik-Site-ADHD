@@ -90,6 +90,12 @@ export function fitOf(shelf: Shelf, card: Card, h: Heard): Fit {
   return { left, cover: all ? got / all : 1, ...best }
 }
 
+/** «…, а …», «… но …»: куски длинной фразы, каждый — со своим смыслом */
+export function clauses(said: string): Heard[] {
+  const list = said.split(/[,.;!\n]+|\s(?:а|но|и|потому\s+что|хотя)\s/iu).map((x) => x.trim()).filter((x) => x.split(/\s+/).length > 1)
+  return list.length > 1 ? list.map((x) => heard(x)) : []
+}
+
 /**
  * Верить ли карточке. Справочнику и болтовне — только когда сошлось всё: чужой факт хуже «не знаю». Советам о внимании и
  * чувствах на длинный рассказ верим мягче: «весь день пролежала, стыдно перед мужем» несёт много своих слов, а совет верный

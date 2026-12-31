@@ -15,22 +15,28 @@ import { isWeak, near, same, stem } from './text'
  *
  * Ключей тысячи, а телефон слабый: разбираются только те, чьи первые три буквы встретились во фразе
  */
-type Item = { raw: string; stem: string; head: boolean; /** только это слово, без других окончаний */ only?: boolean; /** имя или название: «Обломов» — «обломова», «Обломову», но не дальше */ name?: boolean }
+export type Item = { raw: string; stem: string; head: boolean; /** «#» — любое число */ number?: true; /** только это слово, без других окончаний */ only?: boolean; /** имя или название: «Обломов» — «обломова», «Обломову», но не дальше */ name?: boolean }
 type Pattern = { ask: readonly Ask[]; /** вопрос обязан прозвучать */ loud: boolean; aim: Aim | 'любой' | null; /** вопрос это, не вопрос или всё равно */ asks: boolean | null; /** сколько чужих слов простительно */ spare: number; groups: Item[][]; ban: Item[]; no: boolean }
 export type KeyRow = { keys?: string; near?: readonly string[]; /** слова ключей брать как написаны: «учи» — не «учиться» */ exact?: boolean; /** имена и названия: у них чужое окончание не мешает */ by?: readonly string[] }
-export type Keys = { rows: readonly KeyRow[]; index: Map<string, number[]>; read: Map<number, { patterns: Pattern[]; near: Item[] }> }
+export type Keys = { rows: readonly KeyRow[]; index: Map<string, number[]>; read: Map<number, { patterns: Pattern[]; near: Item[]; exact: boolean }> }
 
 const AIMS = new Set<string>(['ты', 'я', 'ты-меня', 'я-тебя', 'себя', 'любой'])
 const FORMS = new Set(['точка', 'вопрос'])
 const ASKS = new Set<string>(['кто', 'что', 'где', 'куда', 'откуда', 'когда', 'сколько', 'почему', 'как', 'какой', 'можно', 'если'])
 const HEAD = 3
 
-const item = (raw: string, exact = false, names?: ReadonlySet<string>): Item => {
+export const item = (raw: string, exact = false, names?: ReadonlySet<string>): Item => {
   const t = raw.trim().toLowerCase().replaceAll('ё', 'е').replace(/(\p{L})\1{2,}/gu, '$1')
+  if (t === '#') return { raw: t, stem: t, head: false, number: true }
   if (names?.has(t) && t.length >= 5) return { raw: t, stem: t.replace(/[аеиоуыэюяьй]$/u, ''), head: true, name: true }
   return t.endsWith('*') ? { raw: t, stem: t.slice(0, -1), head: true } : exact ? { raw: t, stem: t, head: false, only: true } : { raw: t, stem: same(stem(t)), head: false }
 }
-const hits = (it: Item, w: Word): boolean =>
+const NUMBER = /^(?:\d+(?:[.,:]\d+)?|од(?:ин|на)|два|две|три|четыре|пять|шесть|семь|восемь|девять|десять|двадцать|тридцать|сорок|полтора|пару|сто|тысяч\p{L}*)$/u
+/** «уголь» и «угол», «мель» и «мел»: разница в одном мягком знаке — разные слова */
+const soft = (a: string, b: string) => a !== b && a.replace(/ь$/u, '') === b.replace(/ь$/u, '')
+export const hits = (it: Item, w: Word): boolean =>
+  !it.head && soft(it.raw, w.raw) ? false :
+  it.number ? NUMBER.test(w.raw) :
   it.name ? (w.raw.startsWith(it.stem) && w.raw.length <= it.stem.length + 3) || (it.stem.length >= 6 && w.raw.length >= 5 && !w.soft && Math.abs(w.raw.length - it.stem.length) <= 3 && near(it.stem, w.raw.slice(0, it.stem.length), 1)) :
   it.only ? it.stem === w.raw || (it.stem.length >= 6 && w.raw.length >= 5 && !w.soft && near(it.stem, w.raw, 1)) : it.head ? w.raw.startsWith(it.stem) || (it.stem.length >= 6 && w.raw.length >= it.stem.length && near(it.stem, w.raw.slice(0, it.stem.length), 1)) : it.stem === w.stem || it.stem === w.raw || (it.stem.length >= 6 && w.stem.length >= 5 && !w.soft && near(it.stem, w.stem, 1))
 
@@ -121,11 +127,14 @@ export function match(keys: Keys, h: Heard, keep: (row: number) => boolean = () 
   for (const i of seen) {
     if (!keep(i)) continue
     let row = keys.read.get(i)
-    if (!row) keys.read.set(i, (row = { patterns: parse(keys.rows[i].keys!, keys.rows[i].exact === true, keys.rows[i].by ? new Set(keys.rows[i].by) : undefined), near: (keys.rows[i].near ?? []).map((x) => item(x)) }))
+    if (!row) keys.read.set(i, (row = { patterns: parse(keys.rows[i].keys!, keys.rows[i].exact === true, keys.rows[i].by ? new Set(keys.rows[i].by) : undefined), near: (keys.rows[i].near ?? []).map((x) => item(x)), exact: keys.rows[i].exact === true }))
     for (const p of row.patterns) {
       if (!askFits(p, h) || !aimOk(p.aim, h.aim) || (h.not && !p.no && !p.spare) || (p.asks !== null && p.asks !== h.asks)) continue
       if (p.ban.length && h.list.some((w) => p.ban.some((it) => hits(it, w)))) continue
       if (!p.groups.every((g) => h.list.some((w) => g.some((it) => hits(it, w))))) continue
+      // «спать хочу» — о себе, «он уже спать хочет» — нет: разговор про человека на третьего не переносим
+      const other = row.exact && h.third >= 0 ? h.list[h.third] : null
+      if (other && !p.groups.some((g) => g.some((it) => hits(it, other))) && !row.near.some((it) => hits(it, other))) continue
       const left = h.list.filter((w) => !w.soft && !p.groups.some((g) => g.some((it) => hits(it, w))) && !row.near.some((it) => hits(it, w)))
       const heavy = left.filter((w) => !isWeak(w.stem))
       if (heavy.length > Math.max(loose, p.spare)) continue

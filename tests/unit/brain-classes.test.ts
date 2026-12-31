@@ -12,7 +12,7 @@ const NOT_HEARD = /не понял\*?\.|не до конца|мимо смысл
 const DEAL = new Set(['deal', 'deals', 'step'])
 
 /** классы, которые уже исправлены: остальные добавляются по мере работы */
-const DONE = new Set([1, 2])
+const DONE = new Set([1, 2, 5])
 
 export function problems([, said, want, marks]: (typeof BRAIN_PHRASES)[number]): string[] {
   const r = say(said)
@@ -20,7 +20,7 @@ export function problems([, said, want, marks]: (typeof BRAIN_PHRASES)[number]):
   if (want && !new RegExp(want, 'iu').test(`${r.text} ${r.startStep ?? ''}`)) out.push(`нет «${want}»`)
   if (marks.includes('q') && DEAL.has(r.kind)) out.push('дело вместо ответа')
   if (marks.includes('d') && !r.startStep && !DEAL.has(r.kind)) out.push('нет шага')
-  if (marks.includes('k') && (NOT_HEARD.test(r.text) || r.key === 'lost' || r.key === 'listen')) out.push('не понял')
+  if (marks.includes('k') && (NOT_HEARD.test(r.text) || r.key === 'lost' || r.key === 'listen' || r.key === 'guess')) out.push('не понял')
   return out.length ? [`${said} → ${r.text} {${r.kind}:${r.key ?? ''}} — ${out.join(', ')}`] : []
 }
 

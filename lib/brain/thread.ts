@@ -1,7 +1,7 @@
 import { ANSWERS } from './answers.generated'
 import type { Deal } from './deal'
 import { find, shelfOf, type Card, type Found, type Shelf } from './find'
-import { fitOf, trusted } from './fit'
+import { clauses, fitOf, trusted } from './fit'
 import type { Heard } from './heard'
 import { keysOf, type Keys } from './keys'
 import type { Cities } from './play'
@@ -20,6 +20,10 @@ export type Thread = {
   /** кот предложил это дело («дальше ждёт…»): «давай» относится к нему */
   offer: Deal | null
   card: Card | null
+  /** совет дан посреди дела, на этом ходу: «почему?» и «не помогло» сразу после него — о совете, потом снова о деле */
+  cardAt: number
+  /** ход, на котором кот последний раз напомнил, на чём остановились: два раза подряд не напоминает */
+  pointed: number
   /** сколько «другое» уже сказано про карточку */
   tried: number
   /** о чём разговор, если карточки нет: на вопрос «лечь, уснуть или встать?» отвечают одним словом */
@@ -50,7 +54,7 @@ export type Thread = {
   said: Record<string, number>
   turn: number
 }
-export const fresh = (): Thread => ({ deal: null, at: 0, shelf: [], list: [], offer: null, card: null, tried: 0, theme: null, hint: null, did: false, since: 0, about: '', draft: null, topic: '', guess: null, game: null, lastCat: '', lastKind: null, lastKey: null, prev: '', told: [], said: {}, turn: 0 })
+export const fresh = (): Thread => ({ deal: null, at: 0, shelf: [], list: [], offer: null, card: null, cardAt: 0, pointed: -9, tried: 0, theme: null, hint: null, did: false, since: 0, about: '', draft: null, topic: '', guess: null, game: null, lastCat: '', lastKind: null, lastKey: null, prev: '', told: [], said: {}, turn: 0 })
 
 export type Talk = {
   t: Thread
@@ -85,7 +89,19 @@ const shelvesOf = (cards: readonly Card[]): Shelves => {
 export const shelfOfAll = () => (shelves ??= shelvesOf(ANSWERS))
 export const search = (said: string): Found[] => find(shelfOfAll().all, said)
 /** Из похожих — только те, что правда о том же. Дальше первых десяти искать незачем: там уже случайные совпадения */
-export const sift = (list: readonly Found[], h: Heard): Found[] => list.slice(0, 10).filter((f) => trusted(f.card, fitOf(shelfOfAll().all, f.card, h), h, f.score))
+export const sift = (list: readonly Found[], h: Heard, said = ''): Found[] => {
+  let parts: Heard[] | null = null
+  return list.slice(0, 10).filter((f) => {
+    if (trusted(f.card, fitOf(shelfOfAll().all, f.card, h), h, f.score)) return true
+    if (f.card.part || f.score < 0.6) return false
+    // «забыл поесть с утра, а готовить лень»: бед две, карточка отвечает на одну из них
+    parts ??= clauses(said)
+    return parts.some((x) => {
+      const y = fitOf(shelfOfAll().all, f.card, x)
+      return y.aim && y.cover >= 0.75 && (y.like >= 0.75 || (y.like >= 0.62 && !y.left.length && !y.extra.length))
+    })
+  })
+}
 /** Другой набор карточек вместо полного: только для замера «оставь одну» (research/39-cat-brain) */
 export const shelve = (cards: readonly Card[]) => (shelves = shelvesOf(cards))
 
