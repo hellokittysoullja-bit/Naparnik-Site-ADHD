@@ -270,6 +270,11 @@ function nounAt(ws: readonly string[], from: number): Found | null {
       }
     }
   }
+  // «помыть старый холодильник»: в словаре он — мусор на вынос, но это тот же холодильник
+  if (best && best.to - from > 1 && isPlainAdj(w)) {
+    const bare = nounAt(ws, from + 1)
+    if (bare?.to === best.to) return { nouns: [...best.nouns, ...bare.nouns.filter((n) => !best.nouns.includes(n))], mask: best.mask, to: best.to }
+  }
   return best
 }
 
@@ -547,8 +552,17 @@ function tokens(said: string): Tok[] {
     }
     if (COUNT.test(out[i].w) && (out[i - 1].kind === 'num' || KEEP.has(out[i - 1].w) || out[i + 1]?.kind === 'num')) out[i].kind = 'num'
   }
+  // «мне уже неделю нужно помыть кошку», «третий месяц не могу разобрать шкаф»: сколько это висит, а не что делать
+  const deed = out.findIndex((t) => !t.kind && (actions().byWord.has(t.w) || actions().forms.has(t.w)))
+  for (let i = 0; i < out.length; i++) {
+    if (!AGO.test(out[i].w) || !(i < deed ? i === 0 || SINCE.test(out[i - 1].w) || out[i - 1].kind === 'light' || out[i - 1].kind === 'num' : i > 0 && /^(?:уже|вот)$/.test(out[i - 1].w))) continue
+    out[i].kind = 'time'
+    for (let k = i - 1; k >= 0 && SINCE.test(out[k].w); k--) out[k].kind = 'time'
+  }
   return out
 }
+const AGO = /^(?:недел[юияь]|недель|месяц|месяца|месяцев|полгода|год|года|лет|день|дня|дней|сутки|суток|вечность|вечно)$/
+const SINCE = /^(?:уже|вот|цел(?:ую|ый|ое|ых)|всю|весь|котор(?:ую|ый|ое)|как(?:ой|ую)|втор(?:ую|ой)|треть?(?:ю|ий)|четверт(?:ую|ый)|пят(?:ую|ый)|шест(?:ую|ой)|сот(?:ую|ый)|сто|две|два|три|четыре|пять|шесть|семь|восемь|девять|десять|полтора|полторы|пару|пол|несколько)$/
 /** «уложить мою группу» → шаг «Уложить свою группу» */
 const MINE_SAID = /^мо(й|я|е|ё|и|ю|его|ему|им|ем|ём|ей|их|ими)$/i
 const ROOM = /^(?:класс|групп|смен[ауые]|этаж|подъезд|курс|корпус|кабинет|школ|сад|больниц|поликлиник|роддом|квартир|отделени|окн|терминал|страниц|глав|параграф|част|уровен|раздел)/
@@ -1294,6 +1308,9 @@ export function composed(task: string): Composed | null {
   // «заморозить холодец... ну то есть сварить на праздник»: человек поправил себя, верно последнее
   const slip = task.match(/^(.{4,}?)[\s,.…—-]*\s(?:ну\s+)?(?:то есть|точнее|вернее)[\s,.…—-]+(.{4,})$/iu)
   if (slip) return composed(corrected(slip[1], slip[2]))
+  // «порыбачить не... в тир сходить»
+  const other = task.match(/^.{3,}?\s(?:не|нет|стоп|ой)\s*(?:\.{2,}|…)\s*(.{6,})$/iu)
+  if (other && tokens(other[1]).some((t) => !t.kind && actions().byWord.has(t.w))) return composed(other[1])
   const toks = tokens(task.replace(SOUL, ' '))
   if (!toks.length || toks.length > 18) return no('пусто или длинно')
   whole = task
