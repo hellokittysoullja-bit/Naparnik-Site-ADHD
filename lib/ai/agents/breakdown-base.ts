@@ -4,7 +4,7 @@ import { calibratePlan, estimateStep } from './step-time'
 import { matcherOn, normalize } from './breakdown-match'
 import { wholeOf, type Half } from '@/lib/half'
 import { askWhat, askWhich, askWord } from './ask-what'
-import { composed, spelled, withRest, type Composed } from './compose'
+import { composed, petWords, spelled, timeBox, withExtras, withRest, type Composed } from './compose'
 import { unwrap } from './unwrap'
 import { dangerPlan } from './breakdown-danger'
 import { lemmas } from './russian-words'
@@ -99,10 +99,11 @@ export const urgentWins = (task: string, title: string) => !startsWithVerb(task)
  *  «разбей мне уборку» → «уборка» */
 export type KnownPlan = Ready & { title: string; typo: boolean; from: 'base' | 'urgent' | 'danger'; made?: true; said?: string }
 /** «сварить яйца для салата» — те же «сварить яйца»: у базы план написан ровно для этого дела. Второе дело фразы — шагом в конце */
-function corePlan({ core, rest }: Composed): Ready | null {
-  for (const t of core ?? []) {
-    const plan = nameless(t) ? null : READY.known(t)?.value
-    if (plan) return rest ? withRest(plan, rest) : plan
+function corePlan(made: Composed): Ready | null {
+  for (const t of made.core ?? []) {
+    const found = nameless(t) ? null : READY.known(t)?.value
+    const plan = found && withExtras(found, made, t)
+    if (plan) return made.rest ? withRest(plan, made.rest) : plan
   }
   return null
 }
@@ -130,7 +131,12 @@ export function knownPlan(raw: string): KnownPlan | null {
 }
 /** дело без слов вокруг него — когда у базы плана нет: о нём спрашивает кот и по нему собирается простой план */
 const coreOf = (task: string): string => unwrap(unstretch(task))?.core ?? task
+/** план этих слов; у плана базы время — то, что назвали («убраться 15 минут»), а питомец — свой, а не «кот» */
 function planAs(task: string): KnownPlan | null {
+  const plan = wholePlan(task)
+  return plan && (plan.from === 'base' ? timeBox(task, petWords(task, plan)) : plan)
+}
+function wholePlan(task: string): KnownPlan | null {
   // «задача по физике» — решить её, а не составить список задач на завтра
   const solve = SOLVE.test(normalize(task)) ? readyPlan(`решить ${task}`) : null
   if (solve && !solve.typo) return { ...solve.value, title: ownWords(task), typo: false, from: 'base' }
@@ -160,7 +166,7 @@ function planAs(task: string): KnownPlan | null {
   if (trip && !trip.typo) return { ...trip.value, ...own, from: 'base', made: true }
   const core = made && corePlan(made)
   if (core) return { ...core, ...own, from: 'base', made: true }
-  if (made) return { steps: made.steps, minutes: made.minutes, ...own, from: 'base', made: true }
+  if (made && !made.bare) return { steps: made.steps, minutes: made.minutes, ...own, from: 'base', made: true }
   // «дописать», «доделать», «закончить» — с места остановки: «Дописать диплом» начиналось с «Выбрать тему» (30.12, №34).
   // Подробности есть («дописать раздел диплома про методику») — сначала модель: она помнит человека; без неё план тот же, по глаголу
   if (!what || what.split(' ').filter((w) => !SMALL_WORD.test(w)).length > 2 || !/^finish/.test(simpleKind(task))) return null
