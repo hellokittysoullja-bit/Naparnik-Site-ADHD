@@ -1,5 +1,6 @@
 import { isPast } from '@/lib/infinitive'
-import { isWeak, near, plain, same, stem, tokens, words } from './text'
+import { isReal } from './real'
+import { isWeak, near, plain, same, stem, told, tokens, words } from './text'
 
 /**
  * Поиск по карточкам «вопрос → ответ» без нейросети (31.12). Карточка узнаётся по нескольким приметам сразу: сколько
@@ -29,6 +30,10 @@ export type Card = {
   about?: readonly string[]
   /** слово, без которого карточка не подходит, как бы ни совпало остальное */
   must?: readonly string[]
+  /** точный поиск: какие слова обязаны быть и какой это вопрос (keys.ts) */
+  keys?: string
+  /** слова, которые могут стоять рядом с ключами и смысла не меняют */
+  near?: readonly string[]
   /** тот же вопрос в чате бота и в мини-аппе: там другие кнопки */
   bot?: readonly string[]
   tg?: readonly string[]
@@ -138,8 +143,8 @@ export function shelfOf(cards: readonly Card[]): Shelf {
   return { rows, weight, byWord, long: [...weight.keys()].filter((s) => !isSmall(s) && s.length >= 4), read: new Map(), letters }
 }
 
-/** незнакомое длинное слово с одной ошибкой или с другим хвостом читается как знакомое */
-function known(shelf: Shelf, s: string): string {
+/** незнакомое длинное слово с одной ошибкой или с другим хвостом читается как знакомое; настоящее слово за опечатку не принимаем */
+function known(shelf: Shelf, s: string, raw: string): string {
   if (isSmall(s) || shelf.weight.has(s) || s.length < 4 || /\d/.test(s)) return s
   const had = shelf.read.get(s)
   if (had) return had
@@ -153,14 +158,14 @@ function known(shelf: Shelf, s: string): string {
       long = i
     }
   }
-  if (best === s && s.length >= 5) best = shelf.long.find((v) => near(v, s, s.length >= 8 ? 2 : 1)) ?? s
+  if (best === s && s.length >= 5 && !isReal(raw)) best = shelf.long.find((v) => near(v, s, s.length >= 8 ? 2 : 1)) ?? s
   if (shelf.read.size > 5000) shelf.read.clear()
   shelf.read.set(s, best)
   return best
 }
 
 /** Слова фразы, понятные этой полке */
-export const readAs = (shelf: Shelf, text: string): string[] => [...new Set(tokens(text).map((s) => known(shelf, s)))]
+export const readAs = (shelf: Shelf, text: string): string[] => [...new Set([...told(text)].map(([s, raw]) => known(shelf, s, raw)))]
 
 export type Found = {
   card: Card

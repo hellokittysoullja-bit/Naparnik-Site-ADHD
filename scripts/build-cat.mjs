@@ -5,6 +5,8 @@
  *   content/cat/persona.md           → lib/ai/prompt/persona.generated.ts   (ярус 1 промпта, одинаков у всех)
  *   content/cat/knowledge/*.md       → lib/ai/knowledge/cards.generated.ts  (карточки, 1–2 на ход по сигналам)
  *   content/cat/answers/*.md         → lib/brain/answers.generated.ts       (готовые ответы: кот без нейросети и без сети)
+ *   content/cat/facts/*.md           → lib/brain/facts.generated.ts         (справочник: одна строка — один факт)
+ *   content/cat/vnutri/*.md          → lib/brain/inside.generated.ts        (что спрашивают посреди дела, по видам дел)
  *
  * Зачем так (research/32-harness-level/README.md): у зрелых обвязок (Hermes SKILL.md, OpenClaw SOUL.md, pi AGENTS.md)
  * характер и знания агента — файлы, которые человек правит сам, а не строки в коде. Здесь то же, но с проверкой:
@@ -23,17 +25,37 @@ export const OUT_CARDS = 'lib/ai/knowledge/cards.generated.ts'
 export const OUT_PERSONA = 'lib/ai/prompt/persona.generated.ts'
 export const OUT_LIBRARY = 'lib/ai/library/books.generated.ts'
 export const OUT_ANSWERS = 'lib/brain/answers.generated.ts'
+export const OUT_FACTS = 'lib/brain/facts.generated.ts'
+export const OUT_INSIDE = 'lib/brain/inside.generated.ts'
 
 /**
  * Готовые ответы кота (content/cat/answers/*.md, 31.12): «спрашивают» — живые формулировки через «|», «ответ» — реплика
  * (несколько строк «ответ» — варианты), «почему / другое / дальше» — на следующий вопрос, «шаг» — кнопка «Начинаю».
- * Источник остаётся в тексте: коту он не нужен, человеку, который правит, нужен.
+ * «ключи» — точный поиск (lib/brain/keys.ts): какие слова обязаны быть во фразе и какой это вопрос; «рядом» — слова,
+ * которые могут стоять рядом и смысла не меняют. Источник остаётся в тексте: коту он не нужен, человеку, который правит, нужен.
  */
-const ANSWER_KEYS = { спрашивают: 'ask', ответ: 'say', почему: 'why', другое: 'other', дальше: 'next', шаг: 'step', 'к делу': 'about', слова: 'must', 'в боте': 'bot', 'в телеграме': 'tg', источник: 'src' }
+const ANSWER_KEYS = { спрашивают: 'ask', ответ: 'say', почему: 'why', другое: 'other', дальше: 'next', шаг: 'step', 'к делу': 'about', слова: 'must', ключи: 'keys', рядом: 'near', 'в боте': 'bot', 'в телеграме': 'tg', источник: 'src' }
 const ANSWER_MAX = 330
 /** «раздел: приложение» в шапке файла: коту важно, про что полка (lib/brain/think.ts) */
 const ANSWER_PARTS = { приложение: 'app', разговор: 'chat', знания: 'fact', 'внутри дела': 'aside', тема: 'theme' }
 const STEP_WORDS = 9
+/** что можно написать в ключах до двоеточия: тип вопроса и «про кого» */
+const KEY_MARKS = new Set('кто что где куда откуда когда сколько почему как какой можно если ты я ты-меня я-тебя себя любой точка вопрос 1 2 3 4'.split(' '))
+/** ошибки в строке ключей: незнакомая пометка до двоеточия, пустая группа, забытый «+» */
+function keyProblems(value) {
+  const out = []
+  for (const one of value.split(';').map((x) => x.trim()).filter(Boolean)) {
+    const cut = one.indexOf(':')
+    for (const m of cut < 0 ? [] : one.slice(0, cut).trim().split(/[\s|]+/)) if (!KEY_MARKS.has(m.replace('!', ''))) out.push(`в ключах «${one}» непонятно «${m}» до двоеточия`)
+    for (const g of one.slice(cut + 1).split('+')) {
+      const items = g.trim().replace(/^-/, '').split('|').map((x) => x.trim())
+      if (items.some((x) => !x)) out.push(`в ключах «${one}» пустое слово`)
+      if (items.some((x) => /\s/.test(x))) out.push(`в ключах «${one}» два слова без «+»: «${items.find((x) => /\s/.test(x))}»`)
+      if (items.some((x) => /\*./.test(x) || (x.endsWith('*') && x.length < 4))) out.push(`в ключах «${one}» звёздочка ставится в конце слова из трёх букв и длиннее`)
+    }
+  }
+  return out
+}
 
 /**
  * Книги кота (content/cat/library/*.md): шапка + текст книги. Книга режется на отрывки по абзацам (~700 знаков), в
@@ -280,7 +302,11 @@ function buildAnswers(root, errors) {
         }
         if (key === 'src') source = value
         else if (key === 'ask') card.ask.push(...value.split('|').map((x) => x.trim()).filter(Boolean))
-        else if (key === 'about' || key === 'must') card[key] = value.split(',').map((x) => x.trim()).filter(Boolean)
+        else if (key === 'about' || key === 'must' || key === 'near') card[key] = [...(card[key] ?? []), ...value.split(key === 'near' ? /[,|\s]+/ : /[,|]/).map((x) => x.trim()).filter(Boolean)]
+        else if (key === 'keys') {
+          for (const p of keyProblems(value)) errors.push(`${at}: ${p}`)
+          card.keys = card.keys ? `${card.keys};${value}` : value
+        }
         else if (key === 'step') {
           const [step, min] = value.split('|').map((x) => x.trim())
           card.step = step
@@ -297,13 +323,134 @@ function buildAnswers(root, errors) {
         }
       }
       // тема — ответ, когда понятно только, о чём речь: формулировок у неё нет, её узнают по похожим карточкам
-      if (card.part !== 'theme' && card.ask.length < 2) errors.push(`${at}: меньше двух формулировок «спрашивают»`)
+      if (card.part !== 'theme' && !card.keys && card.ask.length < 2) errors.push(`${at}: меньше двух формулировок «спрашивают» и нет ключей`)
+      if (card.keys) card.keys = card.keys.replace(/\s*([;:+|])\s*/g, '$1').replace(/;+/g, ';').replace(/^;|;$/g, '')
       if (!card.say.length) errors.push(`${at}: нет строки «ответ»`)
       if (needSource && !source) errors.push(`${at}: нет источника (шапка файла его требует)`)
       cards.push(card)
     }
   }
   return cards
+}
+
+/** виды фактов: какими словами о них спрашивают, знает lib/brain/facts.ts */
+const FACT_KINDS = ['ключи', 'где', 'места', 'автор', 'режиссёр', 'роль', 'художник', 'изобрёл', 'человек', 'когда', 'жизнь', 'слово', 'синоним', 'антоним', 'ударение', 'пишется', 'готовка', 'валюта', 'язык']
+const FACT_LISTS = new Set(['места', 'автор', 'режиссёр', 'художник'])
+const FACT_MAX = 240
+
+/**
+ * Справочник: «вид: где» (и, если надо, «рядом: гора, вулкан») действует на строки ниже, дальше «Килиманджаро =
+ * Танзания, восток Африки». У вида «ключи» слева сами ключи. Одно название в одном виде — один раз
+ */
+function buildFacts(root, errors) {
+  const dir = path.join(root, 'content/cat/facts')
+  const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith('.md') && f !== 'README.md').sort() : []
+  const out = []
+  const seen = new Map()
+  for (const f of files) {
+    const file = `content/cat/facts/${f}`
+    let kind = ''
+    let near = ''
+    let told = true
+    for (const [n, raw] of fs.readFileSync(path.join(dir, f), 'utf8').replace(/\r\n/g, '\n').split('\n').entries()) {
+      const line = raw.trim()
+      if (!line || line.startsWith('#') || line.startsWith('//')) continue
+      const at = `${file}:${n + 1}`
+      const mark = /^(вид|рядом): *(.*)$/.exec(line)
+      if (mark) {
+        if (mark[1] === 'вид') {
+          kind = mark[2].trim()
+          near = ''
+          if (!FACT_KINDS.includes(kind)) errors.push(`${at}: вида «${kind}» нет (можно: ${FACT_KINDS.join(', ')})`)
+        } else near = mark[2].trim()
+        told = false
+        continue
+      }
+      const i = line.indexOf('=')
+      if (i < 1 || !line.slice(i + 1).trim()) {
+        errors.push(`${at}: нет «=» между вопросом и ответом`)
+        continue
+      }
+      if (!kind) errors.push(`${at}: до первой строки нет «вид: …»`)
+      const left = line.slice(0, i).trim()
+      const right = line.slice(i + 1).trim()
+      if (kind === 'ключи') for (const p of keyProblems(left)) errors.push(`${at}: ${p}`)
+      for (const name of (FACT_LISTS.has(kind) ? right.split(';') : left.split('/')).map((x) => `${kind} ${x.trim().toLowerCase()}`)) {
+        if (seen.has(name)) errors.push(`${at}: «${name}» уже есть в ${seen.get(name)}`)
+        seen.set(name, at)
+      }
+      if (!FACT_LISTS.has(kind)) {
+        const spoken = right.includes('*') ? right : right.replace(/^([^,.;:(!?]+)/u, '*$1*')
+        for (const p of voiceProblems(spoken)) errors.push(`${at}: в ответе ${p}`)
+        if (right.length > FACT_MAX) errors.push(`${at}: ${right.length} знаков, предел ${FACT_MAX}`)
+      }
+      if (!told) {
+        out.push(near ? `${kind}|${near}` : kind)
+        told = true
+      }
+      out.push(`${left}=${right.replaceAll('·', '')}`)
+    }
+  }
+  return out
+}
+
+/** о чём спрашивают посреди дела: до пробела в строке «@…» (lib/brain/inside.ts) */
+const SLOTS = new Set('нужен можно какой что нет как провал мешает где когда сколько долго стоит зачем кто любой'.split(' '))
+
+/**
+ * Внутри дела: «## посуда», «слова:» — по ним узнаётся вид дела, «не знаю:» — честный ответ, когда ничего не подошло,
+ * дальше строки «@какой|нужен губк* + стар* = ответ»: о чём вопрос, какие слова обязаны быть, что сказать
+ */
+function buildInside(root, errors) {
+  const dir = path.join(root, 'content/cat/vnutri')
+  const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith('.md') && f !== 'README.md').sort() : []
+  const out = []
+  const seen = new Set()
+  let groups = 0
+  for (const f of files) {
+    const file = `content/cat/vnutri/${f}`
+    let has = null
+    // «после fever» узнаётся не по словам, а по тому, что случилось минуту назад
+    const close = () => has && !has.has('слова') && !has.name.startsWith('после ') && errors.push(`${file}: у «${has.name}» нет строки «слова:»`)
+    for (const [n, raw] of fs.readFileSync(path.join(dir, f), 'utf8').replace(/\r\n/g, '\n').split('\n').entries()) {
+      const line = raw.trim()
+      const at = `${file}:${n + 1}`
+      if (line.startsWith('## ')) {
+        close()
+        const name = line.slice(3).trim()
+        if (seen.has(name)) errors.push(`${at}: «${name}» уже есть`)
+        seen.add(name)
+        has = Object.assign(new Set(), { name })
+        groups++
+        out.push(`#${name}`)
+        continue
+      }
+      if (!line || line.startsWith('#') || line.startsWith('//')) continue
+      if (!has) {
+        errors.push(`${at}: строка до первого «## вид дела»`)
+        continue
+      }
+      const mark = /^(слова|рядом|темы|дело|не знаю): *(.*)$/.exec(line)
+      if (mark) {
+        has.add(mark[1])
+        if (mark[1] === 'не знаю') for (const p of voiceProblems(mark[2])) errors.push(`${at}: в ответе ${p}`)
+        else if (mark[1] !== 'темы' && mark[1] !== 'дело') for (const p of keyProblems(mark[2])) errors.push(`${at}: ${p}`)
+        out.push(`${{ слова: 'w', рядом: 'n', темы: 't', дело: 'd', 'не знаю': '?' }[mark[1]]}${mark[2].trim().replaceAll('·', '')}`)
+        continue
+      }
+      const m = /^@(\S+)\s*([^=]*)=\s*(.+)$/.exec(line)
+      if (!m) {
+        errors.push(`${at}: нужна строка «@вопрос слова = ответ»`)
+        continue
+      }
+      for (const s of m[1].split('|')) if (!SLOTS.has(s)) errors.push(`${at}: вопроса «${s}» нет (можно: ${[...SLOTS].join(', ')})`)
+      if (m[2].trim()) for (const p of keyProblems(m[2])) errors.push(`${at}: ${p}`)
+      for (const p of voiceProblems(m[3])) errors.push(`${at}: в ответе ${p}`)
+      out.push(`@${m[1]} ${m[2].trim().replace(/\s*([+|])\s*/g, '$1')}=${m[3].trim().replaceAll('·', '')}`)
+    }
+    close()
+  }
+  return { lines: out, groups, rows: out.filter((x) => x.startsWith('@')).length }
 }
 
 const HEADER = '// СГЕНЕРИРОВАНО scripts/build-cat.mjs из content/cat/. Руками не править: правь текст и запусти `node scripts/build-cat.mjs`.\n'
@@ -325,6 +472,8 @@ export function buildCat(root = ROOT) {
   }
   const books = buildLibrary(root, errors)
   const answers = buildAnswers(root, errors)
+  const facts = buildFacts(root, errors)
+  const inside = buildInside(root, errors)
   const persona = parsePersona(fs.readFileSync(path.join(root, 'content/cat/persona.md'), 'utf8'))
   errors.push(...persona.errors)
 
@@ -355,14 +504,16 @@ export function buildCat(root = ROOT) {
     // название и раздел тоже столбцом: «id:», «part:» на каждой из сотен карточек весили лишнее
     `const ID = (\n${plain.map((c) => `  ${JSON.stringify(`${c.id}${c.part ? ` ${c.part}` : ''}\n`)} +\n`).join('')}  '').split('\\n')\n\n` +
     `const MORE: readonly (Partial<Card> | 0)[] = [\n${plain.map((c) => `  ${more(c)},\n`).join('')}]\n\n` +
-    `export const ANSWERS: readonly Card[] = MORE.map((more, i) => {\n  const [id, part] = ID[i].split(' ')\n  return { id, ...(part ? { part: part as Card['part'] } : {}), ask: ASK[i].split('|'), say: SAY[i].split('|'), ...(more || {}) }\n})\n\n` +
+    `export const ANSWERS: readonly Card[] = MORE.map((more, i) => {\n  const [id, part] = ID[i].split(' ')\n  return { id, ...(part ? { part: part as Card['part'] } : {}), ask: ASK[i] ? ASK[i].split('|') : [], say: SAY[i].split('|'), ...(more || {}) }\n})\n\n` +
     `/** начало названия карточек → что сказать, когда понятна только тема */\nexport const THEMES: Readonly<Record<string, readonly string[]>> = ${JSON.stringify(themes, null, 1)}\n\n` +
     `/** «почему?» к карточке, у которой своего объяснения нет */\nexport const WHY: Readonly<Record<string, string>> = ${JSON.stringify(whys, null, 1)}\n`
-  return { errors, cards, books, answers, files: { [OUT_CARDS]: cardsTs, [OUT_PERSONA]: personaTs, [OUT_LIBRARY]: libraryTs, [OUT_ANSWERS]: answersTs } }
+  const factsTs = HEADER + `export const FACTS: readonly string[] = [\n${facts.map((x) => `  ${JSON.stringify(x)},\n`).join('')}]\n`
+  const insideTs = HEADER + `export const INSIDE: readonly string[] = [\n${inside.lines.map((x) => `  ${JSON.stringify(x)},\n`).join('')}]\n`
+  return { errors, cards, books, answers, facts, inside, files: { [OUT_FACTS]: factsTs, [OUT_INSIDE]: insideTs, [OUT_CARDS]: cardsTs, [OUT_PERSONA]: personaTs, [OUT_LIBRARY]: libraryTs, [OUT_ANSWERS]: answersTs } }
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const { errors, cards, books, answers, files } = buildCat()
+  const { errors, cards, books, answers, facts, inside, files } = buildCat()
   if (errors.length) {
     console.error(`content/cat: ${errors.length} ошибок, ничего не записано:\n- ${errors.join('\n- ')}`)
     process.exit(1)
@@ -383,6 +534,6 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const on = cards.filter((c) => c.on).length
   const lib = books.filter((b) => b.on)
   console.log(
-    `content/cat: персона, карточек ${cards.length} (включено ${on}, ждут ${cards.length - on}), готовых ответов ${answers.length}, книг ${books.length} (включено ${lib.length}, отрывков ${lib.reduce((n, b) => n + b.chunks.length, 0)})${stale && !check ? ', код обновлён' : ''}`,
+    `content/cat: персона, карточек ${cards.length} (включено ${on}, ждут ${cards.length - on}), готовых ответов ${answers.length}, фактов ${facts.length}, внутри дела ${inside.rows} (видов ${inside.groups}), книг ${books.length} (включено ${lib.length}, отрывков ${lib.reduce((n, b) => n + b.chunks.length, 0)})${stale && !check ? ', код обновлён' : ''}`,
   )
 }

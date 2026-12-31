@@ -1,27 +1,35 @@
 import { mentionsMedical } from '@/lib/ai/guards/output'
 import { careOf, moodIn, mournsIn } from '@/lib/care'
+import { careByKey } from '@/lib/care-lines'
 import { gravely, type ScriptedReply } from '@/lib/scripted-companion'
 import { helpNow } from '@/lib/talk'
-import { urgentPlan } from '@/lib/urgent'
+import { urgentPlan, type UrgentPlan } from '@/lib/urgent'
 import { readable } from '@/lib/verb-plans'
 import { timeIn } from '@/lib/when'
+import { after, careHot, careSaid, mournKey, onlyStiff, SORE, stay, struck, takeUrgent, tooSoon } from './after'
 import { capital } from './capitals'
+import { calendar, oneHour } from './calendar'
 import { count } from './count'
 import { dates } from './dates'
-import { dealsIn, type Deal } from './deal'
+import { dealOf, dealsIn, type Deal } from './deal'
+import { factOf } from './facts'
 import type { Found } from './find'
-import { another, follow, listen, onTopic, saysDone } from './follow'
+import { another, continues, echo, follow, heeds, listen, onTopic, saysDone } from './follow'
 import { keep, named } from './keep'
+import { match } from './keys'
 import { mine, pickUp, tiny } from './mine'
 import { choose, cityMove, guessNumber, linkWord, riddle, solved } from './play'
 import { praise } from './praise'
 import { guessed, halfHeard } from './guess'
+import { heard } from './heard'
 import { isPast } from '@/lib/infinitive'
-import { dealsReply, placeOf, reply, startCard, TOGETHER, stepAt, stepWords, takeCard, takeDeal, themeReply } from './reply'
+import { dealsReply, placeOf, reply, startCard, TOGETHER, stepAt, stepWords, takeCard, takeDeal, takeFact, themeReply } from './reply'
+import { deedOf, dunno, inside as insideDeed } from './inside'
 import { idleThing } from './situation'
 import { bye, greet, hello, scrap, thanks, welcome } from './small'
 import { cap, plain, words } from './text'
-import { fresh, search, shelfOfAll, themeOf, type Talk, type Thread } from './thread'
+import { fresh, search, shelfOfAll, sift, themeOf, type Talk, type Thread } from './thread'
+import { sums } from './sums'
 import type { Ask, Reply } from './types'
 import { units } from './units'
 import { aboutWorld, isQuestion, outside, unknown } from './unknown'
@@ -75,6 +83,8 @@ function missed(k: Talk, grave: ScriptedReply): boolean {
   if (LOST_WORK.test(p)) return true
   // «утонула в рилсах» — залипла, а не беда
   if (/утону\p{L}*\s+в\s+(?:рилс|тикток|лент|ютуб|шортс|телефон|сериал|инст|игр|соцсет|мем)/u.test(p)) return true
+  // спина не болит, а затекла: тут встать и пройтись, а не лежать с грелкой
+  if (onlyStiff(p) && /(?<!\p{L})(?:спин|шея|шею|шее|плеч|поясниц)/u.test(p)) return true
   if (LAG.test(p) && !/ноут|комп|стираль|машин/u.test(p)) return true
   // «завалил экзамен, всё зря»: это неудача, а не утрата, и для неё есть свой ответ
   if (mournsIn(said) && !DEATH.test(p) && FAIL.test(p)) return true
@@ -118,19 +128,39 @@ function moodReply(k: Talk): Reply | null {
   return { text: k.pick(`mood-${mood}`, lines[mood] ?? lines.sad), kind: 'feel', key: `mood-${mood}` }
 }
 
+/**
+ * Посреди дела не узналось ничего. Вопрос: честно «не скажу» и кто скажет. Рассказ: повторить его слова, чтобы было
+ * видно, что услышано, и дать выбор. Шаблона «учту, держимся за шаг» здесь нет: он не подошёл ни разу из 27
+ */
+function aloudInside(k: Talk): Reply {
+  const { said, pick, t } = k
+  const s = stepAt(t.deal!, t.at)
+  if (k.h.asks) return { text: dunno(k) ?? pick('in-ask', ['Наверняка *не скажу*, а гадать не буду. Запиши вопрос одной строкой и спроси у того, кто это уже делал.', 'Вот тут *не знаю*. Это можно узнать за минуту в поиске, а дело я подержу.']), kind: 'step', key: 'lost' }
+  return { text: `${echo(said)} ${pick('in-say', [`Это меняет дело или идём, как шли: ${stepWords(s.text)}?`, 'Сделать шаг поменьше, взять паузу или идём дальше?'])}`, kind: 'step', key: 'lost' }
+}
+
 /** Ничего не узналось: честно и с одним вопросом, а не «готов к старту» */
 function lost(k: Talk): Reply {
   const { p, said, pick, t } = k
-  if (t.deal) {
-    const s = stepAt(t.deal, t.at)
-    if (/\?\s*$/.test(said)) return { text: pick('in-ask', [`Тут *точно не скажу*, а гадать не буду. Проверим делом: ${stepWords(s.text)}, и станет понятнее.`, `Честно, *не знаю*. Обычно ответ находится по дороге: ${stepWords(s.text)}, а там увидим.`]), kind: 'step', key: 'lost', ...startCard(t.deal, t.at) }
-    return { text: pick('in-say', [`Понял, *учту*. Тогда пока держимся за шаг: ${stepWords(s.text)}. Мешает что-то?`, `Слышу. Дело при этом *никуда не делось*: ${stepWords(s.text)}. Берём или сегодня не до него?`]), kind: 'step', key: 'lost', ...startCard(t.deal, t.at) }
+  if (t.deal) return aloudInside(k)
+  // честно и его же словами: видно, что вопрос услышан, а выдумки нет
+  const own = words(k.h.p).length <= 9 && k.h.p.length <= 70 ? `«${cap(k.h.p.replace(/[?!.]+$/u, ''))}?» ` : ''
+  if (aboutWorld(said)) return { text: own + pick('world', ['Этого *не знаю*, а сочинять не буду. Вставь те же слова в поиск, минуты хватит, а потом расскажи мне.', 'Тут честно *не знаю*: без интернета у меня только своя полка. Поиск ответит за минуту.']), kind: 'unknown', key: 'lost' }
+  if (isQuestion(said) || k.h.asks) {
+    // «как подать на вычет»: ответа нет, а разложить на шаги можно
+    const how = dealsIn(p.replace(/^.*?(?<!\p{L})(?:как|где|когда|можно\s+ли|надо\s+ли|стоит\s+ли)\s+(?:мне\s+|правильно\s+|лучше\s+|быстро\s+|можно\s+)*/u, ''))[0]
+    if (how && how.steps.length > 1) {
+      t.offer = how
+      return { text: `${own}Точно *не скажу*, а гадать не буду. Могу разложить на маленькие шаги, их тут ${how.steps.length}. Разложить?`, kind: 'unknown', key: 'lost' }
+    }
+    return { text: own + pick('ask', ['Точно *не скажу*, а гадать не буду. Спроси того, кто это уже делал, одной строкой. А начать с маленького помогу.', 'Наверняка *не знаю*. Могу помочь по-другому: разложить на шаги или просто подумать вслух вместе. Что лучше?']), kind: 'unknown', key: 'lost' }
   }
-  if (aboutWorld(said)) return { text: pick('world', ['Вот этого *не знаю*, а врать не люблю. Без интернета у меня только своя полка: дела, внимание, быт и немного обо всём. Посмотри в поиске, минуты хватит.', 'Хороший вопрос, и я честно *не знаю* ответа. Глянь в поиске, а потом расскажи мне, пригодится.']), kind: 'unknown', key: 'lost' }
-  if (isQuestion(said)) return { text: pick('ask', ['Не уверен, что *правильно* понял вопрос. Скажи его короче, одной строкой, и отвечу по делу.', 'Точного ответа у меня *нет*, а угадывать не хочу. Что из этого важнее прямо сейчас: разобраться или начать?']), kind: 'unknown', key: 'lost' }
   if (words(p).length > 12) return { text: pick('long', ['Много всего сразу, *слышу*. Что из этого давит сильнее? Скажи одной строкой, с неё и начнём.', 'Читаю и киваю. Давай вытащим *одно*: что из этого мешает больше всего сегодня?']), kind: 'unknown', key: 'lost' }
-  return { text: pick('lost', ['Не до конца *понял*. Это дело, вопрос или просто выговориться? Скажи одним словом, и я подстроюсь.', 'Кажется, я *промахнулся* мимо смысла. Скажи другими словами, чего хочется: начать, спросить или поболтать?']), kind: 'unknown', key: 'lost' }
+  return { text: pick('lost', [`${echo(said)} Хочется просто рассказать или с этим надо что-то сделать?`, `${echo(said)} Тут помочь делом, ответить на вопрос или просто побыть рядом?`]), kind: 'unknown', key: 'lost' }
 }
+
+/** так называют новое дело посреди другого */
+const NEW_DEAL = /(?<!\p{L})(?:ещ[её]|надо|нужно|пора|стоп|забыл\p{L}*|сначала|вообще|лучше|теперь|давай|потом|должен|должна|придется|хочу|разбей|раздроби|разломай|помоги|а\s+если\s+я)(?!\p{L})|^(?:(?:а|и|ну|так|ладно)\s+)*\p{L}{3,}(?:ть|ти|чь)(?:ся)?(?!\p{L})/u
 
 /** Один ход разговора: меняет нить и отвечает */
 export function step(t: Thread, saidRaw: string, ask: Ask, live = false): Reply {
@@ -155,11 +185,14 @@ export function step(t: Thread, saidRaw: string, ask: Ask, live = false): Reply 
     const again = answer(talk(t, ask, rest, plain(rest), pick, seed, live), bot)
     if (again.key !== 'lost' && again.key !== 'listen') out = again
   }
+  // речь ещё о беде или боли, а ответ — обычный совет от одного слова или «не понял»: остаться рядом честнее
+  if (tooSoon(now, out)) out = stay(now) ?? out
+  if (out.key && SORE.test(out.key)) t.hot = { kind: 'body', key: out.key.slice(4), at: t.turn }
   // слово в слово то же, что минуту назад, живой собеседник не говорит
   if (live && out.kind !== 'care' && out.kind !== 'urgent' && cap(out.text) === cap(t.lastCat)) {
-    out = another(now) ?? { ...out, text: pick('same', ['Повторяюсь, *знаю*. Скажи чуть иначе: что сейчас мешает больше всего?', 'Я уже *говорил* это, новое не придумаю без подсказки. Что изменилось с прошлой минуты?']), key: 'same' }
+    out = another(now) ?? { ...out, text: pick('same', ['Ответ у меня *тот же*, честно. Если я не о том, скажи иначе, хоть двумя словами.', 'Тут я бы *повторил* то же самое. Что изменилось с прошлой минуты?']), key: 'same' }
   }
-  heard(t, out.text)
+  spoke(t, out.text)
   // «поругался с девушкой» — «сам виноват» — «написать ей?»: тема та же, пока речь о ней
   if ((out.kind === 'feel' || out.kind === 'urgent') && !t.deal && !t.card) t.about = t.lastKind === 'feel' || t.lastKind === 'urgent' ? words(`${t.about} ${said}`).slice(-14).join(' ') : said
   t.lastKind = out.kind
@@ -176,7 +209,7 @@ function unfilled(said: string): string | null {
   return rest !== said && words(rest).length > 0 ? rest : null
 }
 
-function heard(t: Thread, text: string) {
+function spoke(t: Thread, text: string) {
   t.lastCat = text
   t.told = [...t.told.slice(-9), cap(text)]
 }
@@ -196,9 +229,32 @@ const aloud = (said: string) => {
 
 /** поиск карточек и дел дорогой, а спрашивают о них в разных местах: считаем один раз на фразу */
 function talk(t: Thread, ask: Ask, said: string, p: string, pick: Talk['pick'], luck: number, live: boolean): Talk {
+  let close: Found[] | null = null
   let found: Found[] | null = null
   let deals: Deal[] | null = null
-  return { t, ask, said, p, pick, luck, live, found: () => (found ??= search(aloud(said))), deals: () => (deals ??= dealsIn(said)) }
+  const h = heard(said)
+  const near = () => (close ??= search(aloud(said)))
+  return { t, ask, said, p, pick, luck, live, h, close: near, found: () => (found ??= sift(near(), h, said)), deals: () => (deals ??= dealsIn(said)) }
+}
+
+/**
+ * Точный ответ: справочник (facts.ts) или карточка с ключами. Отдаёт не сам ответ, а «ответить»: до него ещё должны
+ * высказаться беда и просьба позвать
+ */
+function exactly(k: Talk): (() => Reply) | null {
+  // посреди дела справка — только на настоящий вопрос: «это реально за ночь» — не «почему бывает ночь»
+  const loud = !(k.t.deal || k.t.card) || k.h.ask !== null || /\?\s*$/.test(k.said)
+  const fact = loud ? factOf(k.h) : null
+  if (fact) return () => takeFact(k, fact.text)
+  const { keyed, keys } = shelfOfAll()
+  const hit = match(keys, k.h)
+  if (!hit) return null
+  const card = keyed[hit.row]
+  // слово в слово вопрос другой карточки: у неё ответ точнее, чем у признаков
+  if (k.close()[0]?.score >= 0.985 && k.close()[0].card !== card && k.found()[0] === k.close()[0]) return null
+  // «где закрыть кредит», «продлить страховку»: лишнее слово — предмет из жизни, значит, речь не о приложении
+  if (card.part === 'app' && hit.left.length && k.deals().some((d) => d.from !== 'general' && d.from !== 'simple')) return null
+  return () => takeCard(k, card)
 }
 
 const BYE_ALONE = /^(?:(?:ну|ладно|все|всё|ок|окей)[\s,]+)*(?:пока(?:[\s-]+пока)?|до\s+(?:завтра|встречи|свидания|скорого)|спокойной(?:\s+ночи)?|(?:добрых|сладких)\s+снов|бай|чао|увидимся)(?:\s+(?:кот\p{L}*|друг|бро|всем))?[\s!.)]*$/u
@@ -206,14 +262,26 @@ const BYE_ALONE = /^(?:(?:ну|ладно|все|всё|ок|окей)[\s,]+)*(?
 function answer(k: Talk, bot: boolean | 'here'): Reply {
   const { t, ask, said, p, pick } = k
   // беда, срочное, горе, лекарства, «напомни»: раньше любой нити и любого совпадения слов
-  const care = careOf(said)
-  if (care) return { text: care.line, kind: 'care', care: care.key }
+  const care = careOf(said) ?? (struck(p) ? careByKey('harm') : null)
+  if (care) {
+    careHot(t, care.key)
+    return { text: care.line, kind: 'care', care: care.key }
+  }
   // угроза, разбитая на две реплики («не хочу» / «жить»)
   const split = k.live ? helpNow(said, ask.turns.findLast((x) => x.who === 'user')?.text) : null
-  if (split) return { text: split.line, kind: 'care', care: split.key }
+  if (split) {
+    careHot(t, split.key)
+    return { text: split.line, kind: 'care', care: split.key }
+  }
+  // «боль сильная», «не буду звонить»: слова о том, что только что случилось
+  const still = after(k)
+  if (still) return still
   const name = named(k)
   if (name) return name
-  const grave = gravely(said, bot, urgentPlan)
+  // точный вопрос к знаниям — раньше слов-команд: «напомни теорему Пифагора» не просьба позвать, «кто первый космонавт» не болтовня
+  const exact = exactly(k)
+  let now: UrgentPlan | null = null
+  const grave = gravely(said, bot, (x) => (now = urgentPlan(x)))
   if (grave && !grave.startStep && !grave.remind && mournsIn(said) && !missed(k, grave)) {
     // «уволили, надо резюме, а руки опускаются»: сначала посочувствовать, потом показать самый маленький вход
     const need = k.deals().filter((d) => d.from !== 'general')
@@ -222,7 +290,11 @@ function answer(k: Talk, bot: boolean | 'here'): Reply {
       return { text: `Мне жаль, это правда *тяжело*. Если есть хоть капля сил, вот самое маленькое: ${stepWords(stepAt(need[0]).text)}. Не сейчас, так позже, я подожду.`, kind: 'deal', ...startCard(need[0]) }
     }
   }
-  if (grave && !missed(k, grave)) return { text: grave.text, kind: grave.remind ? 'remind' : 'urgent', ...(grave.startStep ? { startStep: grave.startStep, minutes: grave.minutes, deal: grave.deal } : {}) }
+  if (grave && !missed(k, grave) && !(exact && grave.remind && !timeIn(said).length)) {
+    if (now && grave.text.startsWith('Я рядом. Идём')) takeUrgent(k, now)
+    else if (!grave.remind && mournsIn(said)) careHot(t, mournKey(p))
+    return { text: grave.text, kind: grave.remind ? 'remind' : 'urgent', ...(grave.startStep ? { startStep: grave.startStep, minutes: grave.minutes, deal: grave.deal } : {}) }
+  }
 
   // «запомни, что…», «меня зовут…», «забудь про…»
   const kept = keep(k)
@@ -236,6 +308,14 @@ function answer(k: Talk, bot: boolean | 'here'): Reply {
   }
   const guess = solved(said, t.lastCat)
   if (guess) return reply(guess, 'game')
+  // пример, уравнение и день недели от слов человека: запись точная, со словами её не спутать
+  const school = sums(said)
+  if (school) return reply(school, 'count')
+  const when = calendar(said, { now: ask.now, tz: ask.tz })
+  if (when) return reply(when, 'date')
+  // «ура, получилось» посреди дела — сделанный шаг, а не просто радость
+  // «не помогло», «а дальше?» — о том, что уже начато, даже если для этих слов есть и своя карточка
+  if (exact && !saysDone(k) && !continues(k) && !heeds(k)) return exact()
 
   // привет — отдельно, остальное слушаем как обычно и здороваемся одним словом
   const hi = hello(said)
@@ -290,6 +370,9 @@ function answer(k: Talk, bot: boolean | 'here'): Reply {
   if (lies) return lies
   const more = follow(k)
   if (more) return more
+  // разговор уже о чём-то, а дела кот не вёл: «я заболел» — «а на работу что написать»
+  const it = !t.deal && t.turn > 1 && t.about && words(p).length <= 12 ? insideDeed(k, 1, false) : null
+  if (it) return it
 
   const by = bye(said, ask, pick)
   if (by) return by
@@ -298,7 +381,7 @@ function answer(k: Talk, bot: boolean | 'here'): Reply {
 
   const sum = count(said)
   if (sum) return reply(sum.text, 'count')
-  const day = dates(said, { now: ask.now, tz: ask.tz })
+  const day = dates(oneHour(said), { now: ask.now, tz: ask.tz })
   if (day) return reply(day, 'date')
   const unit = units(said)
   if (unit) return reply(unit, 'unit')
@@ -363,8 +446,24 @@ function answer(k: Talk, bot: boolean | 'here'): Reply {
   const passing = inside && words(p).length <= 4 && top !== null && top.score < 0.95
   if (sure && !passing && top.card.part && top.whole && !(MUST.test(p) && !HOW.test(p) && k.deals().some((d) => (word ? d.from === 'base' : d.from !== 'general')))) return takeCard(k, top.card)
 
-  const deals = k.deals()
+  // «помоги выбрать, пицца или суши»: просят выбрать, а не разломать на шаги
+  const picked = /(?<!\p{L})(?:выбер\p{L}*|выбира\p{L}*|выбрать|реши(?:ть)?|решай|что\s+лучше|что\s+взять)(?!\p{L})/u.test(p) && /(?<!\p{L})или(?!\p{L})/u.test(p) ? choose(said, k.luck) : null
+  if (picked) return { ...reply(picked.text, 'chat'), key: 'choice' }
+
+  // посреди дела новое дело называют прямо: «ещё надо позвонить маме»; «ей 25, любит рисовать» — подробность, а не дело
+  const deals = t.deal && !NEW_DEAL.test(p) ? [] : k.deals()
   const real = deals.filter((d) => d.from !== 'general')
+  const deed = !t.deal && !real.length ? deedOf(k) : null
+  const called = deed ? dealOf(deed) : null
+  if (called) {
+    // «сын не хочет делать математику»: дела он не просил, спросил, как быть
+    const how = /(?<!\p{L})(?:надо|нужн\p{L}*|нужен|пора|хочу|помоги)(?!\p{L})/u.test(p) ? null : insideDeed(k, 0, false, 2)
+    if (how) {
+      t.about = said
+      return how
+    }
+    real.push(called)
+  }
   const cannot = unknown(said, pick)
   if (cannot && !sure && !(real.length && !isQuestion(said))) return reply(cannot, 'unknown')
 
@@ -389,14 +488,21 @@ function answer(k: Talk, bot: boolean | 'here'): Reply {
     const lean = !asks || (must && !(top && top.score >= GOOD))
     if (real.length > 1 && !(sure && asks)) return dealsReply(k, real)
     // карточка подошла только к куску («а сил нет»), а дело названо рядом: берёмся за дело, о силах скажет начало ответа
-    const card = sure && ((!must && (top.whole || !lean)) || (real[0].loose === true && top.whole && !(must && real[0].from === 'base')))
+    // дело угадано по одной беде («экзамен», «справка»): карточка, написанная об этом, вернее
+    const card = (called !== null && top !== null && top.score >= GOOD && !top.card.part) || sure && ((!must && (top.whole || !lean)) || (real[0].loose === true && top.whole && !(must && real[0].from === 'base')))
     if (real.length === 1 && ((lean && !card) || TOGETHER.test(p))) return takeDeal(k, real[0])
   } else if (deals.length === 1 && TOGETHER.test(p)) return takeDeal(k, deals[0])
-  const theme = found.length ? themeIn(found) : null
+  const theme = k.close().length ? themeIn(k.close()) : null
   const kin = theme !== null && top !== null && themeOf(top.card) === theme.theme && theme.share >= 0.5
   // одна карточка заметно лучше всех остальных: ей верим и пониже порога
   const alone = top !== null && top.score >= 0.5 && top.mass >= 3 && top.score - (found[1]?.score ?? 0) >= 0.15
   if (top && (inside ? sure && !(passing && (top.card.part || (top.score < 0.9 && !(t.card && themeOf(top.card) === themeOf(t.card))))) : alone || top.score >= GOOD || (top.score >= WEAK && kin && top.mass >= 1.5))) return takeCard(k, top.card)
+  // первый же вопрос — о деле: «сколько варить гречку», «сын не хочет делать уроки»
+  const about = !t.deal && (asks || !real.length) ? insideDeed(k, 0, false, 2) : null
+  if (about) {
+    t.about = said
+    return about
+  }
   // «чай или кофе», «выбери: кино или прогулка»
   const choice = choose(said, k.luck)
   if (choice) return { ...reply(choice.text, 'chat'), key: 'choice' }
@@ -417,7 +523,7 @@ function answer(k: Talk, bot: boolean | 'here'): Reply {
     const say = themeReply(k, theme.theme)
     if (say) return say
   }
-  return (!inside && !t.deal && !aboutWorld(said) && halfHeard(k, found, theme)) || (aboutWorld(said) ? null : listen(k)) || lost(k)
+  return (!inside && !t.deal && !aboutWorld(said) && halfHeard(k, k.close(), theme)) || (aboutWorld(said) ? null : listen(k)) || lost(k)
 }
 
 const cache = new Map<string, Thread>()
@@ -440,7 +546,10 @@ export function think(ask: Ask): Reply {
     }
     step(t, turn.text, ask)
     // кот тогда ответил иначе (нейросеть, прошлая сборка): важны его слова, а не то, что сказали бы мы
-    if (cat !== null && cat !== cap(t.lastCat)) heard(t, cat)
+    if (cat !== null && cat !== cap(t.lastCat)) {
+      spoke(t, cat)
+      careSaid(t, cat)
+    }
     if (cache.size > 60) cache.clear()
     cache.set(key, copy(t))
   }

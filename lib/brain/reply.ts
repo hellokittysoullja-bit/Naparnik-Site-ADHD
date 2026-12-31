@@ -26,7 +26,8 @@ export function startCard(d: Deal, i = 0): Pick<Reply, 'startStep' | 'minutes' |
 }
 
 const LONG_AGO = /месяц|недел(?:ю|и|ь)(?!\p{L})|год(?:а|у)?(?!\p{L})|полгода|давно|вечно|все\s+откладыва|тяну(?!\p{L})|третий\s+(?:день|год)/u
-const SCARED = /боюсь|страшн|страх|стремно|ссу(?!\p{L})|пуга|тревож|волну/u
+/** «страховка» — не страх */
+const SCARED = /боюсь|страшн|страх(?!ов)|стремно|ссу(?!\p{L})|пуга|тревож|волну/u
 const NO_FORCE = /нет\s+(?:никаких\s+)?сил|сил\s+(?:вообще\s+)?нет|устал|лень|не\s+могу|заставить|вымота|еле(?!\p{L})|никак(?!\p{L})|неохота|не\s+хочется|не\s+хочу/u
 const SHAME = /стыд|позор|неудобно|совест/u
 /** срочность — про это дело, а не «напиши, что не успеваю» */
@@ -149,17 +150,47 @@ export function takeDeal(k: Talk, found: Deal): Reply {
   return dealReply(k, d)
 }
 
+/** Одно слово о деле после ответа на другое: не два раза подряд, не после вопроса и не к длинному ответу */
+export function pointer(k: Talk, text: string): string {
+  const { t } = k
+  // посреди ожога и потопа «и обратно» не говорят: порядок действий и так перед глазами
+  if (!t.deal || t.deal.from === 'urgent' || t.turn - t.pointed < 2 || /\?\s*$/.test(text) || text.length > 280) return ''
+  t.pointed = t.turn
+  return ` И обратно: ${stepWords(stepAt(t.deal, t.at).text)}.`
+}
+
+/** Точный факт; посреди дела — и одно слово о том, на чём остановились */
+export function takeFact(k: Talk, text: string): Reply {
+  const line = fill(text, k.ask)
+  return { text: line + pointer(k, line), kind: 'fact', key: 'fact' }
+}
+
+/** отложить дело, о котором шла речь: «вернёмся к посуде» его достанет */
+export function shelveDeal(k: Talk) {
+  const { t } = k
+  if (t.deal) t.shelf = [{ deal: t.deal, at: t.at }, ...t.shelf.filter((x) => x.deal.title !== t.deal!.title)].slice(0, 6)
+  t.deal = null
+}
+
+/** «я спать», «побежала», «отстань», «проехали»: разговор о деле закончен, и напоминать о нём нельзя */
+const LEAVES = /^nam-(?:spat|poshel|uvidimsya|kladu-telefon|otvali|proehali|ne-uchi)$/u
+
 export function takeCard(k: Talk, c: Card): Reply {
   const { t } = k
-  // посреди дела спросили «почему небо голубое»: ответить и вернуться, дело никуда не делось
-  if (t.deal && c.part) {
-    const out = cardReply(k, c)
-    return { ...out, text: `${out.text} И обратно: ${stepWords(stepAt(t.deal, t.at).text)}.` }
-  }
-  // совет вместо дела: дело ждёт на полке, «давай вернёмся» его достанет
   if (t.deal) {
-    t.shelf = [{ deal: t.deal, at: t.at }, ...t.shelf.filter((x) => x.deal.title !== t.deal!.title)].slice(0, 6)
-    t.deal = null
+    if (LEAVES.test(c.id)) {
+      shelveDeal(k)
+      return cardReply(k, c)
+    }
+    // посреди дела спросили о другом или что-то мешает: ответить и вернуться, дело никуда не делось
+    const out = cardReply(k, c)
+    if (!c.part) {
+      t.card = c
+      t.cardAt = t.turn
+      t.tried = 0
+    }
+    // просто слово («ха-ха», «спасибо») — не повод напоминать о деле
+    return c.part === 'chat' ? out : { ...out, text: out.text + pointer(k, out.text) }
   }
   t.card = c
   t.tried = 0
