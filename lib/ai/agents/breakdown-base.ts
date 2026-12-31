@@ -2,7 +2,7 @@ import { basePlan, dealOf, dealTitle, entryTitle, MAIN, TEMPLATES_FROM, type Bas
 import { baseShelf, sameWords } from './base-shelf'
 import { calibratePlan, estimateStep } from './step-time'
 import { matcherOn, normalize } from './breakdown-match'
-import { composed, type Composed } from './compose'
+import { composed, spelled, type Composed } from './compose'
 import { dangerPlan } from './breakdown-danger'
 import { lemmas } from './russian-words'
 import { blankTitle, nameless } from '@/lib/break-task'
@@ -102,14 +102,19 @@ export function knownPlan(task: string): KnownPlan | null {
   // «доготовить суп» узнавалось как опечатка в «сготовить суп», «доклеить обои» — как «поклеить обои», и план шёл с начала (№34)
   const found = readyPlan(task)
   const hit = found && what && !goesOn(found.title) ? null : found
-  // опечатка, а конструктору все слова знакомы: «помыть кота» — не «помыть кеды». Своё название базы и туалетное — дословно
-  const made = hit && !hit.typo ? null : madePlan(task)
-  if (hit && !(made && hit.typo) && !urgentWins(task, hit.title)) return { ...hit.value, title: hit.title, typo: hit.typo, from: 'base' }
+  // база увидела опечатку, а все слова написаны верно: «помыть кота» — не «помыть кеды». «Помыть пасуду» — правда опечатка
+  // начатое («дописать диплом») продолжают с места остановки — это ниже, а не рамка «написать»
+  const made = what || (hit && !hit.typo) ? null : madePlan(task)
+  if (hit && !(made && hit.typo && spelled(task)) && !urgentWins(task, hit.title)) return { ...hit.value, title: hit.title, typo: hit.typo, from: 'base' }
   const own = { title: ownWords(task), typo: false }
-  const now = urgentPlan(task)
+  // «проводку бы поставить вечером» — то же, что «поставить проводку»: и опасное, и план базы ищутся по прямым словам тоже
+  const say = made?.say && normalize(made.say) !== normalize(task) ? made.say : null
+  const now = urgentPlan(task) ?? (say && urgentPlan(say))
   if (now) return { steps: now.steps, minutes: now.minutes, ...own, from: 'urgent' }
-  const danger = dangerPlan(task)
+  const danger = dangerPlan(task) ?? (say && dangerPlan(say))
   if (danger) return { steps: danger.steps, minutes: danger.minutes, ...own, from: 'danger' }
+  const same = say ? readyPlan(say) : null
+  if (same && !same.typo) return { ...same.value, ...own, from: 'base' }
   if (made) return { steps: made.steps, minutes: made.minutes, ...own, from: 'base' }
   // «дописать», «доделать», «закончить» — с места остановки: «Дописать диплом» начиналось с «Выбрать тему» (30.12, №34).
   // Подробности есть («дописать раздел диплома про методику») — сначала модель: она помнит человека; без неё план тот же, по глаголу

@@ -52,7 +52,7 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }))
 const seen = (x: unknown) => JSON.parse(JSON.stringify(x))
 const every = <T,>(list: readonly T[], n: number) => list.filter((_, i) => i % n === 0)
 /** дела не из базы: план даёт глагол, а не база */
-const LIVE = ['Согласовать макет баннера с Олегом', 'Собрать дирижабль из спичек', 'Дописать раздел диплома про методику', 'Перекантоваться у друзей', 'ыы', 'аоаоа', 'Hh', 'ахахах', 'дело', 'что-то', 'устал', 'не могу начать']
+const LIVE = ['Согласовать макет баннера с Олегом', 'Отбалансировать стенд с Олегом', 'Собрать дирижабль из спичек', 'Дописать раздел диплома про методику', 'Перекантоваться у друзей', 'ыы', 'аоаоа', 'Hh', 'ахахах', 'дело', 'что-то', 'устал', 'не могу начать']
 
 describe('файл базы для телефона', () => {
   it('весит столько, сколько можно скачать впрок: ≤ 1,5 МБ сжатым (до упаковки 31.12 было 2,1)', () => {
@@ -88,7 +88,9 @@ describe('файл базы для телефона', () => {
   })
   it('знает точно — говорит точно; дело не из базы — «нужна нейросеть»', () => {
     for (const t of ['Помыть посуду', 'помыть пасуду', 'не хочу жить', 'укусила собака', 'починить розетку', 'реферат по истории', 'устал']) expect(phone('/api/breakdown', { task: t }).sure, t).toBe(true)
-    for (const t of ['Согласовать макет баннера с Олегом', 'ыы']) expect(phone('/api/breakdown', { task: t }).sure, t).toBe(false)
+    // «согласовать макет» с 31.12 складывает конструктор (compose.ts), и для него нейросеть не нужна
+    expect(phone('/api/breakdown', { task: 'Согласовать макет баннера с Олегом' }).sure).toBe(true)
+    for (const t of ['Отбалансировать стенд с Олегом', 'ыы']) expect(phone('/api/breakdown', { task: t }).sure, t).toBe(false)
   })
   it('«Оценить время»: минуты и сумма — как у сервера', () => {
     const deals = [
@@ -107,7 +109,7 @@ describe('файл базы для телефона', () => {
     let ip = 0
     const ask = async (route: (r: Request) => Promise<Response>, body: unknown) =>
       (await route(new Request('http://localhost/api', { method: 'POST', headers: { 'content-type': 'application/json', 'x-real-ip': `10.9.0.${++ip}` }, body: JSON.stringify(body) }))).json()
-    for (const task of ['сделать дз к истории', 'вызаать скрую', 'Согласовать макет баннера с Олегом', 'ыыы']) expect(phone('/api/breakdown', { task }).said, task).toEqual(await ask(breakRoute, { task }))
+    for (const task of ['сделать дз к истории', 'вызаать скрую', 'Согласовать макет баннера с Олегом', 'Отбалансировать стенд с Олегом', 'ыыы']) expect(phone('/api/breakdown', { task }).said, task).toEqual(await ask(breakRoute, { task }))
     const deal = { task: 'Написать реферат', steps: ['Открыть пустой файл', 'Пересказать их своими словами'] }
     expect(phone('/api/estimate', deal).said).toEqual(await ask(estimateRoute, deal))
     const text = 'отчёт, записаться к врачу, ещё посуда со вчера'
