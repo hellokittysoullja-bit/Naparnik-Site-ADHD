@@ -226,7 +226,7 @@ test('результат: бирки без балла, сильная стор�
   const tags = page.getByRole('list', { name: 'Коротко' })
   await expect(tags).toHaveText(/Мастер последней ночи.*Учёба.*Шаг на 2 минуты/, { timeout: 6000 })
   await expect(tags).not.toContainText('24')
-  await expect(page.getByText('Значит, срок можно поставить самому.')).toBeVisible()
+  await expect(page.getByText('Значит, срок можно назначить себе заранее.')).toBeVisible()
   await expect(page.getByText('Подобран по твоему типу и сфере.')).toBeVisible()
   await page.getByRole('radio', { name: 'Станет спокойнее' }).click()
   await expect(page.getByText('«Станет спокойнее». Записал. С этого и начнём.')).toBeVisible()

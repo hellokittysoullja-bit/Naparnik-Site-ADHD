@@ -71,7 +71,7 @@ export function AfterSession() {
   const tgLink = BOT && type ? `https://t.me/${BOT}?start=${type.toLowerCase()}_${sphere}` : ''
 
   return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col gap-6 px-4 pb-10 pt-8 text-foreground">
+    <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col gap-6 px-4 pb-10 pt-[max(2rem,var(--sat))] text-foreground">
       <div className="flex flex-col items-center gap-3 text-center">
         <MascotDoll expression="happy" action="celebrate" size={120} label="Напарник радуется" />
         <h1 className="text-[24px] font-bold leading-tight">{copy.after.done}</h1>

@@ -14,8 +14,22 @@ const src = (f: string) => readFileSync(join(root, f), 'utf8')
 /** без комментариев: правило ищем в коде, а не в рассказе о нём */
 const code = (f: string) => src(f).replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '')
 const screens = [...walk('components'), ...walk('app').filter((f) => !f.startsWith('app/api/'))]
-const client = [...screens, ...walk('hooks'), ...walk('lib').filter((f) => !/^lib\/(?:ai|tg|vault)\//.test(f))]
+// база в телефоне — не экран: отдельный поток, который отвечает вместо сервера (tests/unit/pocket-base.test.ts)
+const client = [...screens, ...walk('hooks'), ...walk('lib').filter((f) => !/^lib\/(?:(?:ai|tg|vault)\/|pocket-base\.worker)/.test(f))]
 const having = (files: string[], rule: RegExp) => files.filter((f) => rule.test(code(f))).sort()
+
+/** кто кого тянет за собой: пути от экрана до каждого файла */
+const file = (from: string, to: string) => {
+  const base = to.startsWith('@/') ? to.slice(2) : to.startsWith('.') ? join(from, '..', to) : ''
+  return base && ['', '.ts', '.tsx', '/index.ts'].map((x) => base + x).find((p) => /\.tsx?$/.test(p) && existsSync(join(root, p)))
+}
+/** что файл тянет сразу: import и export … from; типы и import() не в счёт */
+const next = (f: string) => [...code(f).matchAll(/^(?:import|export)\s+(?!type\b)(?:[^'"`;]*?\sfrom\s+)?['"]([^'"]+)['"]/gm)].map((m) => file(f, m[1])).filter((p): p is string => Boolean(p))
+const reach = (from: string[]) => {
+  const way = new Map(from.map((f) => [f, f]))
+  for (const [f, path] of way) for (const to of next(f)) if (!way.has(to)) way.set(to, `${path} → ${to}`)
+  return way
+}
 
 /** поля со своими словами: ползунки, время, файлы и галочки словами не бывают */
 const FIELD = /<(?:input|textarea)(?=[\s>])(?:(?!\/>|<\/textarea>)[\s\S])*?(?:\/>|<\/textarea>)/g
@@ -34,7 +48,7 @@ const FIELDS: Record<string, Rule> = {
   'components/onboarding/first-run.tsx': { care: /trouble\(/, draft: /saveDraft\(DEAL_DRAFT[\s\S]*saveDraft\(STEP_DRAFT/ },
   // переписка: на беду отвечают companion-chat (careOf) и сервер
   'components/chat-composer.tsx': { care: /onSend|onSubmit/, draft: /saveDraft\(DRAFT/ },
-  'components/home-screen.tsx': { care: /careOf\(trimmed\)/, draft: /saveDraft\("name"/ },
+  'components/cat-name.tsx': { care: /careOf\(name\)/, draft: /saveDraft\('name'/ },
   // свой шаг из теста проверяет Фокус, куда он ведёт
   'components/sdvg/sdvg-test.tsx': { care: /careOf\(name\)/, draft: /saveDraft\(NAME_DRAFT[\s\S]*saveDraft\(STEP_DRAFT/ },
   // «Когда …»: слова сразу ложатся в план на завтра и после обновления берутся из него
@@ -63,32 +77,39 @@ describe('одно правило — одно место в коде', () => {
   it('правила понимания слов не едут в первой загрузке экрана: их берут через lib/words.ts и lazyCode', () => {
     // правила растут с каждым найденным случаем: в общем пакете каждый новый открывал бы Фокус и «Дела» позже
     const HEAVY = ['care', 'care-rules', 'dump', 'lines', 'hangs', 'has-deal', 'remind-ask', 'scripted-companion', 'urgent', 'verb-plans', 'simple-plan', 'talk', 'words-full', 'ai/guards/said', 'ai/guards/life', 'ai/guards/mend', 'ai/guards/input'].map((f) => `lib/${f}.ts`)
-    const file = (from: string, to: string) => {
-      const base = to.startsWith('@/') ? to.slice(2) : to.startsWith('.') ? join(from, '..', to) : ''
-      return base && ['', '.ts', '.tsx', '/index.ts'].map((x) => base + x).find((p) => /\.tsx?$/.test(p) && existsSync(join(root, p)))
-    }
-    /** что файл тянет сразу: import и export … from; типы и import() не в счёт */
-    const next = (f: string) => [...code(f).matchAll(/^(?:import|export)\s+(?!type\b)(?:[^'"`;]*?\sfrom\s+)?['"]([^'"]+)['"]/gm)].map((m) => file(f, m[1])).filter((p): p is string => Boolean(p))
-    const reach = (from: string[]) => {
-      const way = new Map(from.map((f) => [f, f]))
-      for (const [f, path] of way) for (const to of next(f)) if (!way.has(to)) way.set(to, `${path} → ${to}`)
-      return way
-    }
     // переписка сама решает, что коту можно запомнить (lib/ai/memory/write-guard.ts), и проверка ввода ей нужна сразу
-    const chat = (f: string) => /companion-chat|home-screen|app\/chat/.test(f)
+    const chat = (f: string) => /companion-chat|chat-row|home-screen|app\/chat/.test(f)
     const rest = reach(screens.filter((f) => !chat(f)))
     const talk = reach(screens.filter(chat))
     expect(rest.size).toBeGreaterThan(150)
     expect(HEAVY.filter((f) => !existsSync(join(root, f)))).toEqual([])
     expect(HEAVY.filter((f) => rest.has(f)).map((f) => rest.get(f))).toEqual([])
     expect(HEAVY.filter((f) => talk.has(f) && !f.startsWith('lib/ai/guards/')).map((f) => talk.get(f))).toEqual([])
+    // память, фон и меню — на каждой странице, даже на лендинге и в документах: правил дела там нет
+    const everywhere = reach(['components/app-backdrop.tsx', 'components/app-nav.tsx', 'components/app-scroll.tsx', 'components/mascot-doll.tsx', 'components/ui/button.tsx'])
+    expect(['break-task', 'deals', 'when'].map((f) => everywhere.get(`lib/${f}.ts`)).filter(Boolean)).toEqual([])
+  })
+  it('анимации экранов — облегчённые (components/moving.tsx), и страница с ними стоит внутри <Moving>: без него они замерли бы на первом кадре', () => {
+    // полный motion нужен только лендингу: там реплика перелетает из ответа
+    expect(having(client, /import\s*\{[^}]*\bmotion\b[^}]*\}\s*from\s*['"]motion\/react['"]/)).toEqual(['components/landing/hero.tsx'])
+    const pages = walk('app').filter((f) => f.endsWith('page.tsx'))
+    const moving = pages.filter((p) => [...reach([p]).keys()].some((f) => /import\s*\{[^}]*\bmotion\b[^}]*\}\s*from\s*['"]@\/components\/moving['"]/.test(code(f))))
+    expect(moving.length).toBeGreaterThan(5)
+    expect(moving.filter((p) => !/<Moving>/.test(code(p)))).toEqual([])
+  })
+  it('библиотека нейросети и схемы (zod) остаются на сервере: на телефон едут свой клиент переписки и свои проверки', () => {
+    // 57 КБ на экран переписки (31.12): разговор ведёт lib/chat-client.ts, вызовы инструментов читает lib/ai/tools/device.ts
+    const phone = reach(client)
+    expect(phone.size).toBeGreaterThan(200)
+    expect([...phone].filter(([f]) => /^import\s+(?!type\b)(?:[^'"`;]*?\sfrom\s+)?['"](?:ai|zod|@ai-sdk\/[\w-]+)(?:\/[^'"]*)?['"]/m.test(code(f))).map(([, path]) => path)).toEqual([])
   })
   it('разбить дело просит только askBreak: у него срок ответа, помощь в беде и простой план без сети', () => {
     expect(having(client, /['"`]\/api\/breakdown['"`]/)).toEqual(['lib/break-client.ts'])
   })
   it('экран ждёт сервер только со сроком (lib/post.ts): голый fetch висит минутами, когда сеть есть, но молчит', () => {
-    // не ждут ответа: отметка визита и «я дома» (lib/memory.ts); файлы кота — статика, пока их нет, стоит постер; у сейфа свой срок
-    expect(having(client, /(?<![\w.])fetch\(/)).toEqual(['components/mascot-doll.tsx', 'components/visit-beacon.tsx', 'lib/memory.ts', 'lib/post.ts', 'lib/rig/renderer.ts', 'lib/vault-sync.ts'])
+    // не ждут ответа: отметка визита и «я дома» (lib/memory.ts), файлы впрок (lib/offline-files.ts); файлы кота — статика, пока
+    // их нет, стоит постер; у сейфа свой срок
+    expect(having(client, /(?<![\w.])fetch\(/)).toEqual(['components/mascot-doll.tsx', 'components/visit-beacon.tsx', 'lib/memory.ts', 'lib/offline-files.ts', 'lib/post.ts', 'lib/rig/renderer.ts', 'lib/vault-sync.ts'])
     expect(code('lib/memory.ts').match(/(?<![\w.])fetch\(/g)).toHaveLength(1)
     expect(code('lib/vault-sync.ts')).toMatch(/AbortSignal\.timeout/)
   })
@@ -102,4 +123,17 @@ describe('одно правило — одно место в коде', () => {
     expect(places.length).toBeGreaterThan(1)
     expect(places.filter((f) => !/botCalls\(|canCall|\.calls\b|state\.active \?/.test(code(f)))).toEqual([])
   })
+})
+
+describe('слова для человека подходят любому человеку, а не только мужчине', () => {
+  // кнопки «Сделал», «Начал, но не закончил», «Готов начать» утвердил владелец (29.12): это слова самого человека, без «ты»
+  const said = [...screens, ...readdirSync(join(root, 'content')).filter((f) => /\.(?:ts|json)$/.test(f)).map((f) => join('content', f)), ...['stuck-steps', 'scripted-companion', 'onboarding', 'sdvg', 'midway', 'tg/bot'].map((f) => `lib/${f}.ts`)]
+  const male = /(?<!\p{L})(?:ты(?:\s+\p{L}+){0,2}\s+\p{L}*(?:[аеёиоуыя]л|лся|[её]кся|[её]гся)(?![\p{L}(])|(?:можно|проверить|поставить|сделать)\s+(?:\p{L}+\s+)?самому(?!\p{L}))/giu
+  const found = (f: string) => [...code(f).matchAll(male)].map((m) => `${f}: ${m[0]}`)
+  it('правило находит то, что ищет', () => {
+    const hits = (t: string) => [...t.matchAll(male)].length
+    for (const t of ['Ты начал. Дальше сам', 'ты тогда взялся за дело', 'какими ты их оставил', 'можно проверить самому', 'Ты сам ответил: «да»']) expect(hits(t), t).toBe(1)
+    for (const t of ['Ты начал(а). Это самое трудное', 'Рад тебя видеть', 'ты и начинаешь', 'Разломал на 8 шагов']) expect(hits(t), t).toBe(0)
+  })
+  it('ни на экранах, ни в ответах кота, ни в боте', () => expect(said.flatMap(found)).toEqual([]))
 })

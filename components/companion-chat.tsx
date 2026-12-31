@@ -1,25 +1,15 @@
 'use client'
 
-import '@/lib/zod-jitless' // первым — см. файл
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { useRouter } from 'next/navigation'
-import { useChat } from '@ai-sdk/react'
-import { DefaultChatTransport, lastAssistantMessageIsCompleteWithToolCalls } from 'ai'
-import { AnimatePresence, motion, motionValue, useReducedMotion, type MotionValue } from 'motion/react'
-import { Button } from '@/components/ui/button'
-import {
-  ArrowDown,
-  ArrowRight,
-  CalendarCheck,
-  Check,
-  Play,
-  Sparkles,
-  Sprout,
-} from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { motionValue, type MotionValue } from 'motion/react'
+import { DragLater } from '@/components/drag-later'
+import { AnimatePresence, motion, useReducedMotion } from '@/components/moving'
+import { ArrowDown, ArrowRight } from 'lucide-react'
 import { ChatComposer } from '@/components/chat-composer'
 import { hapticStart } from '@/lib/haptics'
 import { PullToStretch } from '@/components/pull-to-stretch'
-import { ChatBubble, BubbleTail, type Reaction } from '@/components/chat-bubble'
+import { BubbleTail, type Reaction } from '@/components/chat-bubble'
+import { ChatRow } from '@/components/chat-row'
 import { EmphasisText } from '@/components/emphasis-text'
 import { SPRING_ITEM, SPRING_SNAPPY } from '@/lib/motion'
 import Link from 'next/link'
@@ -41,30 +31,29 @@ import {
   type MemoryContext,
 } from '@/lib/memory'
 import { planDate } from '@/lib/when'
-import { focusHref } from '@/lib/deals'
 import { loadSimplePlan } from '@/lib/simple-plan-load'
+import { askCat, askOf, isAlone, leftAlone, memoOf, wakeCat } from '@/lib/cat-line'
+import type { StartCard } from '@/lib/start-card'
+import { inTelegram } from '@/lib/tg-webapp'
 import { buildSuggestions } from '@/lib/chat-chips'
 import { fitMessages } from '@/lib/chat-fit'
 import { plainText } from '@/lib/emphasis'
-import { CARE, callsIn } from '@/lib/care-lines'
 import { atTouch, lazyCode } from '@/lib/lazy-part'
 import { post, streamed } from '@/lib/post'
 import { plain, soon } from '@/lib/words'
-import { CallButtons } from '@/components/call-buttons'
 import { archiveMessages, searchArchive } from '@/lib/chat-archive'
 import { RECALL_NONE, rawRecall } from '@/lib/ai/memory/recall-text'
 import { afterSummary, peekSummary, summaryDue, syncSummary } from '@/lib/chat-summary'
 import { botCalls, peekTgState, refreshTgState } from '@/lib/tg-link'
-import { TgRemind } from '@/components/tg-remind'
 import { enforceExplicitMemory, hiddenFromModel, pendingUserTurns, purgeForgottenChips, REVIEW_EVERY_TURNS, syncMemory } from '@/lib/memory-sync'
 import { factKey } from '@/lib/ai/memory/fact-key'
 
 const MEMORY_IDLE_MS = 90_000
 /** ни сети, ни правил: слова человека уже в переписке, терять нечего */
 const NO_LINK = 'Связь пропала. Я рядом, а твои слова уже *здесь*. Напиши ещё раз, когда сеть вернётся.'
-import { TOOL_REFUSED, memoryInput, recallInput, rememberFactInput, savePlanInput, startFocusInput, tools } from '@/lib/ai/tools/catalog'
+import { TOOL_DONE, TOOL_REFUSED, coerceToolInput, readTool } from '@/lib/ai/tools/device'
 import { toFactOp } from '@/lib/ai/memory/policy'
-import { coerceToolInput } from '@/lib/ai/tools/registry'
+import { useChatClient } from '@/hooks/use-chat-client'
 import { useClientMount } from '@/hooks/use-client-mount'
 import type { UIMessage } from 'ai'
 
@@ -79,10 +68,11 @@ function ownAnswer(said: string, before = ''): string | null {
   if (!talk) return plain.careOf(said)?.line ?? null
   return talk.helpNow(said, before)?.line ?? talk.aboutReminders(said, botCalls())?.text ?? null
 }
-/** дорога до сервера — одна на всё время экрана */
-const useTransport = (options: ConstructorParameters<typeof DefaultChatTransport>[0]) => useState(() => new DefaultChatTransport(options))[0]
 /** слова самого человека: без цитаты, на которую он отвечает */
 const ownWords = (m?: UIMessage) => (m?.parts ?? []).map((p) => (p.type === 'text' ? p.text : '')).join(' ').replace(/^> .*\n\n/, '')
+/** часть ответа, которую рисует карточка инструмента, — как если бы её прислала модель */
+const shown = (name: 'startFocus' | 'memory', input: object) =>
+  ({ type: `tool-${name}`, toolCallId: `scripted-${name}-${Date.now()}`, state: 'output-available', input, output: TOOL_DONE[name] }) as UIMessage['parts'][number]
 
 type CompanionChatProps = {
   mode: 'companion' | 'focus'
@@ -149,7 +139,6 @@ export function CompanionChat({
   onPullRefresh,
   holdFeed = false,
 }: CompanionChatProps) {
-  const router = useRouter()
   // Переход по табу (не гидратация): память и переписка читаются сразу — лента приходит готовой в первом кадре,
   // без прыжка на высоту восстановленной истории (hooks/use-client-mount.ts)
   const clientMount = useClientMount()
@@ -210,20 +199,17 @@ export function CompanionChat({
     return () => document.removeEventListener('visibilitychange', onBack)
   }, [])
 
-  const transport = useTransport({
+  const { messages, sendMessage, status, addToolOutput, setMessages, regenerate, stop } = useChatClient({
+    messages: boot?.chat,
     api: '/api/companion',
     fetch: streamed,
-    body: () => {
-      const memory = memoryRef.current
-      sentFactIdsRef.current = memory?.factIds ?? []
-      // id фактов — внутренняя связь устройства, серверу и модели не нужна
-      // напоминания в боте подключены и включены — кот вправе сказать «напишу в Telegram»
-      const tg = peekTgState()
-      return { mode, memory: memory && memoryForRequest(memory), clientHour: new Date().getHours(), reminders: tg.linked && tg.active ? 'on' : 'off' }
-    },
     // На сервер — только последние 30 реплик (столько же хранится): в длинном разговоре полная история
     // упиралась бы в потолок тела запроса (lib/api-guard.ts), и ИИ молча уходил бы в скрипт до перезагрузки
-    prepareSendMessagesRequest: ({ id, messages: all, body, trigger, messageId }) => {
+    body: ({ id, messages: all, trigger, messageId }) => {
+      const memory = memoryRef.current
+      sentFactIdsRef.current = memory?.factIds ?? []
+      // напоминания в боте подключены и включены — кот вправе сказать «напишу в Telegram»
+      const tg = peekTgState()
       const lastUser = [...all].reverse().find((m) => m.role === 'user')
       lastUserTextRef.current = lastUser?.parts.map((p) => (p.type === 'text' ? p.text : '')).join(' ') ?? ''
       // реплика отправлена в этой сессии: только такие просьбы «запомни / забудь» исполняются правилом без модели
@@ -233,83 +219,40 @@ export function CompanionChat({
       // старая часть разговора идёт конспектом, дословно — только реплики после него (lib/chat-summary.ts)
       const summary = peekSummary()
       return {
-        body: {
-          ...body,
-          id,
-          messages: fitMessages(afterSummary(all, summary).filter((m) => !hidden.has(m.id)).slice(-30)),
-          summary: summary && summary.lines.length > 0 ? { lines: summary.lines, madeOn: summary.at.slice(0, 10) } : undefined,
-          trigger,
-          messageId,
-        },
+        mode,
+        // id фактов — внутренняя связь устройства, серверу и модели не нужна
+        memory: memory && memoryForRequest(memory),
+        clientHour: new Date().getHours(),
+        reminders: tg.linked && tg.active ? 'on' : 'off',
+        id,
+        messages: fitMessages(afterSummary(all, summary).filter((m) => !hidden.has(m.id)).slice(-30)),
+        summary: summary && summary.lines.length > 0 ? { lines: summary.lines, madeOn: summary.at.slice(0, 10) } : undefined,
+        trigger,
+        messageId,
       }
     },
-  })
-  const { messages, sendMessage, status, addToolOutput, setMessages, regenerate, stop } = useChat({
-    ...(boot && boot.chat.length > 0 ? { messages: boot.chat } : {}),
-    transport,
-    sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithToolCalls,
     // Graceful degradation: LLM недоступен (нет ключа, лимит, сеть) —
     // напарник отвечает скриптовым мозгом из своей памяти. Никогда не молчит.
     async onError() {
-      // «меня укусила собака»: шаги на эту минуту лежат в куске простых планов, он уже скачан в простое (lib/simple-plan-load.ts)
-      const [, urgent] = await Promise.all([soon(getTalk), soon(loadSimplePlan).then((m) => m?.urgentPlan)])
-      setMessages((prev) => {
-        const lastUser = [...prev].reverse().find((m) => m.role === 'user')
-        const userText =
-          lastUser?.parts
-            .filter((p) => p.type === 'text')
-            .map((p) => (p.type === 'text' ? p.text : ''))
-            .join(' ') ?? ''
-        // беду обвязка смотрит по двум последним репликам («не хочу» / «жить»): заготовка — так же, одной проверкой на
-        // весь продукт (lib/care.ts)
-        const lastTwo = prev
-          .filter((m) => m.role === 'user')
-          .slice(-2)
-          .map((m) => m.parts.map((p) => (p.type === 'text' ? p.text : '')).join(' '))
-        const care = (talk ?? plain).careOf(userText) ?? (talk?.checkInput(lastTwo).crisis ? CARE.life : null)
-        const reply = care ? { text: care.line } : talk ? talk.scriptedReply(userText, memoryRef.current, new Date().getHours(), botCalls(), urgent) : { text: NO_LINK }
-
-        const parts: (typeof prev)[number]['parts'] = [{ type: 'text', text: reply.text }]
-        if ('startStep' in reply && reply.startStep) {
-          parts.push({
-            type: 'tool-startFocus',
-            toolCallId: `scripted-${Date.now()}`,
-            state: 'output-available',
-            input: { firstStep: reply.startStep, minutes: reply.minutes ?? 15 },
-            output: 'Кнопка «Начинаю» показана в чате.',
-          } as (typeof prev)[number]['parts'][number])
-        }
-
-        // Убираем возможный пустой/оборванный ответ ассистента после ошибки
-        const cleaned =
-          prev.length > 0 && prev[prev.length - 1].role === 'assistant'
-            ? prev.slice(0, -1)
-            : prev
-
-        return [
-          ...cleaned,
-          { id: `scripted-${Date.now()}`, role: 'assistant' as const, parts },
-        ]
-      })
+      // следующую реплику нейросеть, похоже, тоже не возьмёт: пять минут кот отвечает сам, без ожидания (lib/cat-line.ts)
+      leftAlone()
+      await onMyOwn()
     },
-    async onToolCall({ toolCall }) {
+    onToolCall(toolCall) {
       if (toolCall.dynamic) return
 
-      // Устройство — последний исполнитель инструмента, значит проверяет и оно, той же схемой, что сервер
-      // (lib/ai/tools/catalog.ts; security-ai.md R5, «complete mediation»). Ответ инструменту даётся ВСЕГДА — иначе
-      // чат ждал бы его вечно: принято → текст из каталога, не прошло схему или не записалось → отказ.
+      // Устройство — последний исполнитель инструмента, значит проверяет и оно, теми же правилами, что сервер
+      // (lib/ai/tools/device.ts; security-ai.md R5, «complete mediation»). Ответ инструменту даётся ВСЕГДА — иначе
+      // чат ждал бы его вечно: принято → текст из каталога, не прошло проверку или не записалось → отказ.
       const name = toolCall.toolName
-      const done = (ok: boolean) =>
-        void addToolOutput({
-          tool: name as 'savePlan' | 'memory' | 'startFocus' | 'recall',
-          toolCallId: toolCall.toolCallId,
-          output: ok ? (tools.get(name)?.clientResult ?? TOOL_REFUSED) : TOOL_REFUSED,
-        })
+      const answer = (output: string) => void addToolOutput({ toolCallId: toolCall.toolCallId, output })
+      const done = (ok: boolean) => answer((ok && TOOL_DONE[name as keyof typeof TOOL_DONE]) || TOOL_REFUSED)
+      const input = coerceToolInput(toolCall.input)
 
       if (name === 'savePlan') {
-        const parsed = savePlanInput.safeParse(coerceToolInput(toolCall.input))
-        if (!parsed.success) return done(false)
-        const { task, firstStep, startTime } = parsed.data
+        const plan = readTool.savePlan(input)
+        if (!plan) return done(false)
+        const { task, firstStep, startTime } = plan
         // «напомни сегодня в шесть» — модель могла оставить от этого только «18:00»: день берём из слов человека (№2)
         const said = lastUserTextRef.current
         soon(getTalk)
@@ -327,9 +270,9 @@ export function CompanionChat({
       } else if (name === 'memory') {
         // схема ещё раз проверяет содержание (здоровье, контакты, «указания коту»), toFactOp — номер факта и
         // просьбу «забудь»: устройство — хозяин своей памяти и последний, кто решает, что в неё попадёт
-        const parsed = memoryInput.safeParse(coerceToolInput(toolCall.input))
-        if (!parsed.success) return done(false)
-        const op = toFactOp(parsed.data, {
+        const asked = readTool.memory(input)
+        if (!asked) return done(false)
+        const op = toFactOp(asked, {
           refs: sentFactIdsRef.current,
           lastUserText: lastUserTextRef.current,
           textOf: (id) => peekAllFacts().find((f) => f.id === id)?.text,
@@ -348,16 +291,15 @@ export function CompanionChat({
           .catch(() => done(false))
       } else if (name === 'startFocus') {
         // Карточку с кнопкой рисует разметка ниже; здесь — проверка и подтверждение
-        done(startFocusInput.safeParse(coerceToolInput(toolCall.input)).success)
+        done(readTool.startFocus(input) !== null)
       } else if (name === 'recall') {
         // Вспоминание (lib/chat-archive.ts): поиск — здесь, в архиве устройства; сжатие — /api/recall. Ответ
         // уходит модели как данные (web.ts clientOutputAsData)
-        const parsed = recallInput.safeParse(coerceToolInput(toolCall.input))
-        if (!parsed.success) return done(false)
-        const answer = (output: string) => void addToolOutput({ tool: 'recall', toolCallId: toolCall.toolCallId, output })
-        const episodes = searchArchive(parsed.data.query, new Set(messagesRef.current.map((m) => m.id)))
+        const query = readTool.recall(input)?.query
+        if (!query) return done(false)
+        const episodes = searchArchive(query, new Set(messagesRef.current.map((m) => m.id)))
         if (episodes.length === 0) return answer(RECALL_NONE)
-        void post<{ summary?: unknown }>('/api/recall', { query: parsed.data.query, episodes: episodes.map(({ at, lines }) => ({ at, lines })) }, { ms: 12_000 }).then((d) =>
+        void post<{ summary?: unknown }>('/api/recall', { query, episodes: episodes.map(({ at, lines }) => ({ at, lines })) }, { ms: 12_000 }).then((d) =>
           answer(typeof d?.summary === 'string' ? d.summary : rawRecall(episodes)),
         )
       }
@@ -391,6 +333,51 @@ export function CompanionChat({
       goneRef.current = true
     }
   }, [])
+  // отвечать, похоже, коту самому: база и правила просыпаются, пока человек пишет
+  useEffect(() => (isAlone() ? atTouch(() => (wakeCat(), Promise.resolve(true))) : undefined), [])
+
+  /**
+   * Кот отвечает сам: нейросеть реплику не взяла или её сейчас нет. Понимает и знает всё мозг в телефоне (lib/cat-line.ts), беду он
+   * смотрит первой. Не ответил и он — простые ответы (lib/talk.ts); нет и их — слова человека уже в переписке, терять нечего
+   */
+  async function onMyOwn() {
+    setHeld(true)
+    // самая свежая переписка: отказ бывает раньше, чем экран перерисовался с новой репликой
+    let list: readonly UIMessage[] = []
+    setMessages((prev) => ((list = prev), prev))
+    const at = list.findLastIndex((m) => m.role === 'user')
+    const asked = list[at]
+    if (!asked) return setHeld(false)
+    const said = ownWords(asked)
+    const hidden = hiddenFromModel(list)
+    const turns = list.slice(0, at).filter((m) => !hidden.has(m.id)).map((m) => ({ who: m.role === 'user' ? ('user' as const) : ('cat' as const), text: ownWords(m) }))
+    const [cat, urgent] = await Promise.all([
+      askCat(askOf(said, turns, memoOf(memoryRef.current), { place: inTelegram() ? 'tg' : 'site', calls: botCalls() })),
+      soon(getTalk).then(() => soon(loadSimplePlan)).then((m) => m?.urgentPlan),
+    ])
+    if (goneRef.current) return
+    const care = (talk ?? plain).careOf(said) ?? talk?.helpNow(said, turns.findLast((t) => t.who === 'user')?.text) ?? null
+    const reply = care ? { text: care.line } : (cat ?? (talk ? talk.scriptedReply(said, memoryRef.current, new Date().getHours(), botCalls(), urgent) : { text: NO_LINK }))
+    const parts: UIMessage['parts'] = [{ type: 'text', text: reply.text }]
+    if ('remember' in reply && reply.remember) {
+      const [kept] = await applyMemoryOps([{ op: 'add', ...reply.remember, evidence: said.slice(0, 80), source: 'explicit' }])
+      if (kept?.ok || kept?.reason === 'duplicate') parts.push(shown('memory', { op: 'add', ...reply.remember }))
+      else parts[0] = { type: 'text', text: 'Не записалось: на телефоне кончилось *место*. Попробуй ещё раз чуть позже.' }
+      memoryRef.current = await buildMemoryContext()
+    }
+    if ('startStep' in reply && reply.startStep) {
+      const { startStep, minutes, deal } = reply
+      const steps = 'steps' in reply ? reply.steps : undefined
+      parts.push(shown('startFocus', { firstStep: startStep, minutes: minutes ?? 15, ...(deal ? { deal: { title: deal, ...(steps?.length ? { steps } : {}) } } : {}) } satisfies StartCard))
+    }
+    setHeld(false)
+    setMessages((prev) => {
+      // пока кот думал, сказано другое (о беде — её ответ с кнопкой звонка уже стоит): старый ответ не нужен
+      if (prev.findLast((m) => m.role === 'user')?.id !== asked.id) return prev
+      // пустой или оборванный ответ модели после ошибки убираем
+      return [...prev.slice(0, prev.findLastIndex((m) => m.role === 'user') + 1), { id: `scripted-${Date.now()}`, role: 'assistant' as const, parts }]
+    })
+  }
   /** правила приехали, или ждать их больше незачем; false — человек ушёл с экрана */
   async function rulesHere(): Promise<boolean> {
     setHeld(true)
@@ -414,8 +401,11 @@ export function CompanionChat({
     void rulesHere().then((here) => {
       if (!here) return
       const own = ownAnswer(ownWords(last), ownWords(list.filter((m) => m.role === 'user').at(-2)))
-      if (own === null) void regenerate()
-      else setMessages((prev) => [...prev, scripted(own)])
+      if (own === null) {
+        if (!isAlone()) return void regenerate()
+        sentUserIdsRef.current.add(last.id)
+        void onMyOwn()
+      } else setMessages((prev) => [...prev, scripted(own)])
     })
   }
 
@@ -614,7 +604,13 @@ export function CompanionChat({
       if (list.some((m) => m.id === mine.id) && list.at(-1)?.id !== mine.id) return
     }
     const own = ownAnswer(said, before)
-    if (own === null) return void (early ? regenerate() : sendMessage({ text }))
+    if (own === null) {
+      if (!isAlone()) return void (early ? regenerate() : sendMessage({ text }))
+      // нейросети сейчас нет: ждать отказа незачем, кот отвечает сразу. Просьбы «забудь …» исполняются и так
+      sentUserIdsRef.current.add(mine.id)
+      if (!early) setMessages((prev) => [...prev, mine])
+      return void onMyOwn()
+    }
     if (status === 'submitted' || status === 'streaming') await stop()
     setMessages((prev) => [...prev, ...(early ? [] : [mine]), scripted(own)])
   }
@@ -808,6 +804,19 @@ export function CompanionChat({
 
   // #11 · Реакции на реплику. Ключ — `${messageId}-${partIndex}`.
   const [reactions, setReactions] = useState<Record<string, Reaction>>({})
+  // Постоянные функции: реплика с memo (components/chat-row.tsx) не перерисовывается из-за новой ссылки
+  const onReact = useCallback((key: string, r: Reaction | null) => {
+    setReactions((prev) => {
+      const next = { ...prev }
+      if (r) next[key] = r
+      else delete next[key]
+      return next
+    })
+  }, [])
+  const rowRef = useCallback((id: string, node: HTMLDivElement | null) => {
+    if (node) rowsRef.current.set(id, node)
+    else rowsRef.current.delete(id)
+  }, [])
 
   // #12 · Цитата: что именно отвечаем. Живёт до отправки или отмены.
   const [replyTo, setReplyTo] = useState<{ text: string; isUser: boolean } | null>(null)
@@ -883,14 +892,8 @@ export function CompanionChat({
           пятном. Статично (Operate-поверхность, без анимации), в DOM ДО
           скролл-контейнера — оба слоя static/auto, порядок в разметке сам
           кладёт пятно позади содержимого без единого z-index. */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute left-1/2 top-0 h-72 w-72 -translate-x-1/2 -translate-y-1/4 rounded-full opacity-80 blur-3xl sm:h-80 sm:w-80"
-        style={{
-          background:
-            'radial-gradient(ellipse at center, oklch(0.72 0.17 55 / 0.2) 0%, transparent 70%)',
-        }}
-      />
+      <div aria-hidden="true" className="chat-hearth pointer-events-none absolute inset-0 opacity-80" />
+      <DragLater />
       {/* #23 · Кот потягивается при pull-to-refresh. Рендерим только там, где
           наверху ленты реально есть что обновлять (передан onPullRefresh):
           жест без результата хуже, чем отсутствие жеста. */}
@@ -1038,222 +1041,22 @@ export function CompanionChat({
             if (showTimestamp) lastShown.clock = clockLabel
 
             return (
-            <div
-              key={message.id}
-              // Узел нужен для замера глубины (#13): реф-колбэк, а не querySelector
-              ref={(node) => {
-                if (node) rowsRef.current.set(message.id, node)
-                else rowsRef.current.delete(message.id)
-              }}
-              className="flex flex-col gap-2"
-            >
-              {showDayDivider && (
-                <div className="my-1 flex items-center justify-center">
-                  {/* Был плоский bg-white/5 — единственный элемент во всей
-                      переписке без .glass-материала, который несёт
-                      буквально всё остальное здесь (реплики, чипы, цитата
-                      ответа). Разделитель дня выглядел вклеенным из другого
-                      компонента. */}
-                  <span className="glass rounded-full px-3 py-1 font-mono text-xs uppercase tracking-widest text-muted-foreground">
-                    {formatDayLabel(thisTime)}
-                  </span>
-                </div>
-              )}
-              <div
-                className={`flex flex-col gap-2 ${isFirstOfGroup ? '' : '-mt-2'} ${
-                  isUser ? 'items-end' : 'items-start'
-                }`}
-              >
-              {message.parts.map((part, i) => {
-                if (part.type === 'text') {
-                  // под проверенным ответом о беде — кнопки звонка: и у модели, и без неё, и у старых сообщений
-                  const calls = isUser ? [] : callsIn(part.text)
-                  return (
-                    <Fragment key={i}>
-                    <motion.div
-                      className="flex w-full items-start gap-2"
-                      // Нюанс «своей стороны» (iMessage/Telegram): реплика
-                      // едва подъезжает СО СТОРОНЫ своего отправителя (8px —
-                      // в пределах 4-8px нормы для входа элемента, не рывок),
-                      // а не одинаково всплывает снизу вне зависимости от
-                      // того, чья это реплика.
-                      // сохранённые реплики стоят сразу, въезжает только новая (storedIds выше)
-                      initial={
-                        storedIds.has(message.id)
-                          ? false
-                          : reduceMotion
-                            ? { opacity: 0 }
-                            : { opacity: 0, y: 10, scale: isUser ? 0.97 : 0.9, x: isUser ? 8 : -8 }
-                      }
-                      animate={{ opacity: 1, y: 0, scale: 1, x: 0 }}
-                      // Пришедшая реплика бота стартует ниже по scale и оседает
-                      // мягче (ниже stiffness/damping) — читается как «слегка
-                      // расширяется», в отличие от короткого щелчка своей же
-                      // отправленной реплики (SPRING_SNAPPY без изменений).
-                      transition={
-                        reduceMotion
-                          ? { duration: 0.15 }
-                          : {
-                              ...SPRING_SNAPPY,
-                              scale: isUser
-                                ? SPRING_SNAPPY
-                                : { type: 'spring', stiffness: 220, damping: 16 },
-                            }
-                      }
-                    >
-                      {/* аватарки кота у реплик нет (владелец 19.11, как в Telegram): кто говорит, видно по стороне и цвету */}
-                      {/* Материал реплики вынесен в ChatBubble: там живут
-                          SVG-хвостик (#10), глубина по скроллу (#13), реакции
-                          долгим нажатием (#11) и swipe-to-reply (#12). */}
-                      <ChatBubble
-                        text={part.text}
-                        isUser={isUser}
-                        isFirstOfGroup={isFirstOfGroup}
-                        depth={depthOf(message.id)}
-                        reaction={reactions[`${message.id}-${i}`] ?? null}
-                        onReact={(r) =>
-                          setReactions((prev) => {
-                            const key = `${message.id}-${i}`
-                            const next = { ...prev }
-                            if (r) next[key] = r
-                            else delete next[key]
-                            return next
-                          })
-                        }
-                        onReply={() => setReplyTo({ text: part.text, isUser })}
-                        reduceMotion={!!reduceMotion}
-                      />
-                    </motion.div>
-                    <CallButtons calls={calls} small className="mt-1 max-w-[85%]" />
-                    </Fragment>
-                  )
-                }
-
-                if (part.type === 'tool-savePlan' && part.state === 'output-available') {
-                  const plan = part.input as {
-                    task: string
-                    firstStep: string
-                    startTime?: string
-                  }
-                  return (
-                    <div
-                      key={i}
-                      className="chat-bubble-cat flex max-w-[85%] flex-col gap-1 rounded-2xl px-4 py-3"
-                    >
-                      <span className="flex items-center gap-1.5 font-mono text-xs uppercase tracking-widest text-primary">
-                        <CalendarCheck className="size-3.5" aria-hidden="true" />
-                        план положен
-                      </span>
-                      <span className="text-sm font-semibold">{plan.task}</span>
-                      <span className="text-sm leading-relaxed text-muted-foreground">
-                        Первый шаг: {plan.firstStep}
-                        {plan.startTime ? ` — ${plan.startTime}` : ''}
-                      </span>
-                      <TgRemind plan={plan} current={message.id === lastPlanMessageId} />
-                    </div>
-                  )
-                }
-
-                if (part.type === 'tool-startFocus' && part.state === 'output-available') {
-                  const { firstStep, minutes } = part.input as {
-                    firstStep: string
-                    minutes?: number
-                  }
-                  const d = minutes && [15, 25, 45].includes(minutes) ? minutes : 15
-                  return (
-                    <div
-                      key={i}
-                      className="glass start-card-breathe flex max-w-[85%] flex-col gap-2 rounded-2xl px-4 py-3"
-                      style={{ '--glass-border': 'color-mix(in oklab, var(--primary) 45%, transparent)' } as CSSProperties}
-                    >
-                      <span className="font-mono text-xs uppercase tracking-widest text-primary">
-                        готов к старту · {d} мин
-                      </span>
-                      <span className="text-sm font-semibold">{firstStep}</span>
-                      <Button
-                        size="sm"
-                        className="cta-sheen h-11 gap-1.5 font-semibold"
-                        onClick={() =>
-                          router.push(focusHref(firstStep, { d }))
-                        }
-                      >
-                        <Play className="size-3.5" aria-hidden="true" />
-                        Начинаю
-                      </Button>
-                      {/* Связка «нажал → выросло» видна и внутри самого
-                          диалога, не только в карточке вехи наверху экрана —
-                          та же механика упомянута там, где реально жмут. */}
-                      <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                        <Sprout className="size-3.5 shrink-0 text-primary/70" aria-hidden="true" />
-                        этот старт вырастит что-то на острове
-                      </span>
-                    </div>
-                  )
-                }
-
-                if (part.type === 'tool-memory' && part.state === 'output-available' && part.output !== TOOL_REFUSED) {
-                  const m = memoryInput.safeParse(coerceToolInput(part.input))
-                  if (!m.success) return null
-                  const label =
-                    m.data.op === 'forgetAll' ? 'забыл всё' : m.data.op === 'forget' ? 'забыл' : `запомнил: ${m.data.text}`
-                  return (
-                    <span
-                      key={i}
-                      className="flex items-center gap-1.5 font-mono text-xs uppercase tracking-widest text-muted-foreground"
-                    >
-                      <Sparkles className="size-3" aria-hidden="true" />
-                      {label}
-                    </span>
-                  )
-                }
-
-                // прежний инструмент (до 12.11): старые разговоры на устройстве показывают свои чипы как раньше
-                if (part.type === 'tool-rememberFact' && part.state === 'output-available') {
-                  const parsedFact = rememberFactInput.safeParse(part.input)
-                  if (!parsedFact.success) return null
-                  const { fact } = parsedFact.data
-                  return (
-                    <span
-                      key={i}
-                      className="flex items-center gap-1.5 font-mono text-xs uppercase tracking-widest text-muted-foreground"
-                    >
-                      <Sparkles className="size-3" aria-hidden="true" />
-                      запомнил: {fact}
-                    </span>
-                  )
-                }
-
-                return null
-              })}
-              {/* Таймстемп — раз на группу (у последней реплики), а не на
-                  каждую: как в реальных мессенджерах, не как лог событий.
-                  Галочка — только у своих и только когда реплика ушла
-                  (не во время стриминга: секунду назад это было бы ложью). */}
-              {showTimestamp && (
-                // text-muted-foreground БЕЗ доп. /70: сам токен уже даёт
-                // 6.63:1 на фоне сцены (замерено попиксельно через canvas),
-                // а «/70» поверх него утапливал 12px-текст до 3.81:1 — ниже
-                // порога 4.5:1 для обычного текста (WCAG 1.4.3; исключение
-                // 3:1 тут не действует, это не крупный текст). Приглушение
-                // уже заложено в самом токене, второй слой альфы его просто
-                // проваливал.
-                <span
-                  className={`flex items-center gap-1 px-1 font-mono text-xs text-muted-foreground ${
-                    isUser ? 'justify-end' : 'justify-start'
-                  }`}
-                >
-                  {clockLabel}
-                  {/* text-primary: галочка «доставлено» — акцентный сигнал
-                      подтверждения (тот же приём, что синие галочки в
-                      мессенджерах), не просто ещё один серый символ рядом
-                      с временем */}
-                  {isUser && status !== 'streaming' && status !== 'submitted' && (
-                    <Check className="size-3 text-primary" aria-hidden="true" />
-                  )}
-                </span>
-              )}
-              </div>
-            </div>
+              <ChatRow
+                key={message.id}
+                message={message}
+                isFirstOfGroup={isFirstOfGroup}
+                day={showDayDivider ? formatDayLabel(thisTime) : null}
+                clock={showTimestamp ? clockLabel : null}
+                delivered={isUser && status !== 'streaming' && status !== 'submitted'}
+                stored={storedIds.has(message.id)}
+                currentPlan={message.id === lastPlanMessageId}
+                reactions={reactions}
+                depth={depthOf(message.id)}
+                reduceMotion={!!reduceMotion}
+                rowRef={rowRef}
+                onReact={onReact}
+                onReply={setReplyTo}
+              />
             )
           })}
           </>)}
@@ -1269,7 +1072,8 @@ export function CompanionChat({
               initial={{ opacity: 0, y: 6, scale: 0.97 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, scale: 0.9, transition: { duration: 0.15 } }}
-              transition={SPRING_SNAPPY}
+              // сам кот отвечает почти сразу: пузырь «печатает» на долю секунды только мелькал бы
+              transition={held ? { ...SPRING_SNAPPY, delay: 0.25 } : SPRING_SNAPPY}
             >
               {/* expression="focused", не reacting: reacting-кольцо семантически
                   означает «реплика только что пришла» (см. комментарий в

@@ -8,7 +8,7 @@ import { ArrowRight, Lightbulb, Trophy } from 'lucide-react'
  * У них сводку пишет ИИ после разговора с коучем; у нас карточки собираются из того, что человек только что сделал:
  *  - «Получилось» — шаг и сколько минут он на самом деле занял;
  *  - «Дальше» — следующий шаг того же дела (или время следующего раза);
- *  - «Понял» — человек выбирает сам одним тапом, кот отвечает выводом на следующий раз.
+ *  - «Вывод» — человек выбирает сам одним тапом, кот отвечает выводом на следующий раз.
  * Ничего не выдумывается: нет шага дальше — карточка так и говорит.
  */
 const INSIGHT: Record<string, string> = {
@@ -50,7 +50,7 @@ export function WinCards({
         <p className="line-clamp-4 text-[12.5px] font-bold leading-[1.25] [overflow-wrap:anywhere]">{next ?? 'Шагов в этом деле больше нет. Можно взять новое.'}</p>
       </article>
       <article className="win-card relative z-[3] -ml-2 flex min-h-[clamp(86px,calc((100dvh-var(--sat))*0.15-14px),104px)] flex-col gap-1.5 rounded-2xl p-2.5" style={{ ['--tilt' as string]: '-1.5deg', ['--hue' as string]: 320, ['--d' as string]: '180ms' }}>
-        <Tag icon={Lightbulb} label="Понял" />
+        <Tag icon={Lightbulb} label="Вывод" />
         <p className="text-[12.5px] font-bold leading-[1.25]">{howWas ? (finer && howWas === 'Тяжело' ? FINER : INSIGHT[howWas]) : 'Как было? Ответь ниже, запишу вывод.'}</p>
       </article>
       {/* ответ — отдельным рядом под карточками: три кнопки внутри карточки выходили по 26 px, пальцем не попасть */}

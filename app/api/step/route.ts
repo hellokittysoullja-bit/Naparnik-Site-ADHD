@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { oneStep } from '@/lib/ai/agents/one-step'
 import { newTurn } from '@/lib/ai/core/turn'
 import { handle, rateLimit, readJsonBody, sameOrigin } from '@/lib/api-guard'
-import { startOf } from '@/lib/break-task'
+import { startOf } from '@/lib/start-of'
 
 /** «Не могу начать»: один шаг по ситуации и делу (lib/ai/agents/one-step.ts). Без дела и без модели — свои ступени */
 export const maxDuration = 10

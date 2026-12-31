@@ -20,10 +20,11 @@
  * следующие — forwards, иначе поздняя перебивает раннюю ещё до своего старта.
  */
 
+import { asset } from '@/lib/asset-versions'
 import { celebrate, preloadConfetti } from './confetti'
 
-const PAW = '/mascot/reveal/paw.webp'
-const PRINT = '/mascot/reveal/print-cat.svg'
+const PAW = asset('/mascot/reveal/paw.webp')
+const PRINT = asset('/mascot/reveal/print-cat.svg')
 
 /** темп по стажу: первые разы — вся сцена, потом быстрее (привыкание, «Google приучил к долям секунды») */
 export function revealSpeed(nth: number) {
@@ -773,7 +774,7 @@ export function nextBreakCount(): number {
 
 /** Лапа и отпечаток — заранее, чтобы на первом ударе они уже были (оба файла крошечные: 20 КБ и 1 КБ) */
 export function preloadReveal() {
-  preloadConfetti('/mascot/reveal/print.webp') // конфетти красит силуэт лапы сам
+  preloadConfetti(asset('/mascot/reveal/print.webp')) // конфетти красит силуэт лапы сам
   const stamp = typeof window !== 'undefined' ? new Image() : null
   if (stamp) stamp.src = PRINT
   if (typeof window !== 'undefined') {

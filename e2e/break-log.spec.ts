@@ -40,14 +40,7 @@ test('полено: сцена идёт поверх Фокуса, тап — с
 })
 
 test('полено: сцена сама доходит до конца без касаний и становится короче с опытом', async ({ page }) => {
-  await page.goto(url)
-  await page.waitForSelector('[data-rv="playing"]')
-  await expect(page.locator('[data-rv="playing"]')).toHaveCount(0, { timeout: 4000 })
-  expect(await page.evaluate(() => localStorage.getItem('naparnik:breaks'))).toBe('1')
-  // двенадцатая разбивка — сцена вдвое быстрее первой
-  await page.evaluate(() => localStorage.setItem('naparnik:breaks', '11'))
   // длину сцены меряет сама страница: опрос expect идёт с шагом до 1 с, и его задержка попадала в замер
-  // (на GitHub выходило 1702–1796 мс при сцене ~1,2 с)
   await page.addInitScript(() => {
     const w = window as unknown as { __rv: { on?: number; off?: number } }
     w.__rv = {}
@@ -57,11 +50,18 @@ test('полено: сцена сама доходит до конца без к
       if (!on && w.__rv.on !== undefined && w.__rv.off === undefined) w.__rv.off = performance.now()
     }).observe(document, { childList: true, subtree: true, attributes: true })
   })
-  await page.goto(url)
-  await page.waitForSelector('[data-rv="playing"]')
-  await expect(page.locator('[data-rv="playing"]')).toHaveCount(0, { timeout: 4000 })
-  const rv = await page.evaluate(() => (window as unknown as { __rv: { on: number; off: number } }).__rv)
-  expect(rv.off - rv.on).toBeLessThan(1700)
+  const scene = async () => {
+    await page.goto(url)
+    await page.waitForSelector('[data-rv="playing"]')
+    await expect(page.locator('[data-rv="playing"]')).toHaveCount(0, { timeout: 5000 })
+    return page.evaluate(() => { const { on, off } = (window as unknown as { __rv: { on: number; off: number } }).__rv; return off - on })
+  }
+  const first = await scene()
+  expect(await page.evaluate(() => localStorage.getItem('naparnik:breaks'))).toBe('1')
+  // двенадцатая разбивка — сцена вдвое быстрее первой. Сравниваем с первой, а не с секундомером (30.12): предел в 1,7 с занятая
+  // машина проходила впритык и раз в двадцать запусков не проходила; отношение при процессоре ×4 слабее — не больше 0,62
+  await page.evaluate(() => localStorage.setItem('naparnik:breaks', '11'))
+  expect((await scene()) / first).toBeLessThan(0.8)
 })
 
 test('полено: при «уменьшить движение» сцены нет, шаги сразу', async ({ browser }) => {

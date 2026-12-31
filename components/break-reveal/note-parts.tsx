@@ -41,6 +41,27 @@ export function WoodWords({ text }: { text: string }) {
   )
 }
 
+/**
+ * Шаг на записке виден целиком (30.12). Место под него постоянное: кнопки и шаги под запиской не двигаются. Поэтому длинный шаг встаёт
+ * мельче, а не обрывается на второй строке — так было у четверти готовых планов, и дочитать шаг было негде.
+ * Размеры — .note-step в globals.css
+ */
+export function fitStep(el: HTMLElement | null) {
+  if (!el) return
+  const fit = () => {
+    for (const lines of ['2', '3', '3s', '4']) {
+      el.dataset.lines = lines
+      if (el.scrollHeight <= el.clientHeight + 1) return
+    }
+  }
+  fit()
+  // экран повернули или шрифт пришёл позже — считаем заново
+  const seen = new ResizeObserver(fit)
+  if (el.parentElement) seen.observe(el.parentElement)
+  void document.fonts?.ready.then(fit)
+  return () => seen.disconnect()
+}
+
 /** Убранство карточки-записки: петельки на трёх углах (четвёртый держит печать), печать-звезда «×N», лапки кота,
  *  мерцающие звёздочки. Только украшение — для диктора его нет */
 export function NoteDeco({ steps, follow = false, room }: { steps: number; /** с follow: на сколько px группа может опуститься; ниже — прячется (Фокус: под ней кнопки, при шаге в две строки места нет) */ room?: number; /** левые лапки и звёздочки идут за шагом: та же группа и те же расстояния, только ниже на столько, на сколько шаг ниже, чем в Фокусе (знакомство: над шагом подпись) */ follow?: boolean }) {
@@ -80,7 +101,7 @@ export function NoteDeco({ steps, follow = false, room }: { steps: number; /** �
       <span className="note-loop -bottom-[7px] -left-[7px] -scale-y-100">{loop}</span>
       <span className="note-loop -bottom-[7px] -right-[7px] -scale-100">{loop}</span>
       <span className="note-seal -right-[18px] -top-[20px]">
-        <span className="note-seal-star" />
+        <span className="note-seal-box"><span className="note-seal-star" /></span>
         <span className="relative">×{steps}</span>
       </span>
       <span style={{ top: 46 + shift }} className="note-paw right-[14px] rotate-[14deg]" />

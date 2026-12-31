@@ -147,7 +147,7 @@ test('финал: три карточки итога, «Когда следую�
   await page.getByRole('button', { name: 'Завтра утром' }).click()
   await expect(page.getByText('Договорились: завтра утром.')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Добавить в календарь' })).toBeVisible()
-  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('naparnik:plan') ?? 'null')?.startTime)).toBe('Завтра утром')
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('naparnik:plan') ?? '[]')[0]?.startTime)).toBe('Завтра утром')
 })
 
 test('«Дела»: строка раскладывается на дела, шаг отмечается с праздником, часть дня меняется', async ({ page }) => {

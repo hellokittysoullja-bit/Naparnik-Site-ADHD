@@ -448,6 +448,10 @@ describe('бот: оформление плана (владелец 22.11)', () 
     const want = { title: 'Помыть посуду', steps, done: 0 }
     expect(parsePlanMessage(plain(planText('Помыть посуду', steps)))).toEqual(want)
     expect(parsePlanMessage(plain(planText('Помыть посуду', steps, { minutes: [2, 10, 90], total: 102, at: '15:40' })))).toEqual(want)
+    // большой шаг и ожидание подписаны словами или днями: раньше «· 1 дн» оставалось внутри шага
+    const big = { title: 'Диплом', steps: ['Выбрать тему', 'Написать главы', 'Дождаться отзыва'], done: 0 }
+    expect(parsePlanMessage(plain(planText(big.title, big.steps, { minutes: [30, 2400, 1440], total: 3870, wait: 1440 })))).toEqual(big)
+    expect(planText(big.title, big.steps, { minutes: [30, 2400, 1440], total: 3870, wait: 1440 })).not.toMatch(/\d+ ч|управишься/)
     expect(parsePlanMessage('Шаг 2 из 3: «Помыть».')).toBeNull()
     // шкала переживает «Оценить время»; старый вид плана (до 13.12) тоже читается
     expect(parsePlanMessage(plain(planText('Помыть посуду', steps, undefined, 2)))?.done).toBe(2)

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Moving } from "@/components/moving";
 import { FirstRun } from "@/components/onboarding/first-run";
 import { preloadCatPoster, preloadFonts } from "@/lib/font-preload";
 import { ReturningRedirect } from "@/components/returning-redirect";
@@ -17,7 +18,9 @@ export default function StartPage() {
   return (
     <>
       <ReturningRedirect />
-      <FirstRun />
+      <Moving>
+        <FirstRun />
+      </Moving>
     </>
   );
 }

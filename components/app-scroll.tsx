@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation'
 import { asset } from '@/lib/asset-versions'
 import { hapticThreshold } from '@/lib/haptics'
 import { afterCat, whenIdle } from '@/lib/idle'
+import { lazyCode } from '@/lib/lazy-part'
 import { preloadSimplePlan } from '@/lib/simple-plan-load'
 
 /**
@@ -24,8 +25,9 @@ import { preloadSimplePlan } from '@/lib/simple-plan-load'
 const THRESHOLD = 72
 const MAX = 120
 const RESIST = 0.5
-/** открываются без сети всегда, даже если на них ещё не были: вкладки меню */
-const TABS = ['/app/session', '/app', '/app/deals', '/app/world']
+/** открываются без сети всегда, даже если на них ещё не были: вкладки меню, «Не могу начать» и переписка */
+const TABS = ['/app/session', '/app', '/app/deals', '/app/world', '/app/stuck', '/app/chat']
+const offlineCode = lazyCode(() => import('@/lib/offline-files'))
 
 function scrolledAncestor(el: Element | null, stop: Element): boolean {
   for (let n = el; n && n !== stop; n = n.parentElement) {
@@ -42,6 +44,7 @@ export function AppScroll({ children }: { children: React.ReactNode }) {
   const [refreshing, setRefreshing] = useState(false)
   const offRef = useRef(false)
   const refreshingRef = useRef(false)
+  const stored = useRef(false)
 
   // переход на другой экран — новый экран с самого верха (слой прокрутки общий на все экраны /app);
   // в переписке свой жест (pull-to-stretch), наш там выключен
@@ -153,14 +156,32 @@ export function AppScroll({ children }: { children: React.ReactNode }) {
     }
   }, [])
 
-  // Страницы экранов — в копии для работы без сети (public/sw.js): обновил в метро — таймер на месте. Воркер сам решает, что
-  // уже есть и свежее; экономия трафика — просьба не качать впрок
+  // Страницы экранов, их картинки и база готовых планов — на телефоне, для работы без сети (public/sw.js, lib/offline-files.ts):
+  // обновил в метро — таймер на месте, разломал дело — тот же план, что с сетью. Воркер сам решает, что уже есть и свежее;
+  // экономия трафика — просьба не качать впрок
   useEffect(() => {
     const thrifty = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData
-    if (!('serviceWorker' in navigator)) return
+    const later = (run: () => unknown) => whenIdle(() => void afterCat().then(run).catch(() => {}))
+    if (!('serviceWorker' in navigator)) {
+      if (!thrifty && !stored.current) later(() => offlineCode().then((m) => m.storeFiles(m.offlineFiles())))
+      stored.current = true
+      return
+    }
     const keep = [pathname, ...(thrifty ? [] : TABS)]
-    void navigator.serviceWorker.ready.then((r) => whenIdle(() => void afterCat().then(() => r.active?.postMessage({ keep })))).catch(() => {})
+    const files = () => (thrifty ? Promise.resolve([]) : offlineCode().then((m) => m.offlineFiles(), () => []))
+    void navigator.serviceWorker.ready.then((r) => later(async () => r.active?.postMessage({ keep, files: await files() }))).catch(() => {})
   }, [pathname])
+
+  // курсор в поле — база готовых планов на телефоне просыпается заранее: к «Раздробить» она отвечает сама (lib/pocket-base.ts)
+  useEffect(() => {
+    let off: (() => void) | undefined
+    let gone = false
+    whenIdle(() => void afterCat().then(offlineCode).then((m) => (gone ? undefined : void (off = m.wakeOnTyping()))).catch(() => {}))
+    return () => {
+      gone = true
+      off?.()
+    }
+  }, [])
 
   // клавиатура iPhone сдвигает видимую часть документа; после неё возвращаем на место — документ не прокручивается
   useEffect(() => {

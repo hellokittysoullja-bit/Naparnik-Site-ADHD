@@ -5,7 +5,9 @@
  *
  * Файл попадает в общий код страниц (его зовёт lib/memory.ts при сохранении плана), поэтому почти без зависимостей.
  */
-import { startOf } from '@/lib/break-task'
+import { startOf } from '@/lib/start-of'
+import { peekPlans } from '@/lib/memory'
+import { dayKey } from '@/lib/plan-when'
 import { post } from '@/lib/post'
 import { inTelegram } from '@/lib/tg-webapp'
 
@@ -77,6 +79,7 @@ export function refreshTgState(force = false): Promise<TgState> {
       if (!r) return s.state ?? OFF
       const state: TgState = { available: r.available === true, linked: r.linked === true, active: r.active === true }
       write({ ...read(), state, at: Date.now() })
+      if (state.linked && !s.state?.linked) void tellPlans()
       return state
     } finally {
       inFlight = null
@@ -114,7 +117,14 @@ export async function linkTgInApp(initData: string, plan: PlanForBot = {}): Prom
   if (!r?.token || r.linked !== true) return null
   const state: TgState = { available: true, linked: true, active: r.active === true }
   write({ token: r.token, state, at: Date.now() })
+  void tellPlans()
   return state
+}
+
+/** Только что связались: о договорённостях, сделанных раньше, бот не знает. Ближайшая — последней: её он считает главной */
+async function tellPlans() {
+  const today = dayKey()
+  for (const p of peekPlans().filter((x) => x.forDate >= today).reverse()) await pushPlanToTg(p)
 }
 
 export async function pushPlanToTg(plan: PlanForBot): Promise<void> {

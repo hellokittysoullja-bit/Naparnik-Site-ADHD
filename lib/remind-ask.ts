@@ -1,4 +1,5 @@
 import { corrected, runsIn, saysDay, saysHour, whenEnds } from './when'
+import { squash } from './stretch'
 
 /**
  * «Напомни завтра в 10 позвонить врачу» — просьба коту, а не дело (29.12, №165). Без ИИ кот писал «принял» и давал карточку
@@ -156,7 +157,8 @@ export const BUSY = [
 const BUSY_FIRST = new RegExp(`^(?:${BUSY})(?!\\p{L})\\s*[,.;!—–-]\\s*(?=\\p{L})`, 'iu')
 const BUSY_LAST = new RegExp(`\\s*[,.;!—–-]\\s*(?:а\\s+то\\s+)?(?:${BUSY})[\\s.!]*$`, 'iu')
 
-export function remindIn(text: string): RemindAsk | null {
+export function remindIn(long: string): RemindAsk | null {
+  const text = squash(long)
   const whole = text.trim().replace(BUSY_FIRST, '').replace(BUSY_LAST, '')
   // «не напоминай в 10, напомни в 12» — просьба начинается со второго
   const hush = hushIn(whole)
@@ -239,7 +241,9 @@ function cut(t: string, parts: { from: number; to: number }[]): string {
 
 /** «поставь таймер на 20 минут», «засеки 15 минут»: отсчёт по минутам, а не зов в назначенный час */
 const TIMER = /(?<!\p{L})(?:(?:(?:по)?став(?:ь|ишь)|включи|заведи|запусти|сделай|нужен|давай|можно)(?:те|шь)?(?:\s+(?:мне|нам|пожалуйста|плиз|на))*\s+таймер\p{L}*|засеки(?:те)?(?!\p{L})|^\s*таймер(?=\s*$|\s+(?:на\s+)?\d))/iu
-export const timerIn = (text: string): boolean => TIMER.test(text)
+/** «зачем нужен таймер», «на кой мне твой таймер» — вопрос о нём, а не просьба засечь */
+const TIMER_WHY = /(?<!\p{L})(?:зачем|почему|нафиг\p{L}*|нахрен\p{L}*|на\s+(?:кой|фига|хрена)|для\s+чего|какой\s+(?:смысл|толк)|есть\s+ли\s+смысл)(?!\p{L})/iu
+export const timerIn = (text: string): boolean => TIMER.test(text) && !TIMER_WHY.test(text)
 
 /** слова о времени из просьбы напомнить, иначе вся фраза: день для плана читают из них */
 export const saidWhen = (text: string) => remindIn(text)?.when || text

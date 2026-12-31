@@ -124,10 +124,11 @@ export function memoryWords(m: MemorySnapshot | null): string[] {
     ...(m.facts ?? []).map((f) => f.text).filter((t) => factRejection(t) === null),
     ...(m.skills ?? []).filter(skillOk).flatMap((s) => [s.name, s.when, s.steps, s.avoid ?? '']),
     ...m.recentStarts.map((s) => s.label),
-    ...(m.plan ? [m.plan.task, m.plan.firstStep] : []),
+    ...[...(m.plan ? [m.plan] : []), ...(m.plans ?? [])].flatMap((p) => [p.task, p.firstStep]),
   ].filter((t) => t && plain(t) !== HIDDEN)
 }
 
+const agreed = (p: NonNullable<MemorySnapshot['plan']>) => ({ дата: day(p.forDate), дело: plain(p.task), 'первый шаг': plain(p.firstStep), время: p.startTime && plain(p.startTime) })
 export function renderMemory(m: MemorySnapshot | null): string {
   if (!m) return dataBlock('memory', { 'первый разговор': true })
   const p = m.patterns
@@ -152,8 +153,9 @@ export function renderMemory(m: MemorySnapshot | null): string {
     'твоё имя (так человек назвал ТЕБЯ, кота; это не имя человека)': m.companionName ? plain(m.companionName) : undefined,
     'из знакомства': profile && Object.values(profile).some(Boolean) ? profile : undefined,
     'план на завтра': m.plan
-      ? { дата: day(m.plan.forDate), дело: plain(m.plan.task), 'первый шаг': plain(m.plan.firstStep), время: m.plan.startTime && plain(m.plan.startTime) }
+      ? agreed(m.plan)
       : 'нет',
+    'ещё договорились': m.plans?.length ? m.plans.map(agreed) : undefined,
     'последние старты': m.recentStarts.length
       ? m.recentStarts.map((s) => ({ дата: day(s.date), дело: plain(s.label), минут: s.minutes > 0 ? Math.round(s.minutes) : undefined }))
       : 'стартов ещё не было',

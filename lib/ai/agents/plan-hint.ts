@@ -1,6 +1,11 @@
+import { talkReply } from '@/lib/brain/answer'
+import type { Kind, Where } from '@/lib/brain/types'
+import { plainText } from '@/lib/emphasis'
 import { dataBlock } from '../context'
+import { startsWithVerb } from '@/lib/infinitive'
 import { urgentPlan } from '@/lib/urgent'
-import { readyPlan, urgentWins } from './breakdown'
+import { knownPlan, readyPlan, urgentWins } from './breakdown-base'
+import { spelled } from './compose'
 import { CHOOSE, blankTitle } from '@/lib/break-task'
 
 /**
@@ -45,6 +50,17 @@ export function planCandidates(text: string): string[] {
   return [...new Set(out)].slice(0, 8)
 }
 
+/**
+ * То, что кот знает точно и сам (lib/brain): счёт, даты, кнопки приложения, справочник. Модели это — готовым ответом:
+ * кнопок она не видит, а числа и дни недели выдумывает (31.12)
+ */
+const EXACT: ReadonlySet<Kind> = new Set<Kind>(['count', 'date', 'unit', 'fact', 'app'])
+export function ownAnswer(said: string, where: Where, now: number, tz: number): string | null {
+  if (said.length > 300) return null
+  const r = talkReply({ said, turns: [], now, tz, memo: null, where })
+  return r && EXACT.has(r.kind) && !r.startStep ? plainText(r.text) : null
+}
+
 export type PlanHint = { title: string; steps: string[]; minutes: (number | undefined)[] }
 
 export function findPlan(text: string): PlanHint | null {
@@ -59,6 +75,12 @@ export function findPlan(text: string): PlanHint | null {
     // «удалила переписку, что делать» — случилось, а не дело «Удалить переписку»; «что делать» посреди разговора — не дело вовсе
     if (!hit || hit.typo || urgentWins(c, hit.title)) continue
     return hint(hit)
+  }
+  // самого дела в базе нет, но база сложила его из действия и предмета («отвезти телевизор на дачу») — тот же план, что у
+  // Фокуса и бота (31.12). Только кусок с глагола: в рассказе предметы без действия — не дела. Опечатки и здесь не чиним
+  for (const c of planCandidates(text)) {
+    const plan = startsWithVerb(c) && spelled(c) ? knownPlan(c) : null
+    if (plan?.made && !plan.typo) return { title: plan.title, steps: [...plan.steps], minutes: [...(plan.minutes ?? [])] }
   }
   // случилось что-то прямо сейчас («меня укусила собака»): коту — выверенный план, а не память модели (lib/urgent.ts)
   const now = urgentPlan(text)

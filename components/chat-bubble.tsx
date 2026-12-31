@@ -1,7 +1,9 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
-import { AnimatePresence, animate, motion, useMotionValue, useTransform, type MotionValue } from 'motion/react'
+import { useEffect, useReducer, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
+import { animate, useMotionValue, useTransform, type MotionValue } from 'motion/react'
+import { AnimatePresence, motion } from '@/components/moving'
 import { Check, Copy, Heart, PawPrint, Reply, Sparkle } from 'lucide-react'
 import { SPRING_GESTURE, SPRING_SNAPPY } from '@/lib/motion'
 import { hapticDone, hapticReaction, hapticThreshold } from '@/lib/haptics'
@@ -104,6 +106,11 @@ export function ChatBubble({
   const longPressTimer = useRef<number | null>(null)
   const draggingRef = useRef(false)
 
+  // Тянуть реплику можно с первого касания, а не с открытия экрана: протяжка, включённая сразу, мерила и слушала каждую реплику
+  // ленты (31.12). Касание перерисовывает эту реплику до того, как само до неё дойдёт, и палец ничего не замечает. Считаем
+  // каждое: код протяжки приезжает следом (components/drag-later.tsx), и первое касание могло его ещё не застать
+  const [touches, touch] = useReducer((n: number) => n + 1, 0)
+
   const x = useMotionValue(0)
   // Иконка ответа проявляется по мере протяжки — сам жест объясняет себя,
   // без подсказки-туториала.
@@ -172,7 +179,8 @@ export function ChatBubble({
   const press = useMotionValue(1)
   const depthScale = useTransform(() => (reduceMotion ? 1 : 1 - depth.get() * 0.025) * press.get())
   const depthOpacity = useTransform(() => (reduceMotion ? 1 : 1 - depth.get() * 0.22))
-  const depthFilter = useTransform(() => `saturate(${reduceMotion ? 1 : 1 - depth.get() * 0.25})`)
+  // у близких реплик фильтра нет вовсе: «saturate(1)» ничего не меняет, а каждая реплика с ним — отдельный слой (31.12)
+  const depthFilter = useTransform(() => (reduceMotion || depth.get() < 0.01 ? 'none' : `saturate(${1 - depth.get() * 0.25})`))
 
   /*
    * Типографика: раньше вся речь напарника шла шрифтом Caveat целиком —
@@ -205,6 +213,8 @@ export function ChatBubble({
           opacity: depthOpacity,
           filter: depthFilter,
           transformOrigin: isUser ? 'right center' : 'left center',
+          // то, что ставит сама протяжка: браузер решает, куда листать, ещё до касания
+          ...(reduceMotion ? null : { touchAction: 'pan-y', userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none' }),
           // Переменные для SVG-хвостика: он всегда совпадает с пузырём.
           // Значение должно зеркалить заливку .chat-bubble-cat в globals.css —
           // когда контраст пузыря поднимали (0.16/0.62 → 0.4/0.9), эту
@@ -221,7 +231,9 @@ export function ChatBubble({
         // Тянуть можно только к своей стороне: реплика уходит «в ответ», а не
         // болтается в обе стороны. dragElastic — упругое сопротивление за
         // порогом: жест сообщает, что предел есть, без запрета.
-        drag={reduceMotion ? false : 'x'}
+        draggable={reduceMotion ? undefined : false}
+        onPointerDownCapture={reduceMotion ? undefined : () => flushSync(touch)}
+        drag={reduceMotion || !touches ? false : 'x'}
         dragDirectionLock
         dragConstraints={isUser ? { left: -72, right: 0 } : { left: 0, right: 72 }}
         dragElastic={0.18}

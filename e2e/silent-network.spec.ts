@@ -83,27 +83,60 @@ test.describe('переписка', () => {
   })
 })
 
-test('«Оценить время»: через 8 секунд честное «не вышло», а не вечное «Считаю»', async ({ page }) => {
-  await seedStarts(page, 4)
-  await seed(page, { deals: [{ id: 'd', title: 'Отчёт', createdAt: 1, steps: [{ text: 'Открыть файл' }] }] })
-  await mute(page)
-  await page.clock.install()
-  await page.goto('/app/deals')
-  await page.getByRole('button', { name: 'Инструменты: Отчёт' }).click()
-  await page.getByRole('button', { name: 'Оценить время' }).or(page.getByRole('menuitem', { name: 'Оценить время' })).first().click()
-  await page.clock.runFor(9000)
-  await expect(page.getByText('Не вышло оценить. Нажми ещё раз.')).toBeVisible()
+/** базы готовых планов на телефоне ещё нет: первый заход, экономия трафика */
+const noBase = (page: Page) => page.route('**/pocket/**', (r) => r.abort())
+
+test.describe('сервер молчит, а база готовых планов уже на телефоне (lib/pocket-base.ts)', () => {
+  test('«Оценить время» считает телефон', async ({ page }) => {
+    await seedStarts(page, 4)
+    await seed(page, { deals: [{ id: 'd', title: 'Помыть посуду', createdAt: 1, steps: [] }] })
+    await mute(page)
+    await page.goto('/app/deals')
+    await page.getByRole('button', { name: 'Инструменты: Помыть посуду' }).click()
+    await page.getByRole('button', { name: 'Оценить время' }).click()
+    await expect(page.locator('.time-pill')).toHaveText(/мин|час/, { timeout: 7500 })
+    await expect(page.getByText('Не вышло оценить. Нажми ещё раз.')).toHaveCount(0)
+  })
+
+  test('«Раздробить» дело из базы: её план раньше, чем выйдет срок сервера', async ({ page }) => {
+    await seedStarts(page, 4)
+    await mute(page)
+    await page.goto('/app/session')
+    await page.getByRole('textbox', { name: 'Первый шаг' }).fill('Помыть посуду')
+    await page.getByRole('button', { name: 'Раздробить' }).click()
+    await expect(page.getByRole('button', { name: 'Ещё мельче' })).toBeVisible({ timeout: 7500 })
+    await expect(page.getByText('Разломал по-простому.')).toHaveCount(0)
+  })
 })
 
-test('«Раздробить»: сервер молчит — план собирает телефон', async ({ page }) => {
-  await seedStarts(page, 4)
-  await mute(page)
-  await page.clock.install()
-  await page.goto('/app/session')
-  await page.getByRole('textbox', { name: 'Первый шаг' }).fill('Купить билеты в Казань')
-  await page.getByRole('button', { name: 'Раздробить' }).click()
-  await page.clock.runFor(9000)
-  await expect(page.getByText('Записать, что именно нужно и на какую сумму').first()).toBeVisible()
+test.describe('сервер молчит, и базы на телефоне ещё нет', () => {
+  // воркер принёс бы её сам, мимо page.route
+  test.use({ serviceWorkers: 'block' })
+
+  test('«Оценить время»: через 8 секунд честное «не вышло», а не вечное «Считаю»', async ({ page }) => {
+    await seedStarts(page, 4)
+    await seed(page, { deals: [{ id: 'd', title: 'Отчёт', createdAt: 1, steps: [{ text: 'Открыть файл' }] }] })
+    await mute(page)
+    await noBase(page)
+    await page.clock.install()
+    await page.goto('/app/deals')
+    await page.getByRole('button', { name: 'Инструменты: Отчёт' }).click()
+    await page.getByRole('button', { name: 'Оценить время' }).or(page.getByRole('menuitem', { name: 'Оценить время' })).first().click()
+    await page.clock.runFor(9000)
+    await expect(page.getByText('Не вышло оценить. Нажми ещё раз.')).toBeVisible()
+  })
+
+  test('«Раздробить»: простой план собирает телефон', async ({ page }) => {
+    await seedStarts(page, 4)
+    await mute(page)
+    await noBase(page)
+    await page.clock.install()
+    await page.goto('/app/session')
+    await page.getByRole('textbox', { name: 'Первый шаг' }).fill('Купить билеты в Казань')
+    await page.getByRole('button', { name: 'Раздробить' }).click()
+    await page.clock.runFor(9000)
+    await expect(page.getByText('Записать, что именно нужно и на какую сумму').first()).toBeVisible()
+  })
 })
 
 /** Страницы через «сеть», которую можно заставить замолчать или уронить: воркер ходит мимо page.route, поэтому сервер настоящий */

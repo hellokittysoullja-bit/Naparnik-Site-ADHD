@@ -6,7 +6,9 @@ import { usePathname } from "next/navigation";
 import { useReducedMotion } from "@/lib/reduced-motion";
 import { getFinds, getStarts, markHome } from "@/lib/memory";
 import { LANDMARK_COUNT } from "@/lib/island-elements";
-import { landmarkAnchors, landmarkNodes } from "@/lib/island-sprites";
+import { Aurora } from "@/components/aurora";
+import { LivePiece } from "@/components/live-piece";
+import { RIDGE_TINT, landmarkAnchors, landmarkNodes, landmarkParts, type Box } from "@/lib/island-sprites";
 import { RIDGE, moonPhase, phaseForHour, type SkyPhase } from "@/lib/sky";
 
 /**
@@ -194,7 +196,8 @@ export function AppBackdrop() {
           /* приватный режим */
         }
         if (count > seen) setPendingGrowth(count - 1);
-        setPhase(moonPhase(new Date()));
+        // луна за час сдвигается на тысячную: без округления каждая запись в память перерисовывала весь фон (31.12)
+        setPhase(Math.round(moonPhase(new Date()) * 1000) / 1000);
         // «смонтирован» — вместе с памятью, одним обновлением: если час и признак ставить раньше, был кадр, где фон уже
         // не первый (правила первого кадра сняты), а ориентиры ещё 0 — гряда пропадала и возвращалась (16.11)
         setHour(new Date().getHours());
@@ -209,12 +212,18 @@ export function AppBackdrop() {
     // Сцена живёт в layout и НЕ перемонтируется при переходах Дом/Фокус/Мир —
     // без явного сигнала гряда показывала бы вчерашний остров до перезагрузки.
     // lib/memory шлёт это событие на каждую запись.
-    window.addEventListener("naparnik:memory", readMemory);
+    // Записи бывают частые (сессия, переписка), а фону нужны только старты и находки: чужие ключи не перечитываем. Событие без
+    // ключа — «память изменилась вся» (другая вкладка, возврат копии).
+    const onWrite = (e: Event) => {
+      const key = (e as CustomEvent<{ key?: string } | null>).detail?.key;
+      if (!key || key === "naparnik:starts" || key === "naparnik:finds") readMemory();
+    };
+    window.addEventListener("naparnik:memory", onWrite);
     document.addEventListener("visibilitychange", readMemory);
     return () => {
       alive = false;
       window.clearInterval(tick);
-      window.removeEventListener("naparnik:memory", readMemory);
+      window.removeEventListener("naparnik:memory", onWrite);
       document.removeEventListener("visibilitychange", readMemory);
     };
   }, []);
@@ -237,6 +246,12 @@ export function AppBackdrop() {
   const skyPhase: SkyPhase = mounted ? phaseForHour(hour) : "night";
   const sky = SKY[skyPhase];
   const isDark = skyPhase === "night" || skyPhase === "dusk";
+
+  // Фаза неба — и на <html>: по ней берёт цвет рамка острова (globals.css). Ставит её скрипт первого кадра, но он работает
+  // один раз: час сменился на открытом экране или в /app пришли с лендинга — обновляем здесь
+  useLayoutEffect(() => {
+    if (mounted) document.documentElement.dataset.sky = skyPhase;
+  }, [mounted, skyPhase]);
 
   useEffect(() => {
     if (reduceMotion || !isDark) {
@@ -293,6 +308,10 @@ export function AppBackdrop() {
    */
   const lit = phase === null ? 0 : 1 - Math.abs(phase * 2 - 1); // 0..1
   const waxing = phase !== null && phase < 0.5;
+  // гряда: до чтения памяти — все места (лишние прячет PREPAINT_CSS), после — заработанные
+  const ridge = mounted ? landmarks > 0 : true;
+  const ridgeCount = mounted ? landmarks : RIDGE.length;
+  const smoke = mounted ? landmarks > 3 && !reduceMotion : true;
   const maskShift = phase === null ? 0 : (waxing ? -1 : 1) * (1 - lit) * 1.9;
 
   return (
@@ -346,33 +365,6 @@ export function AppBackdrop() {
         }}
       />
 
-      {/* #18 · СЕВЕРНОЕ СИЯНИЕ — только если найдено (rare). Два полотна с
-          разными периодами: один слой читается как «анимация», два в
-          противофазе — как погода. Держится в верхней трети, далеко от
-          текста; blend 'screen' складывает свет, не перекрашивает сцену. */}
-      {(mounted ? hasAurora : true) && (
-        <div
-          data-aurora-layer=""
-          className="absolute inset-x-0 top-0 h-[46vh] overflow-hidden"
-          style={{ mixBlendMode: "screen" }}
-        >
-          <div
-            className="aurora-veil absolute inset-x-[-10%] top-0 h-full blur-2xl"
-            style={{
-              background:
-                "linear-gradient(175deg, oklch(0.82 0.16 155 / 0.3) 0%, oklch(0.78 0.13 190 / 0.14) 42%, transparent 78%)",
-            }}
-          />
-          <div
-            className="aurora-veil aurora-veil-2 absolute inset-x-[-14%] top-0 h-[78%] blur-3xl"
-            style={{
-              background:
-                "linear-gradient(168deg, oklch(0.86 0.18 145 / 0.2) 0%, oklch(0.8 0.12 205 / 0.1) 55%, transparent 82%)",
-            }}
-          />
-        </div>
-      )}
-
       {/* Зерно: последний штрих плоского фона — разница между «плоско» и
           «дорого» физически в нём. Турбулентность вместо PNG. */}
       <div
@@ -406,6 +398,52 @@ export function AppBackdrop() {
           />
         ))}
       </div>
+
+      {/* ЗЕМЛЯ. Без неё чат висел в чёрной пустоте. Два холма-силуэта дают
+          сцене пол, а разговору — место действия: ночной остров, не void.
+          h-[38vh]: док ввода + таб-бар перекрывают нижние ~130px — при 22vh
+          от холмов оставалась полоска в 18px.
+
+          ТРИ СЛОЯ ГЛУБИНЫ, не два. Дальний холм, НА нём заработанные
+          ориентиры, и только потом ближний холм поверх их оснований. Порядок в
+          DOM здесь и есть перспектива: ближний холм честно перекрывает
+          подножия дальних построек, поэтому остров читается уходящим вдаль, а
+          не наклейками поверх фона. */}
+      <svg
+        className="absolute inset-x-0 bottom-0 h-[38vh] w-full"
+        viewBox="0 0 100 30"
+        preserveAspectRatio="none"
+      >
+        <path
+          d="M0 16 Q 18 9 36 13 T 70 12 Q 86 10 100 14 L 100 30 L 0 30 Z"
+          fill="oklch(0.21 0.025 140)"
+        />
+      </svg>
+
+      {/* ТВОЙ ОСТРОВ НА ГОРИЗОНТЕ. Награда за старты жила только на вкладке
+          «Мир»: чтобы увидеть выросшее, надо было специально пойти смотреть.
+          Теперь каждый заработанный ориентир стоит силуэтом на гряде ЗА
+          разговором — доказательство прогресса попадает в поле зрения на
+          самом частом экране продукта, без единого лишнего тапа и без цифры
+          «3 из 10», которая говорит уму, но не глазу. Пустой горизонт у
+          новичка — тоже честное состояние: то самое «до», на фоне которого
+          первый росток будет виден.
+
+          Размер — как у рисунка 400×80, вписанного в полосу 104vw × 13vh по
+          нижнему краю (RIDGE_BOX): ориентиры не растягиваются вместе с
+          холмами, а 4% запаса по ширине не дают срезать крайние.
+
+          Те же рисунки, что на карте «Мира», но притушены до силуэтов — массы
+          на фоне неба, а не яркие иконки, спорящие за внимание с текстом.
+          Краски подменены (RIDGE_TINT), а не CSS-фильтром. Живое — кроны,
+          пламя, фонарь, дым — стоит отдельно, ниже (Ridge, часть "live"). */}
+      {/* до монтирования стоят все места гряды, лишние скрыты по числу стартов из скрипта первого кадра; после — ровно
+          landmarks тех же узлов (ключи совпадают — ничего не пересоздаётся, качание деревьев не сбивается) */}
+      {ridge && <Ridge part="still" count={ridgeCount} grownIndex={grownIndex} smoke={smoke} />}
+
+      {/* ─── Всё, что ниже, движется. Выше — неподвижная картинка: браузер рисует её один раз. Порядок важен для скорости:
+          движок Safari каждому слою, стоящему ПОСЛЕ движущегося, заводит свою картинку размером с этот слой (31.12) ─── */}
+      {(mounted ? hasAurora : true) && <Aurora />}
 
       {/* ЖИВОЙ МИР · падающая звезда — редкое явление ночного неба, не тик
           таймера (см. планирование выше). Одна на раз, короткая (1.3с),
@@ -486,131 +524,45 @@ export function AppBackdrop() {
         </svg>
       )}
 
-      {/* ЗЕМЛЯ. Без неё чат висел в чёрной пустоте. Два холма-силуэта дают
-          сцене пол, а разговору — место действия: ночной остров, не void.
-          h-[38vh]: док ввода + таб-бар перекрывают нижние ~130px — при 22vh
-          от холмов оставалась полоска в 18px. */}
-      {/* ЗЕМЛЯ — ТРИ СЛОЯ ГЛУБИНЫ, не два. Дальний холм, НА нём заработанные
-          ориентиры, и только потом ближний холм поверх их оснований. Порядок в
-          DOM здесь и есть перспектива: ближний холм честно перекрывает
-          подножия дальних построек, поэтому остров читается уходящим вдаль, а
-          не наклейками поверх фона. Раньше оба холма стояли одной SVG, и
-          вставить что-либо МЕЖДУ ними было физически некуда. */}
-      <svg
-        className="absolute inset-x-0 bottom-0 h-[38vh] w-full"
-        viewBox="0 0 100 30"
-        preserveAspectRatio="none"
-      >
-        <path
-          d="M0 16 Q 18 9 36 13 T 70 12 Q 86 10 100 14 L 100 30 L 0 30 Z"
-          fill="oklch(0.21 0.025 140)"
-        />
-      </svg>
+      {ridge && <Ridge part="live" count={ridgeCount} grownIndex={grownIndex} smoke={smoke} />}
 
-      {/* ТВОЙ ОСТРОВ НА ГОРИЗОНТЕ. Награда за старты жила только на вкладке
-          «Мир»: чтобы увидеть выросшее, надо было специально пойти смотреть.
-          Теперь каждый заработанный ориентир стоит силуэтом на гряде ЗА
-          разговором — доказательство прогресса попадает в поле зрения на
-          самом частом экране продукта, без единого лишнего тапа и без цифры
-          «3 из 10», которая говорит уму, но не глазу. Пустой горизонт у
-          новичка — тоже честное состояние: то самое «до», на фоне которого
-          первый росток будет виден.
-
-          preserveAspectRatio НЕ "none" (в отличие от холмов рядом): холмам
-          растяжение по вертикали безразлично, это плавные кривые, а домик и
-          дерево при том же растяжении вытянулись бы вдвое. Здесь нужен
-          РАВНОМЕРНЫЙ масштаб — отсюда meet и собственная узкая полоса ровно
-          на линии гребня вместо слоя во всю сцену.
-          w-[104vw] с центрированием: 4% запаса гарантируют, что крайние
-          ориентиры (флаг слева, второе дерево справа) не окажутся срезаны
-          кромкой вьюпорта.
-
-          brightness(0.4): те же рисунки, что на карте «Мира», но притушены до
-          силуэтов — массы на фоне неба, а не яркие иконки, спорящие за
-          внимание с текстом переписки. SMIL внутри самих спрайтов (качание
-          кроны, пламя костра) остаётся живым: ровно та медленная
-          диегетическая жизнь, на которой стоит вся сцена. */}
-      {/* до монтирования стоят все места гряды, лишние скрыты по числу стартов из скрипта первого кадра; после — ровно
-          landmarks тех же узлов (ключи совпадают — ничего не пересоздаётся, качание деревьев не сбивается) */}
-      {(mounted ? landmarks > 0 : true) && (
+      {/* Низ сцены — одной картинкой (will-change): ближний холм и размытый очаг не движутся, но стоят поверх живой гряды.
+          Без общего слоя размытие очага пересчитывалось бы на каждом кадре */}
+      <div className="absolute inset-x-0 bottom-0 h-[max(38vh,32rem)] overflow-hidden will-change-transform">
+        {/* Ближний холм — поверх ориентиров: их подножия уходят за него. */}
         <svg
-          data-lm-svg=""
-          className="absolute bottom-[16vh] left-1/2 h-[13vh] w-[104vw] -translate-x-1/2"
-          viewBox="0 0 400 80"
-          preserveAspectRatio="xMidYMax meet"
-          style={{ filter: "brightness(0.4) saturate(0.6)" }}
+          className="absolute inset-x-0 bottom-0 h-[38vh] w-full"
+          viewBox="0 0 100 30"
+          preserveAspectRatio="none"
         >
-          {Array.from({ length: mounted ? landmarks : RIDGE.length }, (_, i) => {
-            const p = RIDGE[i];
-            const a = landmarkAnchors[i];
-            return (
-              <g
-                key={i}
-                data-lm-i={i}
-                transform={`translate(${p.x} ${p.y}) scale(${p.s}) translate(${-a.x} ${-a.y})`}
-              >
-                {/* island-grow анимирует CSS transform: на одном узле с
-                    SVG-атрибутом transform (позиционирование выше) браузер
-                    отдаёт приоритет анимации и молча теряет translate —
-                    ориентир прорастал бы за пределами гряды. Вложенный g без
-                    своего атрибута transform ловит анимацию без конфликта:
-                    та же развязка, что уже в island.tsx (landmark.render
-                    живёт в родителе, а не на анимируемом узле). */}
-                <g className={i === grownIndex ? "island-grow island-new-element" : undefined}>
-                  {landmarkNodes[i]}
-                </g>
-              </g>
-            );
-          })}
-          {/* ЖИВОЙ МИР · дым из трубы — только если домик (RIDGE[3]) уже
-              заработан: дым без дома был бы недиегетичен. Три завитка с
-              разной задержкой на одном 6с цикле — органичное, не
-              метрономное поднятие, как настоящий дым. Внутри той же SVG,
-              что и сам домик, — общий viewBox и brightness-фильтр держат
-              дым в том же «силуэтном» языке, что вся гряда. */}
-          {(mounted ? landmarks > 3 && !reduceMotion : true) && (
-            <g data-lm-smoke="" transform="translate(266 25)" opacity="0.55">
-              <circle className="chimney-smoke" style={{ animationDelay: "0s" }} r="2.1" fill="oklch(0.78 0.008 90)" />
-              <circle className="chimney-smoke" style={{ animationDelay: "2s" }} r="1.7" fill="oklch(0.78 0.008 90)" />
-              <circle className="chimney-smoke" style={{ animationDelay: "4s" }} r="1.3" fill="oklch(0.78 0.008 90)" />
-            </g>
-          )}
+          <path
+            d="M0 22 Q 25 16 50 19 T 100 18 L 100 30 L 0 30 Z"
+            fill="oklch(0.185 0.02 138)"
+          />
         </svg>
-      )}
 
-      {/* Ближний холм — поверх ориентиров: их подножия уходят за него. */}
-      <svg
-        className="absolute inset-x-0 bottom-0 h-[38vh] w-full"
-        viewBox="0 0 100 30"
-        preserveAspectRatio="none"
-      >
-        <path
-          d="M0 22 Q 25 16 50 19 T 100 18 L 100 30 L 0 30 Z"
-          fill="oklch(0.185 0.02 138)"
+        {/* ОЧАГ. Центр поднят на 150px от низа — над перекрывающими панелями:
+            тёплый свет реально виден за нижними пузырями ленты. «Сидим рядом у
+            огня»: это же свечение объясняет тёплую подсветку .chat-bubble-cat.
+            Днём приглушается (hearth 0.48): костёр в полдень — не то, что
+            двигает сцену, в этот час работает небо.
+            .app-hearth разгорается, когда напарник печатает или только что
+            ответил (body[data-companion-speaking]) — принцип контингентности,
+            на котором стоит вся сцена, доведённый до её главного источника
+            света: самое заметное движение фона привязано к событию, а не к
+            таймеру, и потому не приедается. */}
+        <div
+          data-hearth=""
+          className="app-hearth absolute bottom-[150px] left-1/2 -translate-x-1/2 translate-y-1/2 rounded-full blur-3xl transition-opacity duration-[1200ms] motion-reduce:transition-none"
+          style={{
+            width: "clamp(20rem, 60vw, 36rem)",
+            height: "clamp(12rem, 32vw, 19rem)",
+            opacity: sky.hearth,
+            background:
+              "radial-gradient(ellipse at center, oklch(0.72 0.17 55 / 0.2) 0%, oklch(0.72 0.17 55 / 0.07) 45%, transparent 70%)",
+          }}
         />
-      </svg>
-
-      {/* ОЧАГ. Центр поднят на 150px от низа — над перекрывающими панелями:
-          тёплый свет реально виден за нижними пузырями ленты. «Сидим рядом у
-          огня»: это же свечение объясняет тёплую подсветку .chat-bubble-cat.
-          Днём приглушается (hearth 0.48): костёр в полдень — не то, что
-          двигает сцену, в этот час работает небо.
-          .app-hearth разгорается, когда напарник печатает или только что
-          ответил (body[data-companion-speaking]) — принцип контингентности,
-          на котором стоит вся сцена, доведённый до её главного источника
-          света: самое заметное движение фона привязано к событию, а не к
-          таймеру, и потому не приедается. */}
-      <div
-        data-hearth=""
-        className="app-hearth absolute bottom-[150px] left-1/2 -translate-x-1/2 translate-y-1/2 rounded-full blur-3xl transition-opacity duration-[1200ms] motion-reduce:transition-none"
-        style={{
-          width: "clamp(20rem, 60vw, 36rem)",
-          height: "clamp(12rem, 32vw, 19rem)",
-          opacity: sky.hearth,
-          background:
-            "radial-gradient(ellipse at center, oklch(0.72 0.17 55 / 0.2) 0%, oklch(0.72 0.17 55 / 0.07) 45%, transparent 70%)",
-        }}
-      />
+      </div>
 
       {/* #19 · СУЩЕСТВО У КОСТРА. Раньше напарник существовал только как
           аватар в шапке — «интерфейсный элемент». Теперь он физически сидит
@@ -674,6 +626,70 @@ export function AppBackdrop() {
         </svg>
       </div>
       </>
+      )}
+    </div>
+  );
+}
+
+/** Полоса гряды: рисунок 400×80, вписанный в 104vw × 13vh по нижнему краю и по центру */
+const RIDGE_VIEW: Box = [0, 0, 400, 80];
+const RIDGE_BOX = "absolute bottom-[16vh] left-1/2 aspect-[5] w-[min(104vw,65vh)] -translate-x-1/2";
+/** труба домика на полосе гряды; три завитка дыма: радиус и задержка */
+const CHIMNEY = { x: 266, y: 25 };
+const SMOKE = [[2.1, 0], [1.7, 2], [1.3, 4]] as const;
+
+/** Ориентиры на горизонте: `still` — неподвижные рисунки одним SVG, `live` — качающееся и горящее, каждое своим слоем */
+function Ridge({ part, count, grownIndex, smoke }: { part: "still" | "live"; count: number; grownIndex: number | null; smoke: boolean }) {
+  // новый ориентир прорастает целиком, вместе со своими живыми деталями; вырос — встаёт как все
+  const [grown, setGrown] = useState<number | null>(null);
+  const growing = grownIndex !== null && grownIndex < count && grown !== grownIndex ? grownIndex : -1;
+  const place = (i: number) => {
+    const p = RIDGE[i], a = landmarkAnchors[i];
+    return `translate(${p.x} ${p.y}) scale(${p.s}) translate(${-a.x} ${-a.y})`;
+  };
+  if (part === "still")
+    return (
+      <svg data-lm-svg="" className={RIDGE_BOX} viewBox="0 0 400 80" style={RIDGE_TINT}>
+        {Array.from({ length: count }, (_, i) =>
+          landmarkParts[i].still && i !== growing ? (
+            <g key={i} data-lm-i={i} transform={place(i)}>
+              {landmarkParts[i].still}
+            </g>
+          ) : null,
+        )}
+      </svg>
+    );
+  return (
+    <div data-lm-svg="" className={RIDGE_BOX} style={RIDGE_TINT}>
+      {Array.from({ length: count }, (_, i) =>
+        i === growing
+          ? null
+          : landmarkParts[i].live.map((piece) => {
+              const p = RIDGE[i], a = landmarkAnchors[i], [x, y, w, h] = piece.box;
+              return <LivePiece key={piece.key} data-lm-i={i} part={piece} view={RIDGE_VIEW} at={[p.x + p.s * (x - a.x), p.y + p.s * (y - a.y), p.s * w, p.s * h]} />;
+            }),
+      )}
+      {growing >= 0 && (
+        // island-grow анимирует CSS transform: на одном узле с SVG-атрибутом transform (место на гряде) браузер отдаёт
+        // приоритет анимации и молча теряет translate — отсюда два вложенных <g>
+        <svg className="absolute inset-0 size-full overflow-visible" viewBox="0 0 400 80">
+          <g transform={place(growing)}>
+            <g className="island-grow island-new-element" onAnimationEnd={(e) => e.animationName === "island-new-pulse" && setGrown(growing)}>
+              {landmarkNodes[growing]}
+            </g>
+          </g>
+        </svg>
+      )}
+      {/* ЖИВОЙ МИР · дым из трубы — только если домик (RIDGE[3]) уже заработан: дым без дома был бы недиегетичен. Три
+          завитка с разной задержкой на одном 6с цикле — органичное, не метрономное поднятие, как настоящий дым */}
+      {smoke && (
+        <div data-lm-smoke="" className="absolute" style={{ left: `${CHIMNEY.x / 4}%`, top: `${CHIMNEY.y / 0.8}%`, width: "1%", opacity: 0.55 }}>
+          {SMOKE.map(([r, delay]) => (
+            <svg key={delay} className="chimney-smoke absolute overflow-visible" viewBox="-2.1 -2.1 4.2 4.2" style={{ left: "-52.5%", top: "-52.5%", width: "105%", animationDelay: `${delay}s` }}>
+              <circle r={r} fill="rgb(74 73 72)" />
+            </svg>
+          ))}
+        </div>
       )}
     </div>
   );

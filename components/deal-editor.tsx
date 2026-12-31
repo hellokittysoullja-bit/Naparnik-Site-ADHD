@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { useReducedMotion } from "motion/react";
+import { useReducedMotion } from "@/lib/reduced-motion";
 import { Check, Plus, X } from "lucide-react";
 import { CatAnswer } from "@/components/cat-answer";
 import { useBackClose } from "@/lib/back-stack";

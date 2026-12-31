@@ -1,7 +1,7 @@
 'use client'
 
 import { memo, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
+import { AnimatePresence, motion, useReducedMotion } from '@/components/moving'
 import { ArrowUp, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { clearDraft, readDraft, saveDraft } from '@/lib/draft'

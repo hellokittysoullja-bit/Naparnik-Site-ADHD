@@ -52,3 +52,29 @@ test('ИИ недоступен: «Даун» и «Как побороть сд�
   }
   await expect(page.getByRole('button', { name: /Начинаю/ })).toHaveCount(0)
 })
+
+/**
+ * Ответ свайпом (31.12). Код протяжки приезжает следом за перепиской, а включает его у реплики первое касание — раньше он мерил
+ * и слушал каждую реплику при открытии. Палец разницы заметить не должен: реплика идёт за ним с первого же касания.
+ */
+test('реплику можно потянуть с первого касания: она идёт за пальцем, отпускает её — и на неё отвечаешь', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('naparnik:cookies', '1')
+    localStorage.setItem('naparnik:chat', JSON.stringify([{ id: 'u1', role: 'user', parts: [{ type: 'text', text: 'Не могу начать отчёт' }] }, { id: 'a1', role: 'assistant', parts: [{ type: 'text', text: 'Открой файл. Больше пока ничего.' }] }]))
+  })
+  await page.goto('/app/chat')
+  const reply = page.locator('.chat-bubble-cat', { hasText: 'Открой файл' })
+  await reply.waitFor()
+  await page.waitForTimeout(2500) // протяжка приезжает, когда экран уже открыт
+  const box = (await reply.boundingBox())!, at = async () => (await reply.boundingBox())!.x - box.x
+  const y = box.y + box.height / 2
+  await page.mouse.move(box.x + 40, y)
+  await page.mouse.down()
+  for (let i = 1; i <= 12; i++) await page.mouse.move(box.x + 40 + i * 5, y)
+  await expect.poll(at).toBeGreaterThan(35)
+  await page.mouse.up()
+  await expect(page.getByRole('button', { name: 'Отменить ответ на реплику' })).toBeVisible()
+  await expect.poll(async () => Math.abs(await at())).toBeLessThan(1) // вернулась на место
+  // вверх-вниз по реплике листается лента, вбок экран не едет: это решается ещё до касания
+  expect(await reply.evaluate((e) => [getComputedStyle(e).touchAction, getComputedStyle(e).userSelect])).toEqual(['pan-y', 'none'])
+})

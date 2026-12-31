@@ -24,3 +24,6 @@ evals/last-memory.md
 # прогоны набора (evals/README.md): подробные итоги и траектории локальны, история процентов — в git
 evals/results/*
 !evals/results/history.jsonl
+
+# база планов для телефона: собирает scripts/build-pocket.mjs (prebuild)
+public/pocket/

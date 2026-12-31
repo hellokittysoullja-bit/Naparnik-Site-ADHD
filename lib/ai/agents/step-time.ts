@@ -1,7 +1,8 @@
-import { GOBLIN_PLANS, goblinKey } from './breakdown-goblin'
-import { GOBLIN_MINUTES } from './breakdown-minutes'
-import { TASK_ALIASES } from './breakdown-aliases'
-import { isWaitStep, LONG_WAIT, RESULT, splitMinutes } from './wait-steps'
+import { PLANS } from './base-pack'
+import { sameWords } from './base-shelf'
+import { basePlan, dealOf, eachStep, ENTRIES, entryCodes, entryTitle, MAIN, WORD_COUNT, wordAt, type BasePlan } from './base-store'
+import { normalize } from './breakdown-match'
+import { goesByItself, hasLongWait, isWaitStep, RESULT, slowWait, splitMinutes } from './wait-steps'
 export { isWaitStep, splitMinutes } from './wait-steps'
 
 /**
@@ -12,8 +13,6 @@ export { isWaitStep, splitMinutes } from './wait-steps'
  *   выше, глагол важнее, план похожего дела важнее) — медиана их минут; 4) медиана по глаголу; 5) 10 минут.
  * Работает на сервере без сети и без модели, ответ мгновенный.
  */
-
-type Entry = { tokens: string[]; minutes: number; plan: number }
 
 const STOP = new Set(
   'или для при если что как это все всё его её их они она оно себя свой своя свои своё под над про без через после перед между также чтобы когда нужно нужные нужный необходимые необходимо необходимый каждый каждую каждое каждой весь всю всего этот эту эти том тот той так уже ещё еще можно лучше более очень только'.split(
@@ -39,50 +38,137 @@ export function stepTokens(text: string): string[] {
 
 const norm = (t: string) => stepTokens(t).join(' ')
 
-type Plan = { title: string; tokens: string[]; steps: readonly string[]; minutes: readonly number[] }
-type Index = {
-  entries: Entry[]
-  idf: Map<string, number>
-  inverted: Map<string, number[]>
-  exact: Map<string, number[]>
-  verb: Map<string, number[]>
-  plans: Plan[]
-  planByKey: Map<string, number>
+/** основа → её номер; слово словаря базы → номера его основ (31.12: 62 тысячи шагов лежат числами, а не строками) */
+const stemIds = new Map<string, number>()
+const stemsOfWord: (number | number[] | undefined)[] = new Array(WORD_COUNT)
+function stemsOf(word: number): number | number[] {
+  const ready = stemsOfWord[word]
+  if (ready !== undefined) return ready
+  const list = stepTokens(wordAt(word)).map((t) => {
+    let id = stemIds.get(t)
+    if (id === undefined) stemIds.set(t, (id = stemIds.size))
+    return id
+  })
+  return (stemsOfWord[word] = list.length === 1 ? list[0] : list)
 }
-let built: Index | null = null
 
+/** Много коротких списков основ: шаги планов или названия дел. По основе сразу видно, где она встречается */
+class Rows {
+  private from: number[] = [0]
+  private flat = new Uint16Array(1 << 16)
+  private n = 0
+  private idf = new Map<number, number>()
+  private lists = new Map<number, Uint32Array>()
+  add(words: readonly number[]) {
+    if (this.n + 200 > this.flat.length) {
+      const more = new Uint16Array(this.flat.length * 2)
+      more.set(this.flat)
+      this.flat = more
+    }
+    const start = this.n
+    const put = (id: number) => {
+      for (let k = start; k < this.n; k++) if (this.flat[k] === id) return
+      this.flat[this.n++] = id
+    }
+    for (const w of words) {
+      const s = stemsOf(w)
+      if (typeof s === 'number') put(s)
+      else for (const x of s) put(x)
+    }
+    this.from.push(this.n)
+  }
+  get size() {
+    return this.from.length - 1
+  }
+  length = (i: number) => this.from[i + 1] - this.from[i]
+  at = (i: number, k: number) => this.flat[this.from[i] + k]
+  has(i: number, id: number): boolean {
+    for (let k = this.from[i]; k < this.from[i + 1]; k++) if (this.flat[k] === id) return true
+    return false
+  }
+  /** списки для каждой основы: сколько раз встретилась, столько и мест — считаем один раз на все */
+  private spread() {
+    const count = new Uint32Array(stemIds.size)
+    for (let k = 0; k < this.n; k++) count[this.flat[k]]++
+    const all = new Uint32Array(this.n)
+    const at = new Uint32Array(stemIds.size)
+    for (let id = 0, sum = 0; id < count.length; id++) {
+      at[id] = sum
+      if (count[id]) this.lists.set(id, all.subarray(sum, sum + count[id]))
+      sum += count[id]
+    }
+    for (let i = 0; i < this.size; i++) for (let k = this.from[i]; k < this.from[i + 1]; k++) all[at[this.flat[k]]++] = i
+  }
+  /** где встречается основа, по порядку */
+  where(id: number | undefined): Uint32Array {
+    if (!this.lists.size) this.spread()
+    return (id === undefined ? undefined : this.lists.get(id)) ?? NOWHERE
+  }
+  /** вес основы: чем реже, тем больше; основы, которой здесь нет, — undefined */
+  weight(id: number | undefined): number | undefined {
+    if (id === undefined) return undefined
+    let v = this.idf.get(id)
+    if (v === undefined) {
+      const n = this.where(id).length
+      if (!n) return undefined
+      this.idf.set(id, (v = Math.log(1 + this.size / n)))
+    }
+    return v
+  }
+  /** сумма весов списка i */
+  total(i: number): number {
+    let sum = 0
+    for (let k = this.from[i]; k < this.from[i + 1]; k++) sum += this.weight(this.flat[k])!
+    return sum
+  }
+  /** списки, где те же основы в том же порядке */
+  same(ids: readonly (number | undefined)[]): number[] {
+    let rare: Uint32Array = NOWHERE
+    for (const id of ids) {
+      const list = this.where(id)
+      if (!list.length) return []
+      if (rare === NOWHERE || list.length < rare.length) rare = list
+    }
+    return Array.from(rare).filter((i) => this.length(i) === ids.length && ids.every((id, k) => this.at(i, k) === id))
+  }
+}
+const NOWHERE: Uint32Array = new Uint32Array(0)
+
+type Index = { steps: Rows; minutes: Uint32Array; plan: Uint16Array; names: Rows }
+let built: Index | null = null
+/** шаги всех планов с минутами и названия планов: собирается с первого шага, которого нет в плане самого дела */
 function index(): Index {
   if (built) return built
-  const entries: Entry[] = []
-  const plans: Plan[] = []
-  const planByKey = new Map<string, number>()
-  for (const [title, steps] of Object.entries(GOBLIN_PLANS)) {
-    const minutes = GOBLIN_MINUTES[title]
-    if (!minutes || minutes.length !== steps.length) continue
-    const p = plans.length
-    plans.push({ title, tokens: stepTokens(title), steps, minutes })
-    planByKey.set(goblinKey(title), p)
-    steps.forEach((s, i) => entries.push({ tokens: stepTokens(s), minutes: minutes[i], plan: p }))
-  }
-  const df = new Map<string, number>()
-  const inverted = new Map<string, number[]>()
-  const exact = new Map<string, number[]>()
-  const verb = new Map<string, number[]>()
-  entries.forEach((e, i) => {
-    for (const t of e.tokens) {
-      df.set(t, (df.get(t) ?? 0) + 1)
-      const list = inverted.get(t)
-      if (list) list.push(i)
-      else inverted.set(t, [i])
-    }
-    const key = e.tokens.join(' ')
-    exact.set(key, [...(exact.get(key) ?? []), i])
-    if (e.tokens[0]) verb.set(e.tokens[0], [...(verb.get(e.tokens[0]) ?? []), i])
+  const steps = new Rows()
+  const minutes: number[] = []
+  const plan: number[] = []
+  eachStep((p, words, m) => {
+    steps.add(words)
+    minutes.push(m)
+    plan.push(p)
   })
-  const idf = new Map<string, number>()
-  for (const [t, n] of df) idf.set(t, Math.log(1 + entries.length / n))
-  built = { entries, idf, inverted, exact, verb, plans, planByKey }
+  const names = new Rows()
+  const codes: number[] = []
+  for (let i = 0; i < PLANS; i++) {
+    codes.length = 0
+    entryCodes(i, codes)
+    names.add(codes)
+  }
+  built = { steps, minutes: Uint32Array.from(minutes), plan: Uint16Array.from(plan), names }
   return built
+}
+const idsOf = (tokens: readonly string[]) => tokens.map((t) => stemIds.get(t))
+/** план базы с этим названием, буква в букву без знаков и регистра */
+function planNo(title: string): number | undefined {
+  const key = normalize(title)
+  return sameWords(title).findLast((e) => e < PLANS && normalize(entryTitle(e)) === key)
+}
+
+/** такой же шаг уже есть в чьём-то плане: его минуты поставлены руками */
+export function isBaseStep(text: string): boolean {
+  const { steps } = index()
+  const q = stepTokens(text)
+  return q.length > 0 && steps.same(idsOf(q)).length > 0
 }
 
 function median(xs: number[]): number {
@@ -102,31 +188,87 @@ function weightedMedian(items: { minutes: number; w: number }[]): number {
   return s[s.length - 1].minutes
 }
 
-const sumIdf = (ts: string[], idf: Map<string, number>) => ts.reduce((a, t) => a + (idf.get(t) ?? Math.log(1 + 15000)), 0)
+/** слово, которого в базе нет вовсе, — самое редкое */
+const UNKNOWN = Math.log(1 + 15000)
+const sumIdf = (ids: readonly (number | undefined)[], rows: Rows) => ids.reduce<number>((a, id) => a + (rows.weight(id) ?? UNKNOWN), 0)
 
 /**
  * Минуты одного шага; `deal` — название дела (план похожего дела весит больше). `skipPlan` — только для проверки
  * точности: оценить шаги дела, будто его плана в базе нет
  */
 export function estimateStep(text: string, deal?: string, skipPlan?: string): number {
-  const ix = index()
-  const q = stepTokens(text)
-  if (!q.length) return 5
-  const skip = skipPlan === undefined ? -1 : (ix.planByKey.get(goblinKey(skipPlan)) ?? -1)
-  const keep = (i: number) => ix.entries[i].plan !== skip
-  const mins = (ids: number[] | undefined) => (ids ?? []).filter(keep).map((i) => ix.entries[i].minutes)
-  const ex = mins(ix.exact.get(q.join(' ')))
+  return pieceOf(text) || Math.max(bySimilar(text, deal, skipPlan), slowWait(text, deal), chunkOf(text, deal))
+}
+
+/**
+ * Кусок большой работы (30.12): глава диплома получала 20 минут — как «Написать письмо», двадцать билетов — тоже двадцать.
+ * Глава и введение — по самой работе, билеты и вопросы — по их числу, ремонт — часы. 0 — обычный шаг
+ */
+function chunkOf(text: string, deal = ''): number {
+  const t = text.toLowerCase().replace(/ё/g, 'е')
+  const intro = /(?:^|\s)(?:введение|заключение|выводы)(?=\s|$)/.test(t)
+  if (/^(?:написать|писать|дописать|переписать|сделать|доделать|закончить)\s/.test(t) && (intro || /(?:^|\s)(?:глав[ауы]|раздел|основную часть|(?:теоретическ|практическ)\S+)(?=\s|$)/.test(t))) {
+    const work = `${deal} ${t}`.toLowerCase()
+    const [chapter, small] = /диплом|диссертац|вкр|магистерск|выпускн/.test(work) ? [1200, 240] : /курсов|книг|роман|монограф|учебник/.test(work) ? [600, 120] : [240, 60]
+    return intro ? small : chapter
+  }
+  // замечания к диплому — вечер работы, а не «поправить одну запятую»
+  if (/^(?:исправить|внести|учесть|поправить|доработать|устранить)\s.*(?:замечани|правк|исправлени)/.test(t)) {
+    const work = `${deal} ${t}`.toLowerCase()
+    const mins = /диплом|диссертац|вкр|магистерск|выпускн/.test(work) ? 180 : /курсов|книг|роман|монограф|учебник/.test(work) ? 90 : /реферат|доклад|эссе|отч[её]т|стать|презентац|проект/.test(work) ? 30 : 0
+    if (mins) return mins
+  }
+  const hands = HANDS.find(([re]) => re.test(t))
+  if (hands) return hands[1]
+  if (/^(?:кухня|ванная|комната|спальня|зал|гостиная|детская|коридор|прихожая|балкон)$/.test(t) && /убра|убор|прибра|поряд|чист/.test(deal.toLowerCase())) return 20
+  const many = /^(выучить|учить|повторить|прорешать|разобрать|решить|ответить на)\s.*(?:билет|вопрос|задач|параграф)/.exec(t)
+  if (!many) return 0
+  const range = /(\d+)\s*(?:[-–—]|до|по)\s*(\d+)/.exec(t)
+  const n = range ? Number(range[2]) - Number(range[1]) + 1 : Number(/\d+/.exec(t)?.[0] ?? 0)
+  return n > 1 && n <= 200 ? n * (many[1] === 'повторить' ? 5 : 15) : 0
+}
+
+/**
+ * ремонт руками: «Положить плитку» получала 12 минут, как «Положить ключи на место». Комната или ванная, не одна плитка,
+ * и своими руками, а не бригадой: ванная — это дни, а не вечер (владелец 30.12: «не знаю, правда ли ремонт делается 4 часа»)
+ */
+const HANDS: readonly [RegExp, number][] = [
+  [/^(?:снять|сбить|убрать|демонтировать|содрать)\s(?!.*(?:с|со)\s(?:\S+\s)?(?:плитк|кафел)).*(?:плитк|кафел)/, 360],
+  [/^(?:положить|уложить|класть|выложить|поклеить)\s.*(?:плитк|кафел)/, 1200],
+  [/^(?:снять|содрать|ободрать)\s.*(?:обои|обоев)/, 150],
+  [/^(?:поклеить|наклеить|переклеить|клеить)\s.*(?:обои|обоев)/, 480],
+  [/^(?:положить|уложить|постелить|настелить)\s(?!.*подложк).*(?:ламинат|линолеум|паркет|ковролин)/, 360],
+  [/^(?:выровнять|зашпаклевать|шпаклевать|заштукатурить|оштукатурить|штукатурить)\s.*(?:стен|потол)/, 720],
+  [/^(?:покрасить|побелить|красить)\s.*(?:стены|потолок|комнату|забор)/, 240],
+  [/^(?:затереть|заделать)\s.*шв/, 180],
+]
+/** одна отвалившаяся плитка или дырка в стене — минуты, а не часы ремонта */
+const pieceOf = (text: string) =>
+  /^(?:приклеить|подклеить|положить|уложить|поклеить|наклеить|снять|зашпаклевать|заделать|замазать|закрасить|покрасить)\s(?:.*\s)?(?:одн[уо]|перв[уы]\S*|треснут|отвалив|отпавш|отклеив|кусо[кч]|уг[ао]л|участок|трещин|дырк)/.test(text.toLowerCase()) &&
+  /плитк|кафел|обо[ий]|стен|потол|трещин|дырк/.test(text.toLowerCase())
+    ? 20
+    : 0
+
+function bySimilar(text: string, deal?: string, skipPlan?: string): number {
+  const { steps, minutes, plan, names } = index()
+  const tokens = stepTokens(text)
+  if (!tokens.length) return 5
+  const q = idsOf(tokens)
+  const skip = skipPlan === undefined ? -1 : (planNo(skipPlan) ?? -1)
+  const keep = (i: number) => plan[i] !== skip
+  const mins = (list: readonly number[]) => list.filter(keep).map((i) => minutes[i])
+  const ex = mins(steps.same(q))
   if (ex.length) return median(ex)
 
-  const dealTokens = deal ? stepTokens(deal) : []
-  const qw = sumIdf(q, ix.idf)
+  const dealTokens = deal ? idsOf(stepTokens(deal)) : []
+  const qw = sumIdf(q, steps)
   const scores = new Map<number, number>()
   // совпало ли что-то кроме глагола: «Положить плитку» не должен брать время у «Положить ключи на место»
   const content = new Set<number>()
   q.forEach((t, k) => {
-    const w = ix.idf.get(t)
+    const w = steps.weight(t)
     if (!w) return
-    for (const i of ix.inverted.get(t) ?? []) {
+    for (const i of steps.where(t)) {
       scores.set(i, (scores.get(i) ?? 0) + w)
       if (k > 0) content.add(i)
     }
@@ -134,31 +276,29 @@ export function estimateStep(text: string, deal?: string, skipPlan?: string): nu
   const ranked: { minutes: number; w: number }[] = []
   for (const [i, shared] of scores) {
     if (!keep(i)) continue
-    const e = ix.entries[i]
-    let s = shared / Math.sqrt(qw * sumIdf(e.tokens, ix.idf))
-    if (e.tokens[0] && e.tokens[0] === q[0]) s *= 1.5
+    let s = shared / Math.sqrt(qw * steps.total(i))
+    if (steps.at(i, 0) === q[0]) s *= 1.5
     if (q.length > 1 && !content.has(i)) s *= 0.6
     if (dealTokens.length) {
-      const pt = ix.plans[e.plan].tokens
-      const overlap = dealTokens.filter((t) => pt.includes(t)).length
-      if (overlap) s *= 1 + 3 * Math.min(1, overlap / Math.max(1, pt.length))
+      const p = plan[i]
+      const overlap = dealTokens.filter((t) => t !== undefined && names.has(p, t)).length
+      if (overlap) s *= 1 + 3 * Math.min(1, overlap / Math.max(1, names.length(p)))
     }
-    if (s >= 0.3) ranked.push({ minutes: e.minutes, w: s })
+    if (s >= 0.3) ranked.push({ minutes: minutes[i], w: s })
   }
   if (ranked.length) {
     ranked.sort((a, b) => b.w - a.w)
     return weightedMedian(ranked.slice(0, 9))
   }
-  const byVerb = mins(q[0] ? ix.verb.get(q[0]) : undefined)
+  const byVerb = mins(Array.from(steps.where(q[0])).filter((i) => steps.at(i, 0) === q[0]))
   if (byVerb.length >= 3) return median(byVerb)
   return 10
 }
 
 /** Минуты на каждый шаг дела: свой план из базы — его минуты; иначе каждый шаг — по самым похожим шагам базы */
 export function estimateDeal(title: string, steps: string[], known?: { steps: readonly string[]; minutes?: readonly (number | undefined)[] }): number[] {
-  const ix = index()
-  const p = ix.planByKey.get(goblinKey(title))
-  const plan = p === undefined ? null : ix.plans[p]
+  const p = planNo(title)
+  const plan = p === undefined ? null : basePlan(p)
   const own = new Map<string, number>()
   plan?.steps.forEach((s, i) => own.set(norm(s), plan.minutes[i]))
   // план, которым поиск узнал дело («Пойти к психиатру» → «Сходить к психиатру»): его шаги — с его минутами
@@ -182,7 +322,7 @@ const MACHINE = /^(?:запустить|включить)\s+(?:программ�
 const CAL_K = 0.94
 const CAL_P = 0.93
 const NICE = [1, 2, 3, 4, 5, 7, 10, 12, 15, 20, 25, 30, 40, 45, 60, 75, 90, 120, 150, 180, 240, 300, 360, 480, 600, 720]
-const nice = (m: number) => (m >= 720 ? Math.round(m / 60) * 60 : NICE.reduce((b, x) => (Math.abs(x - m) < Math.abs(b - m) ? x : b), 1))
+export const nice = (m: number) => (m >= 720 ? Math.round(m / 60) * 60 : NICE.reduce((b, x) => (Math.abs(x - m) < Math.abs(b - m) ? x : b), 1))
 
 /** минуты шагов с поправкой суммы: работа сжимается, долгое ожидание как было, каждый шаг — не меньше минуты */
 export function calibratePlan(steps: readonly string[], minutes: readonly number[]): number[] {
@@ -192,7 +332,7 @@ export function calibratePlan(steps: readonly string[], minutes: readonly number
   return minutes.map((m, i) => {
     const t = steps[i]?.trim() ?? ''
     // ожидание и работа машины (стирка, духовка, доставка) идут столько, сколько идут, — сжимаются только руки
-    if (isWaitStep(t) || RESULT.test(t) || MACHINE.test(t)) return m
+    if (isWaitStep(t) || RESULT.test(t) || MACHINE.test(t) || goesByItself(t, m) || hasLongWait(t, m)) return m
     return Math.max(1, nice(m * f))
   })
 }
@@ -203,73 +343,72 @@ export function calibratePlan(steps: readonly string[], minutes: readonly number
  * без совпадения кроме глагола дело чужое («Покрасить забор» не «Покрасить волосы»). Медиана — по логарифму: у дел
  * от минут до дней середина считается в разах, а не в минутах. Нет похожих — медиана по глаголу, потом 30 минут.
  */
-type TitleIx = { titles: { tokens: string[]; total: number; plan: number }[]; idf: Map<string, number>; inverted: Map<string, number[]> }
+/** названия дел базы, за ними синонимы — те же планы другими словами («Мытьё посуды», «Закинуть стирку»): больше слов, по которым
+ *  узнать похожее. of — чей это план */
+type TitleIx = { titles: Rows; of: number[] }
 let titleBuilt: TitleIx | null = null
 function titleIndex(): TitleIx {
   if (titleBuilt) return titleBuilt
-  const ix = index()
-  const titles = ix.plans.map((p, plan) => ({ tokens: p.tokens, total: splitMinutes(p.steps, calibratePlan(p.steps, p.minutes)).work, plan }))
-  // синонимы дел — те же планы другими словами («Мытьё посуды», «Закинуть стирку»): больше слов, по которым узнать похожее
-  for (const [title, aliases] of Object.entries(TASK_ALIASES)) {
-    const p = ix.planByKey.get(goblinKey(title))
-    if (p === undefined) continue
-    for (const a of aliases) titles.push({ tokens: stepTokens(a), total: titles[p].total, plan: p })
+  const titles = new Rows()
+  const of: number[] = []
+  const codes: number[] = []
+  for (let e = 0; e < ENTRIES; e++) {
+    // шаблоны «Дел» и названия без своего плана время не подсказывают
+    if (dealOf(e) >= PLANS || (e >= PLANS && e < MAIN)) continue
+    codes.length = 0
+    entryCodes(e, codes)
+    titles.add(codes)
+    of.push(dealOf(e))
   }
-  const df = new Map<string, number>()
-  const inverted = new Map<string, number[]>()
-  titles.forEach((t, i) => {
-    for (const w of t.tokens) {
-      df.set(w, (df.get(w) ?? 0) + 1)
-      inverted.set(w, [...(inverted.get(w) ?? []), i])
-    }
-  })
-  const idf = new Map<string, number>()
-  for (const [w, n] of df) idf.set(w, Math.log(1 + titles.length / n))
-  titleBuilt = { titles, idf, inverted }
+  titleBuilt = { titles, of }
   return titleBuilt
+}
+/** сколько твоей работы в плане базы: считается, только когда план оказался похожим */
+const totals = new Map<number, number>()
+function totalOf(plan: number): number {
+  let total = totals.get(plan)
+  if (total === undefined) {
+    const p: BasePlan = basePlan(plan)
+    totals.set(plan, (total = splitMinutes(p.steps, calibratePlan(p.steps, p.minutes)).work))
+  }
+  return total
 }
 
 const logMedian = (items: { minutes: number; w: number }[]) =>
   weightedMedian(items.map((x) => ({ minutes: Math.log(Math.max(1, x.minutes)), w: x.w })))
 
 export function estimateTitle(title: string, skip?: string): number {
-  const { titles, idf, inverted } = titleIndex()
-  const q = stepTokens(title)
-  if (!q.length) return 30
+  const tokens = stepTokens(title)
+  if (!tokens.length) return 30
+  const { titles, of } = titleIndex()
+  const q = idsOf(tokens)
   // только для проверки точности: оценить дело, будто его плана (и синонимов) в базе нет
-  const skipPlan = skip ? (index().planByKey.get(goblinKey(skip)) ?? -1) : -1
-  const qw = sumIdf(q, idf)
+  const skipPlan = skip ? (planNo(skip) ?? -1) : -1
+  const qw = sumIdf(q, titles)
   const scores = new Map<number, number>()
   const content = new Set<number>()
   q.forEach((w, k) => {
-    const v = idf.get(w)
+    const v = titles.weight(w)
     if (!v) return
-    for (const i of inverted.get(w) ?? []) {
+    for (const i of titles.where(w)) {
       scores.set(i, (scores.get(i) ?? 0) + v)
       if (k > 0) content.add(i)
     }
   })
-  const ranked: { minutes: number; w: number }[] = []
+  const ranked: { plan: number; w: number }[] = []
   for (const [i, shared] of scores) {
-    const t = titles[i]
-    if (t.plan === skipPlan) continue
-    let s = shared / Math.sqrt(qw * sumIdf(t.tokens, idf))
-    if (t.tokens[0] === q[0]) s *= 1.4
+    if (of[i] === skipPlan) continue
+    let s = shared / Math.sqrt(qw * titles.total(i))
+    if (titles.at(i, 0) === q[0]) s *= 1.4
     if (q.length > 1 && !content.has(i)) continue
-    if (s >= 0.35) ranked.push({ minutes: t.total, w: s * s })
+    if (s >= 0.35) ranked.push({ plan: of[i], w: s * s })
   }
+  const timed = (list: { plan: number; w: number }[]) => Math.round(Math.exp(logMedian(list.map((x) => ({ minutes: totalOf(x.plan), w: x.w })))))
   if (ranked.length) {
     ranked.sort((a, b) => b.w - a.w)
-    return Math.round(Math.exp(logMedian(ranked.slice(0, 7))))
+    return timed(ranked.slice(0, 7))
   }
-  const byVerb = (inverted.get(q[0]) ?? []).filter((i) => titles[i].tokens[0] === q[0] && titles[i].plan !== skipPlan).map((i) => ({ minutes: titles[i].total, w: 1 }))
-  if (byVerb.length >= 3) return Math.round(Math.exp(logMedian(byVerb)))
+  const byVerb = Array.from(titles.where(q[0])).filter((i) => titles.at(i, 0) === q[0] && of[i] !== skipPlan).map((i) => ({ plan: of[i], w: 1 }))
+  if (byVerb.length >= 3) return timed(byVerb)
   return 30
-}
-
-/** Минуты плана из базы по точному названию дела (как его записал поиск готовых планов) */
-export const libraryMinutes = (title: string): readonly number[] | undefined => {
-  const m = GOBLIN_MINUTES[title]
-  const st = GOBLIN_PLANS[title]
-  return m && st && m.length === st.length ? calibratePlan(st, m) : m
 }

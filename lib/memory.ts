@@ -12,8 +12,8 @@ import { addForgotten } from '@/lib/forgotten'
 import { clearArchive, forgetInArchive } from '@/lib/chat-archive'
 import { clearSummary, forgetInSummary } from '@/lib/chat-summary'
 import { clearAllDrafts } from '@/lib/draft'
-import { dayKey, nextDay } from '@/lib/plan-when'
-import { startOf } from '@/lib/break-task'
+import { dayKey, hourIn, nextDay } from '@/lib/plan-when'
+import { startOf } from '@/lib/start-of'
 import { pushPlanToTg } from '@/lib/tg-link'
 import { activeSkills, applySkillOps, curate, relevantSkills, type Skill, type SkillOp, type SkillOpResult } from '@/lib/ai/memory/skills'
 
@@ -223,9 +223,30 @@ export function tomorrowKey(): string {
  * ленты на 270 px при каждом переключении таба (замер 27.10). Асинхронные get* остаются интерфейсом для всего
  * остального: замена хранилища на базу данных — по-прежнему замена реализации, peek* тогда станут чтением кэша.
  */
-export function peekPlan(): Plan | null {
-  return read<Plan | null>(KEYS.plan, null, isPlan)
+/**
+ * Договорённости — у каждого дела своя, ближайшая первой (30.12). Раньше план был один, и второе «Договорились» молча
+ * стирало первое: стоматолог пропадал, когда вечером договорились об отчёте. Прежняя запись, один план без списка, читается.
+ * День прошёл — остаётся только последний такой день: старьё копиться не должно, сами дела ждут в «Делах»
+ */
+export const plansIn = (v: unknown): Plan[] => (Array.isArray(v) ? v : [v]).filter(isPlan)
+export function peekPlans(): Plan[] {
+  const all = plansIn(read<unknown>(KEYS.plan, null, (v): v is unknown => plansIn(v).length > 0))
+  const today = todayKey()
+  const lately = all.reduce((day, p) => (p.forDate < today && p.forDate > day ? p.forDate : day), '')
+  const when = (p: Plan) => `${p.forDate} ${String(hourIn(p.startTime)).padStart(2, '0')} ${p.createdAt ?? ''}`
+  return all.filter((p) => p.forDate >= today || p.forDate === lately).sort((a, b) => when(a).localeCompare(when(b)))
 }
+/** о какой говорить сейчас: сегодняшняя, потом та, чей день прошёл («ещё нужно?»), потом ближайшая */
+export function peekPlan(): Plan | null {
+  const all = peekPlans()
+  return all.find((p) => p.forDate === todayKey()) ?? all[0] ?? null
+}
+const key = (t: string) => startOf(t.trim()).toLowerCase()
+/** То же дело: договорились о нём заново — это новое время, а не вторая договорённость. Один и тот же первый шаг («Открыть
+ *  ноутбук») бывает у разных дел, а кот в переписке назовёт то же дело чуть иначе: тогда решают общие слова названий */
+const samePlan = (a: Pick<Plan, 'task' | 'firstStep'>, b: Pick<Plan, 'task' | 'firstStep'>) =>
+  key(a.task) === key(b.task) ||
+  (key(a.firstStep) === key(b.firstStep) && (aboutAny(a.task, [contentWords(b.task)]) || aboutAny(b.task, [contentWords(a.task)])))
 
 export async function getPlan(): Promise<Plan | null> {
   return peekPlan()
@@ -244,15 +265,22 @@ export async function savePlan(input: { task: string; firstStep: string } & ({ s
     createdAt: new Date().toISOString(),
   }
   // запись не легла — плана нет: вызывающий (инструмент savePlan) ответит модели отказом, кот не скажет «записал»
-  if (!write(KEYS.plan, plan)) throw new Error('storage')
+  if (!write(KEYS.plan, addPlans([plan], peekPlans()))) throw new Error('storage')
   // браузер связан с ботом — бот позовёт на первый шаг в названное время (lib/tg-link.ts); нет — ничего не происходит
   void pushPlanToTg({ task: plan.task, firstStep: plan.firstStep, startTime: plan.startTime, forDate: plan.forDate })
   return plan
 }
 
-export async function clearPlan(): Promise<void> {
-  write(KEYS.plan, null)
+/** К договорённостям добавить другие; о том же деле остаётся та, что в `mine` */
+export const addPlans = (mine: Plan[], more: readonly Plan[]): Plan[] => [...more.filter((o) => !mine.some((p) => samePlan(o, p))), ...mine]
+/** Договорённость исполнена или больше не нужна: `step` — её первый шаг, `task` — дело, если оно известно. Остальные в силе */
+export async function clearPlan(step: string, task?: string): Promise<void> {
+  const all = peekPlans()
+  const mine = all.filter((p) => key(p.firstStep) === key(step))
+  const gone = mine.find((p) => key(p.task) === key(task ?? '')) ?? mine[0]
+  if (gone) keepPlans(all.filter((p) => p !== gone))
 }
+const keepPlans = (left: Plan[]) => write(KEYS.plan, left.length ? left : null)
 
 // ---------- Старты ----------
 
@@ -425,7 +453,7 @@ export type ActiveSession = {
   /** время, которое человек выбрал сам: его берут шаги без своей оценки, и после обновления страницы тоже */
   own?: number
   /** шаг из плана: план закроется, когда время пойдёт, даже если страницу обновили до «Поехали» */
-  plan?: boolean
+  plan?: string
 }
 
 /** Сколько секунд сессии прошло: ожидание «Поехали» и пауза не считаются */
@@ -666,8 +694,9 @@ export function forgetTopics(texts: readonly string[]): void {
   const skills = peekAllSkills()
   const keptSkills = skills.filter((sk) => !aboutAny(`${sk.name} ${sk.when} ${sk.steps} ${sk.avoid ?? ''}`, topics))
   if (keptSkills.length !== skills.length) write(KEYS.skills, keptSkills)
-  const plan = peekPlan()
-  if (plan && aboutAny(`${plan.task} ${plan.firstStep}`, topics)) write(KEYS.plan, null)
+  const plans = peekPlans()
+  const keptPlans = plans.filter((p) => !aboutAny(`${p.task} ${p.firstStep}`, topics))
+  if (keptPlans.length !== plans.length) keepPlans(keptPlans)
 }
 
 /** «Забудь всё»: факты уже стёрты; здесь — всё остальное, что кот знал о человеке со слов */
@@ -884,6 +913,8 @@ export function durationsOf(starts: readonly StartEntry[], runningId?: string): 
 
 export type MemoryContext = {
   plan: Plan | null
+  /** остальные договорённости: кот помнит их все, а не только ближайшую */
+  plans: Plan[]
   recentStarts: Array<Pick<StartEntry, 'date' | 'label' | 'minutes' | 'fromPlan'>>
   patterns: Patterns
   /** Факты о человеке для разговора (номер факта для модели — место в этом списке) */
@@ -905,12 +936,14 @@ export type MemoryContext = {
  * Тот же снимок в запрос к коту: без id устройства, длинные слова — началом. Сервер берёт столько же (lib/ai/memory/schema.ts),
  * а целиком они не поместились бы в запрос, и кот остался бы без памяти вовсе
  */
+const short = (p: Plan): Plan => ({ ...p, task: startOf(p.task), firstStep: startOf(p.firstStep) })
 export function memoryForRequest(m: MemoryContext = peekMemoryContext()) {
   return {
     ...m,
     factIds: undefined,
     skillIds: undefined,
-    plan: m.plan && { ...m.plan, task: startOf(m.plan.task), firstStep: startOf(m.plan.firstStep) },
+    plan: m.plan && short(m.plan),
+    plans: m.plans.length ? m.plans.map(short) : undefined,
     recentStarts: m.recentStarts.map((s) => ({ ...s, label: startOf(s.label) })),
   }
 }
@@ -935,6 +968,7 @@ export function peekMemoryContext(): MemoryContext {
   const companionName = peekCompanionName()
   return {
     plan,
+    plans: peekPlans().filter((p) => p.createdAt !== plan?.createdAt).slice(0, 5),
     recentStarts: starts.slice(-5).map(({ date, label, minutes, fromPlan }) => ({
       date,
       label,

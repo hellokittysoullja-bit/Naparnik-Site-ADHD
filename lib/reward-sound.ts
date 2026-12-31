@@ -25,7 +25,7 @@ function audioCtx(): AudioContext | null {
   }
 }
 
-function note(ac: AudioContext, freq: number, at: number, dur: number, gain: number) {
+function note(ac: AudioContext, freq: number, at: number, dur: number, gain: number, out: AudioNode = ac.destination) {
   const osc = ac.createOscillator()
   const g = ac.createGain()
   osc.type = 'sine'
@@ -34,7 +34,7 @@ function note(ac: AudioContext, freq: number, at: number, dur: number, gain: num
   g.gain.linearRampToValueAtTime(gain, at + 0.02)
   g.gain.exponentialRampToValueAtTime(0.0001, at + dur)
   osc.connect(g)
-  g.connect(ac.destination)
+  g.connect(out)
   osc.start(at)
   osc.stop(at + dur + 0.05)
 }
@@ -112,6 +112,47 @@ export function playPauseCall() {
   note(ac, SCALE[5], t + 0.4, 0.9, 0.08)
 }
 
+/** Разрешение на звук браузер даёт только в самом касании, а звонок нужен позже: просим его на «Начали» и «Поехали» */
+export const wakeSound = (): void => void audioCtx()
+
+/**
+ * Время вышло: три восходящих тона дважды, в четыре раза громче выдоха старта (30.12: конец сессии проходил почти
+ * неслышно). Это сигнал, а не украшение, поэтому «уменьшить движение» его не глушит. `at` — по часам звука
+ */
+function ring(ac: AudioContext, at: number): () => void {
+  const out = ac.createGain()
+  out.connect(ac.destination)
+  for (const from of [at, at + 1.2]) {
+    note(ac, SCALE[2], from, 0.5, 0.14, out)
+    note(ac, SCALE[3], from + 0.18, 0.5, 0.14, out)
+    note(ac, SCALE[5], from + 0.36, 1, 0.12, out)
+  }
+  return () => out.disconnect()
+}
+
+let planned: { at: number; stop: () => void } | null = null
+/** Сессия ушла в фоновую вкладку: её таймеры браузер будит раз в минуту, а часы звука идут точно — звонок ставим заранее */
+export function ringIn(seconds: number): void {
+  const ac = audioCtx()
+  if (!ac) return
+  hushRing()
+  const at = ac.currentTime + seconds
+  planned = { at, stop: ring(ac, at) }
+}
+/** Вернулся на экран: дальше звонит он сам. Прозвеневшее остаётся прозвеневшим — второй раз на то же время не зовём */
+export function hushRing(): void {
+  if (!planned || !ctx || ctx.currentTime >= planned.at) return
+  planned.stop()
+  planned = null
+}
+export function playTimeUp(): void {
+  const ac = audioCtx()
+  if (!ac) return
+  hushRing()
+  if (!planned) ring(ac, ac.currentTime + 0.02)
+  planned = null
+}
+
 /**
  * А3 · Мурчание при поглаживании: низкий тон с тремоло 24 Гц —
  * акустическая сигнатура настоящего кошачьего мурлыканья. Тихое
@@ -163,4 +204,41 @@ export function playPurr() {
   low.stop(t + dur + 0.05)
   mid.stop(t + dur + 0.05)
   lfo.stop(t + dur + 0.05)
+}
+
+/**
+ * Печать падает на листок закрытого дела (31.12): короткий удар и шорох бумаги, следом восходящий перезвон. Динамик
+ * телефона ниже ~500 Гц почти не играет, поэтому удар слышен шорохом 1–3 кГц, а не низким гулом.
+ */
+export function playStamp() {
+  if (typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  const ac = audioCtx()
+  if (!ac) return
+  const t = ac.currentTime + 0.005
+  const knock = ac.createOscillator()
+  const body = ac.createGain()
+  knock.frequency.setValueAtTime(420, t)
+  knock.frequency.exponentialRampToValueAtTime(90, t + 0.09)
+  body.gain.setValueAtTime(0.2, t)
+  body.gain.exponentialRampToValueAtTime(0.0001, t + 0.16)
+  knock.connect(body).connect(ac.destination)
+  knock.start(t)
+  knock.stop(t + 0.18)
+  const n = Math.round(ac.sampleRate * 0.06)
+  const paper = ac.createBuffer(1, n, ac.sampleRate)
+  const data = paper.getChannelData(0)
+  for (let i = 0; i < n; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / n) ** 2
+  const rustle = ac.createBufferSource()
+  const band = ac.createBiquadFilter()
+  const loud = ac.createGain()
+  rustle.buffer = paper
+  band.type = 'bandpass'
+  band.frequency.value = 1700
+  band.Q.value = 0.7
+  loud.gain.value = 0.16
+  rustle.connect(band).connect(loud).connect(ac.destination)
+  rustle.start(t)
+  note(ac, SCALE[2], t + 0.12, 0.32, 0.05)
+  note(ac, SCALE[4], t + 0.24, 0.36, 0.05)
+  note(ac, SCALE[5], t + 0.38, 0.9, 0.055)
 }

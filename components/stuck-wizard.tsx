@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useFirstFrameReady } from "@/lib/first-frame";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion, useReducedMotion } from "@/components/moving";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, BatteryLow, CloudFog, Mountain, RotateCcw, ShieldAlert, Wind, type LucideIcon } from "lucide-react";
 import { MascotDoll, type MascotExpression } from "@/components/mascot-doll";
@@ -13,7 +13,7 @@ import { FocusScene } from "@/components/focus-scene";
 import { hapticThreshold } from "@/lib/haptics";
 import type { Care } from "@/lib/care-lines";
 import { goBack, useBackClose } from "@/lib/back-stack";
-import { focusHref, inFull } from "@/lib/deals";
+import { focusHref, inFull, upsertDeal } from "@/lib/deals";
 import { clearDraft, readDraft, saveDraft } from "@/lib/draft";
 import { stuckStep, type StuckKind as Kind } from "@/lib/stuck-steps";
 import { trimLabel } from "@/lib/utils";
@@ -79,7 +79,7 @@ const PROBE: Record<Kind, Probe> = {
     type: "timer",
     ask: "Сначала *полминуты* ничего. Просто подыши, я посчитаю.",
     seconds: 30,
-    after: "Вот. Теперь шаг *такого же размера*, не больше.",
+    after: "Вот. Теперь шаг *на одну минуту*, не больше.",
   },
   bored: {
     type: "pick",
@@ -274,7 +274,8 @@ function Wizard({ linked }: { linked: string }) {
     } catch {
       /* без пропуска Фокус покажет шаг и кнопку старта */
     }
-    router.push(focusHref(step.text, { d: step.minutes, auto: 1 }));
+    // дело лежит в «Делах» одной карточкой, и шаг знает, чей он: дальше кот ведёт по этому делу
+    router.push(focusHref(step.text, { d: step.minutes, auto: 1, deal: task && upsertDeal(task)?.id }));
   });
 
   let line = OPENERS[opener].ask;
@@ -454,7 +455,9 @@ function Wizard({ linked }: { linked: string }) {
           {!help && stage === 2 && a && step && (
             <div className="flex flex-1 flex-col gap-3">
               <p className="text-[15px] leading-snug text-foreground/85">
-                <EmphasisText text={a.reflect} /> {step.go === "name" ? NAME_REASON : a.reason}
+                {/* пропустил вопрос — эту фразу кот уже сказал в пузыре, второй раз подряд она лишняя */}
+                {line !== a.reflect && <EmphasisText text={`${a.reflect} `} />}
+                {step.go === "name" ? NAME_REASON : a.reason}
               </p>
               <div className="deal-card rounded-[20px] p-4">
                 <p className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.2em] text-primary/90">

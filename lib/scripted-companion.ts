@@ -1,4 +1,5 @@
 import { mentionsMedical } from '@/lib/ai/guards/output'
+import { lowerFirst } from '@/lib/utils'
 import { careOf, moodIn, mournsIn } from '@/lib/care'
 import { dealIn } from '@/lib/has-deal'
 import { pendingIn, remindIn, timerIn, unremindIn, type RemindAsk } from '@/lib/remind-ask'
@@ -284,27 +285,12 @@ export function aboutReminders(text: string, bot: boolean): ScriptedReply | null
   return timerIn(text) && !dealIn(text) ? { text: 'Засекаю я в *Фокусе*: открой его в меню внизу, выбери минуты и жми «Начали». Сяду рядом до самого конца.' } : null
 }
 
-// ---------- генератор ----------
-
-export function scriptedReply(
-  userText: string,
-  memory: Pick<MemoryContextPayload, 'plan' | 'recentFinds' | 'patterns'> | null,
-  hour: number,
-  // чат в Telegram связан с сайтом: там бот поставит напоминание и без ИИ. here — это он и отвечает: про напоминания он
-  // уже решил сам (lib/tg/bot.ts)
-  bot: boolean | 'here' = false,
-  // «меня укусила собака» — план на эту минуту (lib/urgent.ts). Таблица большая, поэтому не импортом: сайт отдаёт её из
-  // куска простых планов, который качается заранее, бот — сразу
-  urgent?: (text: string) => UrgentPlan | null,
-): ScriptedReply {
-  const text = userText.trim()
-  const isEvening = hour >= 18 || hour < 4
-  const isMorning = hour >= 5 && hour < 12
-  const plan = memory?.plan ?? null
-  const finds = memory?.recentFinds ?? []
-  const lastFind = finds.length > 0 ? finds[finds.length - 1] : null
-  const totalStarts = memory?.patterns.totalStarts ?? 0
-
+/**
+ * То, что идёт раньше любого другого ответа: беда, срочное, горе, лекарства и просьба позвать. Одно на оба мозга — на
+ * маленький запасной ниже и на большой (lib/brain/think.ts): разойтись в этом они не могут. null — ничего такого нет
+ */
+export function gravely(said: string, bot: boolean | 'here' = false, urgent?: (text: string) => UrgentPlan | null): ScriptedReply | null {
+  const text = said.trim()
   // Беда — раньше всего остального: заготовка показывается, когда ИИ недоступен (сеть, лимит запросов), и без этой
   // проверки на «не хочу жить» отвечала «хороший зверь, но большой… Кнопка ниже» с кнопкой старта (аудит 12.11).
   // 29.12: и скорая, пожар, газ, насилие — одна проверка на весь продукт (lib/care.ts)
@@ -335,8 +321,34 @@ export function scriptedReply(
     return { text: 'Про лекарства и дозы я не подскажу, это вопрос к твоему *врачу*. А с делами помогу: что сейчас висит?' }
   }
 
-  const own = bot === 'here' ? null : aboutReminders(text, bot)
-  if (own) return own
+  return bot === 'here' ? null : aboutReminders(text, bot)
+}
+
+// ---------- генератор ----------
+
+export function scriptedReply(
+  userText: string,
+  memory: Pick<MemoryContextPayload, 'plan' | 'recentFinds' | 'patterns'> | null,
+  hour: number,
+  // чат в Telegram связан с сайтом: там бот поставит напоминание и без ИИ. here — это он и отвечает: про напоминания он
+  // уже решил сам (lib/tg/bot.ts)
+  bot: boolean | 'here' = false,
+  // «меня укусила собака» — план на эту минуту (lib/urgent.ts). Таблица большая, поэтому не импортом: сайт отдаёт её из
+  // куска простых планов, который качается заранее, бот — сразу
+  urgent?: (text: string) => UrgentPlan | null,
+): ScriptedReply {
+  const text = userText.trim()
+  const isEvening = hour >= 18 || hour < 4
+  const isMorning = hour >= 5 && hour < 12
+  const plan = memory?.plan ?? null
+  const finds = memory?.recentFinds ?? []
+  const lastFind = finds.length > 0 ? finds[finds.length - 1] : null
+  const totalStarts = memory?.patterns.totalStarts ?? 0
+
+  const first = gravely(text, bot, urgent)
+  if (first) return first
+  // дело внутри фразы словами человека; рассказ и чувство делом не считаются (lib/has-deal.ts)
+  const deal = dealIn(text)
 
   // «Меня не было, начнём заново» — встречаем и спрашиваем, без карточки и без вопросов про паузу
   if (matches(text, RX.comeback) && !deal) {
@@ -403,7 +415,7 @@ export function scriptedReply(
         'Работаем. Я *тут*, если что.',
         'Да ладно тебе. Просто *приходи* ещё.',
         'Принято. *Остров* тоже доволен.',
-        'Это *ты* сделал, не я. Я только кнопку показал.',
+        'Это *твоя* работа, не моя. Я только кнопку показал.',
         '*Сочтёмся* находками. Что дальше?',
       ]),
     }
@@ -430,7 +442,7 @@ export function scriptedReply(
       return {
         text: pickFresh('confirmPlan', [
           `Тогда *без разгона*: «${plan.task}». Кнопка ниже, 15 минут, уйти можно раньше.`,
-          `Отлично. План уже лежит: ${plan.firstStep.toLowerCase()}. *Жми* и погнали.`,
+          `Отлично. План уже лежит: ${lowerFirst(plan.firstStep)}. *Жми* и погнали.`,
         ]),
         startStep: plan.firstStep,
         minutes: 15,
@@ -460,7 +472,7 @@ export function scriptedReply(
   if (matches(text, RX.distracted)) {
     return {
       text: pickFresh('distracted', [
-        'Ты уже сделал самое сложное, *заметил*. Дальше просто: телефон экраном вниз, и один крошечный шаг. Кнопка ниже.',
+        'Самое сложное уже есть: ты это *замечаешь*. Дальше просто: телефон экраном вниз, и один крошечный шаг. Кнопка ниже.',
         'Скролл не слабость. Это мозг ищет лёгкий дофамин. Дадим ему *честный*: 15 минут дела, потом находка на острове.',
         'Окей, без стыда: залип и залип. *Выныриваем* через кнопку, одно движение, и ты уже не в ленте.',
       ]),
@@ -586,7 +598,7 @@ export function scriptedReply(
   if (matches(text, RX.confused)) {
     return {
       text: pickFresh('confused', [
-        'Нормальный ответ. Тогда так: вспомни, о чём ты подумал «*потом сделаю*» за последние два дня. Вот оно и есть.',
+        'Нормальный ответ. Тогда так: вспомни, о чём за последние два дня было «*потом сделаю*». Вот оно и есть.',
         'Окей, подскажу примерами: «разобрать письма», «начать курсовую», «убраться на столе». Что из этого ближе, или *своё*?',
         'Давай *проще*: не «самое важное дело», а первое, что вызывает лёгкое «ыыы, не хочу». Его и назови.',
       ]),
@@ -654,7 +666,7 @@ export function scriptedReply(
     if (plan) {
       return {
         text: pickFresh('greetingPlan', [
-          `Приветик! Помню: «${plan.task}», *первый шаг*, ${plan.firstStep.toLowerCase()}. Готов ткнуть кнопку, или сначала поговорим?`,
+          `Приветик! Помню: «${plan.task}», *первый шаг*: ${lowerFirst(plan.firstStep)}. Жмём кнопку или сначала поговорим?`,
           `О, ты! А у нас договор лежит: «${plan.task}». Начнём *с малого*, кнопка ниже?`,
         ]),
         startStep: plan.firstStep,

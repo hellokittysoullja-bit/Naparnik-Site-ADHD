@@ -61,6 +61,8 @@ test('Дом не прокручивается ни вбок, ни вниз; н�
     await page.setViewportSize({ width: w, height: h })
     await page.goto('/app')
     await expect(page.getByRole('link', { name: 'Разломать на шаг' })).toBeVisible()
+    // кнопка видна уже в HTML, а метку Дома ставит код экрана: на занятой машине замер успевал раньше него
+    await expect(page.locator('body[data-home-camp]')).toHaveCount(1)
     const m = await page.evaluate(() => ({
       // прокручивается слой экранов /app, а не документ (components/app-scroll.tsx) — мерим и то и другое
       sw: Math.max(document.documentElement.scrollWidth, document.querySelector('[data-app-scroll]')!.scrollWidth),

@@ -74,7 +74,7 @@ describe('дело с опечаткой кот называет правиль�
     fixWords('Помыть пасуду', 'Помыть посуду')
     const part = upsertDeal('Помыть посуду', [{ text: 'Собрать' }])!
     markStepDone('Собрать', part.id)
-    expect(nextAfter('Помыть посуду', getDeals().find((d) => d.title === 'Уборка')?.id)?.step.text).toBe('Вынести мусор')
+    expect(nextAfter('Помыть посуду', getDeals().find((d) => d.title === 'Уборка')?.id)?.step?.text).toBe('Вынести мусор')
   })
 })
 

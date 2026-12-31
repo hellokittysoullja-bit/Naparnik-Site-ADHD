@@ -235,6 +235,8 @@ async function startCloud(tg: TgBridge) {
   let busy = false
   let again = false
   let timer = 0
+  /** память, которая уже лежит в облаке: раз в 15 с сверяемся с ней, и если ничего не менялось, ни сети, ни пересчёта нет */
+  let saved: Record<string, string> | null = null
   const run = async () => {
     if (busy) {
       again = true
@@ -249,6 +251,7 @@ async function startCloud(tg: TgBridge) {
       // оглавление — свежее из облака: прерванная запись или второе устройство не оставляют кусков, о которых никто не знает
       man = (await loadManifest(cloud)) ?? man
       man = await sync(cloud, local, man)
+      saved = local
     } catch {
       /* сеть или лимит Telegram — следующая запись попробует снова */
     } finally {
@@ -273,7 +276,9 @@ async function startCloud(tg: TgBridge) {
   })
   // часть экранов пишет в память мимо lib/memory.ts — раз в 15 с сверяем, отпечатки не дают писать лишнего
   window.setInterval(() => {
-    if (document.visibilityState === 'visible') void run()
+    if (document.visibilityState !== 'visible') return
+    const now = localMemory()
+    if (!saved || !now || Object.keys(now).length !== Object.keys(saved).length || Object.keys(now).some((k) => now[k] !== saved?.[k])) void run()
   }, 15_000)
   void run()
 }

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { knownPlan, readyPlan } from '@/lib/ai/agents/breakdown-base'
 import { findPlan, planCandidates, renderPlan } from '@/lib/ai/agents/plan-hint'
 import { clean } from '@/lib/ai/context'
 import { assemble } from '@/lib/ai/prompt/assemble'
@@ -17,11 +18,20 @@ describe('готовый план из базы — коту в разговор
   })
 
   it('исправление опечаток посреди разговора не берётся: настоящее слово не становится чужим делом', () => {
-    for (const t of ['хочу купить сникеры', 'не могу помыть посду', 'надо сделать отчот']) expect(findPlan(t), t).toBeNull()
+    for (const t of ['хочу купить сникер', 'не могу помыть посду', 'надо сделать отчот']) expect(findPlan(t), t).toBeNull()
     // то же слово в другой форме — своё дело, а не опечатка (29.12)
     expect(planCandidates('не могу начать уборку')).toContain('начать уборку')
     expect(findPlan('не могу начать уборку')?.title).toBe('Уборка')
     expect(findPlan('не хочу мыть окно')?.title).toBe('Мыть окна')
+  })
+
+  it('дела в базе нет, но она сложила его сама: нейросеть видит тот же план, что Фокус и бот (31.12)', () => {
+    for (const [said, title] of [['надо отвезти телевизор на дачу, но лень', 'Отвезти телевизор на дачу'], ['никак не могу продать синтезатор', 'Продать синтезатор']] as const) {
+      expect(readyPlan(title), title).toBeNull()
+      expect(findPlan(said)?.steps, said).toEqual(knownPlan(title)!.steps)
+    }
+    // рассказ, а не дело
+    for (const t of ['телевизор стоит на даче', 'мама подарила люстру', 'мы ели борщ и смотрели кино']) expect(findPlan(t), t).toBeNull()
   })
 
   it('план идёт блоком данных перед репликой, не в систему; шагов не больше восьми', () => {

@@ -60,19 +60,18 @@ export function TimeDialSheet({ open, minutes, onClose, onPick }: { open: boolea
     deg.current = Math.min(360, Math.max(6, minutes * 6))
     setValue(minutes)
     // кадр после монтирования листа: узлы уже есть
-    requestAnimationFrame(() => paint(false))
+    requestAnimationFrame(paint)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- состояние берётся при открытии
   }, [open])
 
-  function paint(fromUser: boolean) {
+  function paint() {
     const { d, x, y, a } = arcPath(deg.current)
     arc.current?.setAttribute('d', d)
     tip.current?.setAttribute('transform', `translate(${x} ${y}) rotate(${a})`)
-    const m = toMin(deg.current)
-    setValue((v) => {
-      if (v !== m && fromUser) hapticThreshold()
-      return m
-    })
+  }
+  function choose(m: number) {
+    if (m !== value) hapticThreshold()
+    setValue(m)
   }
 
   function spawn(n: number, spread: number) {
@@ -130,7 +129,8 @@ export function TimeDialSheet({ open, minutes, onClose, onPick }: { open: boolea
     if (Math.abs(a - deg.current) > 180) a = deg.current > 180 ? 360 : 6
     deg.current = Math.max(6, Math.min(360, a))
     cancelAnimationFrame(tween.current)
-    paint(true)
+    paint()
+    choose(toMin(deg.current))
     const now = performance.now()
     if (now - lastSpawn.current > 45) {
       spawn(1, 16)
@@ -138,7 +138,8 @@ export function TimeDialSheet({ open, minutes, onClose, onPick }: { open: boolea
     }
   }
 
-  // быстрые значения: дуга плавно доезжает, с маленьким всплеском
+  // быстрые значения: дуга плавно доезжает, с маленьким всплеском. Само число — сразу: «Готово», нажатое, пока дуга едет,
+  // записывало минуты с полпути (30.12)
   function tweenTo(m: number) {
     cancelAnimationFrame(tween.current)
     const from = deg.current
@@ -149,10 +150,10 @@ export function TimeDialSheet({ open, minutes, onClose, onPick }: { open: boolea
     const step = () => {
       const k = Math.min(1, (performance.now() - t0) / d)
       deg.current = from + (to - from) * (1 - Math.pow(1 - k, 3))
-      paint(false)
+      paint()
       if (k < 1) tween.current = requestAnimationFrame(step)
     }
-    if (m !== value) hapticThreshold()
+    choose(m)
     tween.current = requestAnimationFrame(step)
   }
 
@@ -173,8 +174,10 @@ export function TimeDialSheet({ open, minutes, onClose, onPick }: { open: boolea
             const delta = e.key === 'ArrowRight' || e.key === 'ArrowUp' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowDown' ? -1 : 0
             if (!delta) return
             e.preventDefault()
-            deg.current = Math.max(6, Math.min(360, (toMin(deg.current) + delta) * 6))
-            paint(true)
+            cancelAnimationFrame(tween.current)
+            deg.current = Math.max(6, Math.min(360, (value + delta) * 6))
+            paint()
+            choose(toMin(deg.current))
           }}
           onPointerDown={(e) => {
             dragging.current = true

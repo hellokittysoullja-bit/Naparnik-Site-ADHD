@@ -1,5 +1,8 @@
 import { jsonSchema, tool, type ToolSet } from 'ai'
 import { z } from 'zod'
+import { coerceToolInput } from './device'
+
+export { coerceToolInput }
 
 /**
  * Реестр инструментов (Hermes tools/registry.py: инструмент = запись в таблице, а не код в цикле; OpenAI Agents SDK:
@@ -29,16 +32,6 @@ export type ToolSpec<I = unknown> = {
   readonly clientOutputAsData?: { maxChars: number }
   /** только для executor: 'server' */
   readonly execute?: (input: I) => Promise<unknown>
-}
-
-/**
- * Приведение входа инструмента до проверки схемой (Hermes: coercion): модели часто заполняют необязательные поля
- * пустой строкой или null («ref": "", "until": null) — по схеме такой вызов негоден, и честное «Запомнил» человек не
- * увидел бы (живой прогон 12.11). Пустое на верхнем уровне = поля нет. Схему для модели это не меняет.
- */
-export function coerceToolInput(v: unknown): unknown {
-  if (!v || typeof v !== 'object' || Array.isArray(v)) return v
-  return Object.fromEntries(Object.entries(v).filter(([, x]) => x !== null && x !== ''))
 }
 
 /** Схема для AI SDK: та же JSON-схема, что дала бы zod (её видит модель), проверка — после приведения */

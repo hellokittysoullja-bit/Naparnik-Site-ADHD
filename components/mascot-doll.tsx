@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useReducedMotion } from "@/lib/reduced-motion";
 import { DollAnimator, drawDollFx, drawDollSparks, setDollFxColor, type DollAction, type DollActivity, type DollExpression } from "@/lib/rig/doll";
-import { CatProps } from "@/components/cat-props";
+import { CatProps, typeOnLaptop } from "@/components/cat-props";
 import { loadRigImages, preloadRigImages, RigRenderer } from "@/lib/rig/renderer";
 import { DOLL_LAYERS } from "@/lib/rig/doll-layers";
 import { asset } from "@/lib/asset-versions";
@@ -70,6 +70,13 @@ export function loadDoll(): Promise<Rig | null> {
  * кто не получил слот, стоит эталонным постером и ждёт очереди.
  */
 const MAX_LIVE = 12;
+/**
+ * Как часто рисовать кота (31.12). На экранах 120 Гц — 60 раз в секунду: глазу хватает, а работы вдвое меньше. Маленькому
+ * (аватары переписки) — 30: движение там меньше пикселя. Маленькие рисуются все в один и тот же кадр, чтобы между ними
+ * экран вообще не менялся и телефону нечего было собирать заново.
+ */
+const SMALL = 72;
+const due = (now: number, last: number, small: boolean): boolean => (small ? Math.floor(now / 33) !== Math.floor(last / 33) : now - last > 10.5);
 const RELEASE_MS = 1500;
 let liveCount = 0;
 const waiters = new Set<() => void>();
@@ -242,9 +249,12 @@ function DollCanvas({ expression = "calm", action = "idle", size = 160, label, c
     if (!cv || !oc || !a || !r || !rg) return;
     cv.width = px; cv.height = px; oc.width = px; oc.height = px;
     const octx = oc.getContext("2d");
-    let raf = 0, last = performance.now(), lift = -1, fxShown = false;
+    const small = cv.clientWidth <= SMALL;
+    let raf = 0, last = 0, lift = -1, fxShown = true, typed = false;
     const frame = (now: number) => {
-      const dt = (now - last) / 1000; last = now;
+      if (!reduce && inView) raf = requestAnimationFrame(frame);
+      if (last && !due(now, last, small)) return;
+      const dt = last ? (now - last) / 1000 : 0; last = now;
       a.update(dt);
       r.draw(px, px, a.pose.skin, a.parts);
       // тень меняем только в прыжке (высота в единицах рисунка): в покое — ни одной записи в стиль
@@ -255,20 +265,19 @@ function DollCanvas({ expression = "calm", action = "idle", size = 160, label, c
         sh.style.transform = k ? `scale(${1 - 0.25 * k})` : "";
         sh.style.opacity = k ? String(1 - 0.5 * k) : "";
       }
-      // лапы на клавиатуре и вспышка экрана — CSS-переменными слою предметов (только пока кот за ноутбуком)
-      if (a.activity === "laptop" && wrap.current) {
-        const st = wrap.current.style;
-        st.setProperty("--paw-l", a.pawLift[0].toFixed(3));
-        st.setProperty("--paw-r", a.pawLift[1].toFixed(3));
-        st.setProperty("--key-hit", a.keyHit.toFixed(3));
-      }
+      // лапы на клавиатуре и вспышка экрана; лапы лежат — ничего не трогаем
+      const typing = a.activity === "laptop" && a.pawLift[0] + a.pawLift[1] + a.keyHit > 0;
+      if ((typing || typed) && wrap.current) typeOnLaptop(wrap.current, a.pawLift, a.keyHit);
+      typed = typing;
       if (octx && (a.fx.length || a.sparks.length || fxShown)) {
         octx.clearRect(0, 0, px, px);
         drawDollFx(octx, a.fx, a.t, rg.view, px, px);
         drawDollSparks(octx, a.sparks, a.t, rg.view, px, px);
-        fxShown = a.fx.length > 0 || a.sparks.length > 0;
+        const shown = a.fx.length > 0 || a.sparks.length > 0;
+        // пустой холст — тоже слой на экране: прячем его, пока рисовать нечего
+        if (shown !== fxShown) oc.style.visibility = shown ? "" : "hidden";
+        fxShown = shown;
       }
-      if (!reduce && inView) raf = requestAnimationFrame(frame);
     };
     // первый кадр — сразу, а не по requestAnimationFrame: холст прозрачен, постер под ним виден, пока кадр не готов
     frame(performance.now());

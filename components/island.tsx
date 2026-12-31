@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { useFirstFrameReady } from '@/lib/first-frame'
-import { useReducedMotion } from 'motion/react'
 import {
   addFind,
   getFinds,
@@ -27,12 +26,8 @@ import {
   RARITY_LABEL,
   type Rarity,
 } from '@/lib/island-elements'
-import {
-  ISLAND_COLORS as c,
-  findPosition,
-  findSprites,
-  landmarkNodes,
-} from '@/lib/island-sprites'
+import { FreshFind, IslandScene } from '@/components/island-scene'
+import { findSprites } from '@/lib/island-sprites'
 
 /**
  * Остров — дневник стартов.
@@ -44,51 +39,6 @@ import {
  * использует момент награды в конце фокус-сессии (components/reveal-island),
  * чтобы находка прорастала на настоящем острове, а не на отдельной карточке.
  */
-
-function el(unlocked: boolean, children: React.ReactNode, isNext = false) {
-  // Закрытое — не невидимое, а призрачное: остров показывает своё будущее.
-  // Мозг видит, куда ведут старты (Зейгарник), без фальшивого прогресса —
-  // силуэт обесцвечен и полупрозрачен, «наградой» он ещё не притворяется.
-  // Следующий по очереди призрак «дышит» (медленная пульсация прозрачности):
-  // предвкушение конкретной награды заякорено пространственно — дофамин
-  // живёт в ожидании (Schultz, RPE), а не только в получении. Ровно один
-  // дышащий элемент — иначе сигнал растворяется в шуме.
-  if (!unlocked && isNext) {
-    return (
-      <g
-        className="island-next-ghost"
-        style={{ filter: 'saturate(0)' }}
-        aria-hidden="true"
-      >
-        {children}
-      </g>
-    )
-  }
-  return (
-    <g
-      opacity={unlocked ? 1 : 0.13}
-      style={{
-        transition: 'opacity 700ms ease',
-        filter: unlocked ? undefined : 'saturate(0)',
-      }}
-      aria-hidden={!unlocked}
-    >
-      {children}
-    </g>
-  )
-}
-
-type Landmark = {
-  key: string
-  name: (typeof ISLAND_ELEMENT_NAMES)[number]
-  render: (unlocked: boolean, isNext?: boolean) => React.ReactNode
-}
-
-const landmarks: Landmark[] = ISLAND_ELEMENT_NAMES.map((name, i) => ({
-  key: `landmark-${i}`,
-  name,
-  render: (u: boolean, isNext?: boolean) => el(u, landmarkNodes[i], isNext),
-}))
 
 // ---------- Дневник ----------
 
@@ -110,12 +60,6 @@ type DiaryEntry = {
   isNewToday: boolean
 }
 
-/** Мерцание «lo;hi;lo» за dur секунд с задержкой begin — те же значения, что были у SMIL <animate> */
-function svPulse(lo: number, hi: number, dur: number, begin = 0): CSSProperties {
-  return { '--lo': lo, '--hi': hi, '--d': `${dur}s`, '--b': `${begin}s` } as CSSProperties
-}
-
-
 /** см. «первый кадр при обновлении» у острова ниже: по числу стартов из <html data-island> */
 const ISLAND_PREPAINT_CSS = [
   `html:not([data-island="${LANDMARK_COUNT}"]) [data-island-pre] [data-island-haze]{display:none}`,
@@ -132,12 +76,10 @@ const ISLAND_PREPAINT_CSS = [
   }),
 ].join("")
 
+const VIEW = [0, 0, 380, 216] as const
+
 /** `reread` меняется — остров перечитывает память (вернули копию); `children` — последним в колонке */
 export function Island({ reread = 0, children }: { reread?: number; children?: React.ReactNode }) {
-  // Мерцание звёзд/воды/ореола редкой находки — CSS (.sv-pulse), не SMIL: SMIL считается в главном потоке и
-  // перерисовывает весь остров на каждом шаге (15.11). При «уменьшении движения» класс просто не ставится — как
-  // раньше не рендерился <animate>.
-  const reduceMotion = useReducedMotion()
   // переход по табу — остров из памяти в первом же кадре, без скелетона (hooks/use-client-mount.ts); бэкфилл
   // находок и отметка «увидел» — по-прежнему в эффекте
   const clientMount = useClientMount()
@@ -185,10 +127,8 @@ export function Island({ reread = 0, children }: { reread?: number; children?: R
 
   // Подсветка последней награды, если она заработана сегодня
   const newLandmarkIndex = startedToday && count <= LANDMARK_COUNT ? count - 1 : -1
-  const newFindStartId =
-    startedToday && count > LANDMARK_COUNT && lastStart
-      ? finds.find((f) => f.startId === lastStart.id)?.startId ?? null
-      : null
+  const newFindAt = startedToday && count > LANDMARK_COUNT && lastStart ? finds.findIndex((f) => f.startId === lastStart.id) : -1
+  const newFindStartId = newFindAt >= 0 ? finds[newFindAt].startId : null
 
   // Дневник: ориентиры + находки одной лентой, свежее сверху
   const diary: DiaryEntry[] = []
@@ -197,7 +137,7 @@ export function Island({ reread = 0, children }: { reread?: number; children?: R
       if (i < LANDMARK_COUNT) {
         diary.push({
           id: start.id,
-          name: landmarks[i].name,
+          name: ISLAND_ELEMENT_NAMES[i],
           rarity: 'landmark',
           date: start.date,
           label: trimLabel(start.label, 120),
@@ -228,7 +168,7 @@ export function Island({ reread = 0, children }: { reread?: number; children?: R
   const loreTimerRef = useRef<number | null>(null)
   function tapIsland() {
     if (diary.length === 0) {
-      setLore('Пока тут тихо. Первый же старт — и у этого места появится первая история.')
+      setLore('Пока тут тихо. Первый же старт, и у этого места появится первая история.')
     } else {
       const entry = diary[Math.floor(Math.random() * diary.length)]
       /*
@@ -242,9 +182,9 @@ export function Island({ reread = 0, children }: { reread?: number; children?: R
        * кавычках: они снимают согласование по роду и падежу.
        */
       const templates = [
-        `«${entry.name}» — это был твой старт «${entry.label}». Я помню.`,
-        `Видишь «${entry.name}»? Это ты тогда взялся за «${entry.label}».`,
-        `«${entry.name}» здесь из-за тебя. Ты начал «${entry.label}».`,
+        `«${entry.name}» здесь с твоего старта «${entry.label}». Я помню.`,
+        `Видишь «${entry.name}»? Это твой старт «${entry.label}».`,
+        `«${entry.name}» здесь из-за тебя. В тот день был старт «${entry.label}».`,
       ]
       setLore(templates[Math.floor(Math.random() * templates.length)])
     }
@@ -266,145 +206,31 @@ export function Island({ reread = 0, children }: { reread?: number; children?: R
       <div className="flex flex-col gap-1">
         <h1 className="text-2xl font-bold tracking-tight">Остров</h1>
         <p className="text-sm leading-relaxed text-muted-foreground">
-          Каждый старт — новый кусочек. Ничего не сгорает и не откатывается.
+          С каждым стартом новый кусочек. Ничего не сгорает и не откатывается.
         </p>
       </div>
 
       <button
         type="button"
         onClick={tapIsland}
-        aria-label="Коснуться острова — напарник вспомнит историю"
-        className="glass glass-interactive press cursor-pointer overflow-hidden rounded-3xl text-left focus-visible:ring-2 focus-visible:ring-ring"
+        aria-label="Коснуться острова: напарник вспомнит историю"
+        className="island-frame glass glass-solid glass-interactive press cursor-pointer rounded-3xl text-left focus-visible:ring-2 focus-visible:ring-ring"
       >
-        <svg
-          viewBox="0 0 380 216"
-          role="img"
-          aria-label={`Остров напарника: ${count} стартов, ${finds.length} находок`}
-          className="block w-full"
-          data-island-pre={starts === null ? "" : undefined}
+        {/* первый кадр при обновлении: до чтения памяти на всех местах стояли силуэты, потом их сменяли постройки
+            (16.11). Число стартов уже знает скрипт первого кадра (lib/app-prepaint.ts): сразу видны настоящие постройки */}
+        <style>{ISLAND_PREPAINT_CSS}</style>
+        <IslandScene
+          world
+          view={VIEW}
+          count={starts === null ? null : count}
+          finds={finds}
+          grow={newLandmarkIndex}
+          without={{ find: newFindStartId }}
+          className="rounded-[calc(var(--radius-3xl)-1px)]"
+          label={`Остров напарника: ${count} стартов, ${finds.length} находок`}
         >
-          {/* первый кадр при обновлении: до чтения памяти на всех местах стояли силуэты, потом их сменяли постройки
-              (16.11). Число стартов уже знает скрипт первого кадра (lib/app-prepaint.ts): сразу видны настоящие постройки */}
-          <style>{ISLAND_PREPAINT_CSS}</style>
-          <defs>
-            {/* Ночное небо: глубина сверху, тёплая дымка у горизонта */}
-            <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="var(--color-background)" />
-              <stop offset="72%" stopColor="var(--color-background)" />
-              <stop offset="100%" stopColor="var(--color-secondary)" />
-            </linearGradient>
-            <linearGradient id="sea" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="var(--color-secondary)" />
-              <stop offset="100%" stopColor="var(--color-background)" />
-            </linearGradient>
-            <radialGradient id="moonhaze" cx="0.5" cy="0.5" r="0.5">
-              <stop offset="0%" stopColor={c.warm} stopOpacity="0.14" />
-              <stop offset="100%" stopColor={c.warm} stopOpacity="0" />
-            </radialGradient>
-          </defs>
-
-          {/* небо */}
-          <rect x="0" y="0" width="380" height="162" fill="url(#sky)" />
-          {/* звёзды: живут своей жизнью, каждая мерцает в своём ритме */}
-          {[
-            [24, 18, 1.1], [58, 40, 0.8], [96, 14, 1.3], [132, 52, 0.7],
-            [168, 24, 1.0], [205, 44, 0.8], [242, 12, 1.2], [262, 56, 0.7],
-            [292, 30, 1.0], [348, 20, 1.1], [362, 58, 0.8], [30, 66, 0.7],
-          ].map(([x, y, r], i) => (
-            <circle
-              key={i}
-              cx={x}
-              cy={y}
-              r={r}
-              fill="var(--color-muted-foreground)"
-              opacity="0.5"
-              className={reduceMotion ? undefined : 'sv-pulse'}
-              style={reduceMotion ? undefined : svPulse(0.25, 0.75, 2.6 + (i % 5) * 0.9, (i % 7) * 0.5)}
-            />
-          ))}
-          {/* дымка вокруг луны-ориентира — появляется вместе с ней (10-й старт) */}
-          {(starts === null || count >= LANDMARK_COUNT) && <circle data-island-haze="" cx="320" cy="44" r="42" fill="url(#moonhaze)" />}
-
-          {/* вода */}
-          <rect x="0" y="158" width="380" height="58" fill="url(#sea)" />
-          {/* отражение острова */}
-          <ellipse cx="190" cy="182" rx="130" ry="12" fill="var(--color-accent)" opacity="0.28" />
-          {/* блики на воде: медленно дышат */}
-          {[
-            [52, 190, 26], [136, 198, 34], [230, 192, 22], [312, 200, 30], [180, 206, 40],
-          ].map(([x, y, w], i) => (
-            <line
-              key={i}
-              x1={x} y1={y} x2={x + w} y2={y}
-              stroke="var(--color-muted-foreground)"
-              strokeWidth="1.4"
-              strokeLinecap="round"
-              opacity="0.25"
-              className={reduceMotion ? undefined : 'sv-pulse'}
-              style={reduceMotion ? undefined : svPulse(0.1, 0.35, 3.4 + i * 0.7, i * 0.8)}
-            />
-          ))}
-
-          {/* остров: песчаная кромка, объёмный холм травы, тень берега */}
-          <ellipse cx="190" cy="156" rx="146" ry="26" fill={c.ground} />
-          <path
-            d="M50 156
-               Q66 132 108 136 Q128 124 160 130 Q190 118 222 130
-               Q254 122 276 134 Q312 130 330 156
-               Q300 172 190 174 Q80 172 50 156 Z"
-            fill={c.groundDark}
-            opacity="0.7"
-          />
-          <ellipse cx="190" cy="160" rx="140" ry="17" fill={c.groundDark} opacity="0.35" />
-          {landmarks.map((landmark, i) => (
-            <g
-              key={landmark.key}
-              data-island-i={i}
-              // прорастает только новое, заработанное сегодня (CLAUDE.md §4 «одна прорисовка роста — один раз»); остальное
-              // стоит сразу: раньше при каждом входе в Мир весь остров 0,7 с вырастал из пустого (16.11, владелец)
-              className={i < count && i === newLandmarkIndex ? 'island-grow island-new-element' : undefined}
-            >
-              {starts === null ? (
-                // первый кадр при обновлении: постройка или силуэт — по числу стартов (ISLAND_PREPAINT_CSS)
-                <>
-                  <g data-island-real="">{landmark.render(true, false)}</g>
-                  <g data-island-ghost="">{landmark.render(false, false)}</g>
-                </>
-              ) : (
-                landmark.render(i < count, i === count)
-              )}
-            </g>
-          ))}
-          {finds.map((find, i) => {
-            const pos = findPosition(find, i)
-            const sprite = findSprites[find.key]
-            if (!sprite) return null
-            return (
-              // Позиционирующий transform живёт на ВНЕШНЕМ <g>, анимация
-              // island-grow — на ВНУТРЕННЕМ: если оба атрибута трогают
-              // transform на одном узле, CSS-анимация молча побеждает и
-              // translate/scale находки теряется (CLAUDE.md §5.1) — тот же
-              // паттерн, что уже используется у landmarks выше.
-              <g key={find.startId} transform={`translate(${pos.x} ${pos.y}) scale(${pos.s})`}>
-                <g className={find.startId === newFindStartId ? 'island-grow island-new-element' : undefined}>
-                  {/* Редкая находка светится золотом — тёплый жёлтый закреплён за rare */}
-                  {find.rarity === 'rare' && (
-                    <circle
-                      cx="0"
-                      cy="-10"
-                      r="20"
-                      fill="var(--color-reward)"
-                      opacity="0.16"
-                      className={reduceMotion ? undefined : 'sv-pulse'}
-                      style={reduceMotion ? undefined : svPulse(0.08, 0.2, 3.2)}
-                    />
-                  )}
-                  {sprite}
-                </g>
-              </g>
-            )
-          })}
-        </svg>
+          {newFindAt >= 0 && <FreshFind glow find={finds[newFindAt]} index={newFindAt} view={VIEW} className="island-grow island-new-element" />}
+        </IslandScene>
       </button>
 
       {/* Голос острова: живёт 6 секунд после прикосновения */}
@@ -421,7 +247,7 @@ export function Island({ reread = 0, children }: { reread?: number; children?: R
         <div className="glass flex flex-col gap-2 rounded-2xl p-5">
           <p className="text-sm font-semibold">Видишь очертания? Это всё уже твоё.</p>
           <p className="text-sm leading-relaxed text-muted-foreground">
-            Дерево, костёр, домик, причал — они ждут. Первый же старт, даже минутный, зажжёт
+            Дерево, костёр, домик и причал ждут. Первый же старт, даже минутный, зажжёт
             первый росток.
           </p>
         </div>
@@ -442,7 +268,7 @@ export function Island({ reread = 0, children }: { reread?: number; children?: R
               название стоит прямым объектом в кавычках, а они снимают и род,
               и падеж — работает и для «Луна над островом». */}
           Видишь, что дышит? Следующий старт вырастит здесь «
-          {ISLAND_ELEMENT_NAMES[count]}». Коснись острова — вспомню, как что появилось.
+          {ISLAND_ELEMENT_NAMES[count]}». Коснись острова, и вспомню, как что появилось.
         </p>
       )}
 
@@ -516,14 +342,14 @@ export function Island({ reread = 0, children }: { reread?: number; children?: R
                   )}
                 </span>
                 <span className="text-sm leading-relaxed text-muted-foreground">
-                  {formatDate(entry.date)} — ты начал «{entry.label}»
+                  {formatDate(entry.date)}, старт «{entry.label}»
                 </span>
               </div>
             </li>
           ))}
           {diary.length > recentDiary.length && (
             <li className="rounded-xl border border-white/12 bg-white/[0.04] px-4 py-3 text-sm leading-relaxed text-muted-foreground backdrop-blur-sm">
-              И ещё {diary.length - recentDiary.length} записей раньше — всё это по-прежнему на
+              И ещё {diary.length - recentDiary.length} записей раньше. Всё это по-прежнему на
               острове.
             </li>
           )}

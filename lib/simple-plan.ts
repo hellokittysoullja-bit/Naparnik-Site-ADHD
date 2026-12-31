@@ -3,6 +3,7 @@ import { BLANK_STEPS } from '@/lib/blank-plans'
 import { nameless } from '@/lib/break-task'
 import { coresOf } from '@/lib/lines'
 import { urgentPlan } from '@/lib/urgent'
+import { squash } from '@/lib/stretch'
 import { anyPlan, finerPlan, readable, simpleKind } from '@/lib/verb-plans'
 
 export { urgentPlan }
@@ -19,14 +20,14 @@ export type SimplePlan = { steps: string[]; minutes: number[] }
 const NEAR: readonly (readonly [Danger, RegExp])[] = [
   ['gas', / (?:газа?|газов\p{L}*|газом|пропан\p{L}*) /u],
   ['pit', / (?:колод(?:ец|ца|це|цем|цы)|септик\p{L}*|выгребн\p{L}*) /u],
-  ['electric', / (?:провод(?:а|ов|ам|ами|к\p{L}*)?|кабел\p{L}*|розет\p{L}*|электр\p{L}*|щит(?:ок|к\p{L}*)|люстр\p{L}*|выключател\p{L}*|220) /u],
+  ['electric', / (?:провод(?:а|ов|ам|ами|к\p{L}*)?|кабел\p{L}*|розет\p{L}*|электр(?!он|озубн|обритв|ощ[её]тк|осамокат|огитар|опиан|овел|омобил|окар|огрелк|оодеял)\p{L}*|щит(?:ок|к\p{L}*)|люстр\p{L}*|выключател\p{L}*|220) /u],
   ['device', / (?:бойлер\p{L}*|водонагревател\p{L}*|микроволнов\p{L}*|трансформатор\p{L}*) /u],
   ['height', / (?:крыш\p{L}*|кровл\p{L}*|карниз\p{L}* дома|фасад\p{L}*|дымоход\p{L}*|на высоте) /u],
   // болезнь и травма — не «сделать первый маленький кусок», а врач; если станет хуже — 103 в том же плане
   ['doctor', / (?:болит|болят|(?:за|раз)болел\p{L}*|тошнит|рвет|вырвало|голова кружится|кружится голова|температура|температурит|знобит|кашляю|кашляет|кашель|насморк|перелом|вывих\p{L}*|подвернул\p{L}*|растяжение|ушиб\p{L}*|об[жо]ж?ег\p{L}*|обожг\p{L}*|ожог|порезал(?:ся|ась)?|укусил[аи]?|укус|немеет|немеют|онемел\p{L}*|отравил(?:ся|ась|ись)|отравление|давление (?:скачет|высокое|низкое|упало|поднялось|\p{N}+)|сыпь|понос|диарея|запор|воспалил\p{L}*|гноится|опухл[аио]|опух) /u],
   ['doctor', / сломал[аи]? (?:\p{L}+ )?(?:рук|ног(?!о?т)|пал[еь]ц|ребр|ключиц|нос|зуб|запясть|лодыжк)\p{L}* | (?:перепутал|выпил|принял)[аи]? (?:\p{L}+ )?(?:лекарств|таблет|доз)\p{L}* /u],
 ]
-const BY_HAND = new Set(['general', 'setup', 'fix', 'make', 'sort', 'check', 'finish', 'cancel', 'gather', 'tiny', 'sortout', 'mend', 'batch'])
+const BY_HAND = new Set(['general', 'setup', 'fix', 'make', 'sort', 'check', 'finish', 'cancel', 'gather', 'tiny', 'sortout', 'mend', 'batch', 'workshop', 'yard', 'transfer', 'settings', 'measure', 'charge', 'fire', 'load'])
 /** помыть люстру и газовую плиту можно самому, а чистить дымоход — нет; «пережить отравление» — это врач, а не «побыть без спешки» */
 const ONLY: Readonly<Record<string, readonly Danger[]>> = { clean: ['height', 'pit'], calm: ['doctor'], rest: ['doctor'] }
 const nearDanger = (task: string): Danger | null => {
@@ -41,7 +42,8 @@ const nearDanger = (task: string): Danger | null => {
 /** «не могу начать», «дел по горло» — тот же план, что с сетью */
 const BLANK = new Map<string, readonly (readonly [string, number])[]>(Object.entries(BLANK_STEPS).map(([title, plan]) => [title.toLowerCase(), plan]))
 
-export function simplePlan(task: string): SimplePlan | null {
+export function simplePlan(said: string): SimplePlan | null {
+  const task = squash(said)
   const same = BLANK.get(task.trim().toLowerCase())
   if (same) return { steps: same.map(([text]) => text), minutes: same.map(([, minutes]) => minutes) }
   // что-то случилось прямо сейчас — свой короткий план: первый шаг сразу, номер службы последней строкой

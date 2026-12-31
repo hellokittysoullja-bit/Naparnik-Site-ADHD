@@ -14,7 +14,7 @@ import { BOOKS } from '../library/books.generated'
 import type { PlanHint } from './plan-hint'
 import { renderLibrary, searchLibrary } from '../library/search'
 import { fitConversation } from '../prompt/context-budget'
-import { CHAT_SYSTEM, FOCUS_CHAT_SYSTEM, situation } from '../prompt/tasks/chat'
+import { CHAT_SYSTEM, FOCUS_CHAT_SYSTEM, shiftOf, situation } from '../prompt/tasks/chat'
 import { memoryInput, savePlanInput, tools } from '../tools/catalog'
 import { DEVICE_REFUSED } from '../channels/web'
 import { GREETS, claimKinds, type ClaimKind } from '../guards/output'
@@ -47,6 +47,25 @@ function planFor(text: string): { hint: PlanHint | null; render: (p: PlanHint | 
   } catch {
     return null
   }
+}
+
+/** Точный ответ, который у кота уже есть (plan-hint.ts ownAnswer); база ещё не прогрета — без него */
+function ownFor(text: string, bot: boolean, calls: boolean, hour?: number) {
+  if (!planLib) return []
+  try {
+    const now = Date.now()
+    const own = planLib.ownAnswer(text, { place: bot ? 'bot' : 'site', calls }, now, (hour === undefined ? 3 : shiftOf(now, hour)) * 60)
+    return own ? [{ title: 'Точный ответ на эту реплику, уже проверен: числа, даты и названия кнопок бери отсюда', text: own }] : []
+  } catch {
+    return []
+  }
+}
+/** «а дальше?», «не помогло», «почему?» — о прошлой реплике: знания и план ищем по ней, в самой этой искать не по чему */
+const GOES_ON =
+  /^(?:(?:ну|и|а|ок|да|нет|так|блин|хорошо)[\s,]+)*(?:(?:что\s+|ч[её]\s+)?(?:дальше|потом|теперь)|почему|зачем|как(?:\s+это)?|подробнее|не\s+(?:помог|вышл|получ|сработал|могу|хочу)\p{L}*|(?:давай\s+)?друг\p{L}*|ещ[её](?:\s+\p{L}+)?|сделал\p{L}*|готово|это\s+долго)[\s?!.)]*$/iu
+export function topicOf(texts: readonly string[]): string {
+  const last = texts.at(-1) ?? ''
+  return GOES_ON.test(last.trim()) ? (texts.slice(0, -1).findLast((t) => !GOES_ON.test(t.trim())) ?? last) : last
 }
 
 /**
@@ -97,21 +116,23 @@ export async function chatTurn(input: {
   const snapshot = await prefetchWithin(input.memory, input.ctx)
   const summary = renderSummary(input.summary?.lines, input.summary?.madeOn)
   // знания под реплику: включённые карточки content/cat/knowledge (нет подходящих — блока нет вовсе)
-  const cards = selectKnowledge(KNOWLEDGE, [input.userTexts.at(-1) ?? ''])
+  const topic = topicOf(input.userTexts)
+  const cards = selectKnowledge(KNOWLEDGE, [topic])
+  const own = ownFor(input.userTexts.at(-1) ?? '', input.ctx.channel === 'telegram', input.reminders === 'on', input.clientHour)
   // отрывки из книг под реплику: 1–3 лучших, только если правда о том же (нет книг или совпадений — блока нет)
-  const passages = searchLibrary(BOOKS, input.userTexts.at(-1) ?? '')
+  const passages = searchLibrary(BOOKS, topic)
   // готовый план дела из базы, о котором говорит человек (нет такого дела — блока нет)
-  const planned = planFor(input.userTexts.at(-1) ?? '')
+  const planned = planFor(topic)
   const plan = planned?.hint ?? null
-  const used = [...cards.map((c) => c.id), ...(plan ? ['plan'] : []), ...passages.map((p) => `${p.book.id}#${p.chunk}`)]
+  const used = [...(own.length ? ['own'] : []), ...cards.map((c) => c.id), ...(plan ? ['plan'] : []), ...passages.map((p) => `${p.book.id}#${p.chunk}`)]
   if (used.length) emit({ type: 'knowledge.used', ids: used }, input.ctx)
   const { instructions, messages } = assemble({
     taskSystem: input.mode === 'focus' ? FOCUS_CHAT_SYSTEM : CHAT_SYSTEM,
     memory: renderMemory(snapshot),
     summary: summary.block,
-    skills: renderSkills(snapshot, input.userTexts.at(-1) ?? ''),
+    skills: renderSkills(snapshot, topic),
     situation: situation(input.clientHour, input.reminders, input.ctx.channel === 'telegram' ? 'telegram' : undefined, input.promised),
-    knowledge: renderKnowledge(cards),
+    knowledge: renderKnowledge([...own, ...cards]),
     plan: planned?.render(plan),
     library: renderLibrary(passages),
     // бюджет истории (prompt/context-budget.ts): сайт укладывается и так, боту с длинной историей — обязательно

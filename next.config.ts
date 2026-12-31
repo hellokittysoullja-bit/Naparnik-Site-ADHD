@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import type { NextConfig } from 'next'
 import { ENTRY_VARIANTS } from './content/entry-variants'
 
@@ -68,13 +70,28 @@ export function entryVariantRewrites() {
 // В индексе остаются лендинг и публичные страницы.
 const NOINDEX = ['/app', '/app/:path*', '/start', '/plan/:path*', '/session/:path*', '/save', '/today', '/login', '/v/:path*']
 
+/**
+ * Адрес базы готовых планов для телефона (lib/pocket-base.ts) с версией содержимого. Файл собирает scripts/build-pocket.mjs в
+ * prebuild и в git не лежит; нет его (dev без сборки) — нет и базы, без сети работают простые планы
+ */
+function pocketBase() {
+  try {
+    return `/pocket/base.js?v=${createHash('sha256').update(readFileSync('public/pocket/base.js')).digest('hex').slice(0, 10)}`
+  } catch {
+    return ''
+  }
+}
+
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  env: { NEXT_PUBLIC_POCKET_BASE: pocketBase() },
   // Проверка типов — часть сборки: ошибка типа больше не уезжает в прод молча (раньше стоял ignoreBuildErrors).
   images: {
     unoptimized: true,
   },
   experimental: {
+    // экран 404 — своя страница (app/global-not-found.tsx), а не довесок к каждой
+    globalNotFound: true,
     // Сборщик склеивает мелкие куски, чтобы было меньше запросов, и при этом кладёт одни и те же модули в несколько кусков:
     // общий код памяти и разбивки (~12 КБ gzip) ехал на каждую страницу трижды (29.12, 30 КБ лишнего). У сайта HTTP/2,
     // лишний запрос почти ничего не стоит: цена запроса ниже, экраны /app открывают вместе. Ещё мельче (10 000 / 15 000) —
@@ -122,6 +139,7 @@ const nextConfig: NextConfig = {
       immutable('/mascot/:path*'),
       immutable('/scene/:path*'),
       immutable('/pomogaet/:path*'),
+      immutable('/pocket/:path*'),
       {
         source: '/:path*',
         headers: [

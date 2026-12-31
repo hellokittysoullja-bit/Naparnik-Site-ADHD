@@ -1,4 +1,4 @@
-import { startOf } from './break-task'
+import { startOf } from './start-of'
 import type { CareKey } from './care-lines'
 
 /** Лёгкая часть разбора записей: слова кота и пределы, без правил (они в lib/dump.ts и едут следом за экраном, lib/words.ts) */

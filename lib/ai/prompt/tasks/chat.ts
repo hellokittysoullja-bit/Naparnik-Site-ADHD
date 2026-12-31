@@ -49,12 +49,25 @@ function timeOfDay(hour: number): string {
   return 'ночь'
 }
 
+/**
+ * Число и день недели у человека. Модель их не знает и выдумывала: «сегодня вторник», «до пятницы три дня». Час человека
+ * известен, значит, известен и его сдвиг от Гринвича
+ */
+export function shiftOf(now: number, hour: number): number {
+  const shift = hour - new Date(now).getUTCHours()
+  return shift < -11 ? shift + 24 : shift > 12 ? shift - 24 : shift
+}
+export function localDay(now: number, hour: number): string {
+  return new Date(now + shiftOf(now, hour) * 3_600_000).toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
+}
+
 /** Время суток у человека; без часа (бот не знает часового пояса) — блока нет, а не выдуманный полдень */
-export function situation(hour: number | undefined, reminders?: 'on' | 'off', channel?: 'telegram', promised?: readonly string[]): string | undefined {
+export function situation(hour: number | undefined, reminders?: 'on' | 'off', channel?: 'telegram', promised?: readonly string[], now = Date.now()): string | undefined {
   if (typeof hour !== 'number' && !reminders && !channel) return undefined
   return dataBlock('situation', {
     'время суток': typeof hour === 'number' ? timeOfDay(hour) : undefined,
     час: hour,
+    сегодня: typeof hour === 'number' ? localDay(now, hour) : undefined,
     // от этого зависит, вправе ли кот обещать «напишу первым» (бота у человека может не быть)
     'напоминания в Telegram': reminders === 'on' ? 'подключены' : reminders === 'off' ? 'не подключены' : undefined,
     // его расписание: другого времени кот назвать не вправе

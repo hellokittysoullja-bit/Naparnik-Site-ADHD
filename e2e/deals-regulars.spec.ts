@@ -138,6 +138,6 @@ test('реплика кота в переписке сразу целиком, �
   const line = page.getByText('На завтра у нас уже лежит план')
   await expect(line).toBeVisible()
   expect(await line.evaluate((e) => e.scrollHeight - e.clientHeight)).toBeLessThanOrEqual(2)
-  await expect(page.getByText('начнём что-то маленькое')).toBeVisible()
+  await expect(page.getByText('начать что-то маленькое')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Дочитать' })).toHaveCount(0)
 })

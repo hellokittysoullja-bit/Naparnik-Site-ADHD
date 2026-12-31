@@ -97,10 +97,10 @@ test('последний шаг: дело закончено, и к его на�
     more: { stepQueue: { task: 'Сдать курсовую', steps: ['Открыть файл', 'Отправить'] } },
   })
   await button(page, 'Сделал').click()
-  await expect(button(page, 'Ещё одна сессия')).toBeVisible()
-  await expect(page.getByText('Шагов в этом деле больше нет', { exact: false })).toBeVisible()
+  // праздник (e2e/deal-closed.spec.ts) или, если его экран ещё не доехал, обычный финал: дальше оба ведут к чистому листу
+  await expect(page.getByRole('heading', { name: 'Дело закрыто!' }).or(page.getByText('Шагов в этом деле больше нет', { exact: false }))).toBeVisible()
   expect(await get(page, 'stepQueue')).toBeNull()
-  await button(page, 'Ещё одна сессия').click()
+  await button(page, 'Взять новое дело').or(button(page, 'Ещё одна сессия')).click()
   await expect(field(page)).toHaveValue('')
   await page.reload()
   await expect(field(page)).toHaveValue('')
@@ -109,7 +109,7 @@ test('последний шаг: дело закончено, и к его на�
 test('дело сделано целиком: в «Делах» отмечены все шаги (№101)', async ({ page }) => {
   await open(page, { deals: [deal('a', 'Помыть посуду', [step('Собрать'), step('Помыть'), step('Вытереть')])], task: 'помыть посуду', deal: 'a', ago: 600 })
   await button(page, 'Сделал').click()
-  await expect(button(page, 'Ещё одна сессия')).toBeVisible()
+  await expect(button(page, 'Взять новое дело').or(button(page, 'Ещё одна сессия'))).toBeVisible()
   expect(await stepsOf(page)).toEqual(['+Собрать', '+Помыть', '+Вытереть'])
 })
 
@@ -298,7 +298,8 @@ for (const [when, now, date, morning] of [
     await button(page, 'Сделал').click()
     await button(page, 'На сегодня всё').click()
     await button(page, when).click()
-    await expect.poll(async () => await get(page, 'plan')).toMatchObject({ firstStep: 'Сдать', forDate: date })
+    // договорённостей может быть несколько: у каждого дела своя (30.12)
+    await expect.poll(async () => await get(page, 'plan')).toMatchObject([{ firstStep: 'Сдать', forDate: date }])
     await expect(page.getByText(new RegExp(`Договорились: ${when.toLowerCase()}`))).toBeVisible()
     // в переписке кот зовёт в этот день, без «в Завтра утром» и «в сегодня вечером»
     await page.clock.setFixedTime(new Date(`${date}T10:00:00`))

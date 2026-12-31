@@ -143,7 +143,10 @@ export function confetti(bursts: Burst[], opts: { duration?: number; avoid?: DOM
 
   const frame = (now: number) => {
     if (!t0) t0 = last = now
-    const dt = Math.min(0.033, (now - last) / 1000)
+    // слабый телефон рисует реже: за длинный кадр бумажки проходят весь свой путь мелкими шажками, а не зависают в воздухе
+    const passed = Math.min(0.25, (now - last) / 1000)
+    const hops = Math.max(1, Math.ceil(passed / 0.033))
+    const dt = passed / hops
     last = now
     const el = now - t0
     g.clearRect(0, 0, W, H)
@@ -157,15 +160,17 @@ export function confetti(bursts: Burst[], opts: { duration?: number; avoid?: DOM
       if (age > p.life) continue
       alive++
       // воздух: бумажка тормозит быстро и дальше «планирует», качаясь из стороны в сторону
-      p.vx -= p.vx * p.drag * dt
-      p.vy -= p.vy * p.drag * dt
-      p.vy += p.grav * dt
-      if (p.vy > p.vmax) p.vy = p.vmax
-      p.wob += dt * 5
-      p.x += (p.vx + (p.kind === 'leaf' || p.kind === 'ribbon' || p.kind === 'paw' ? Math.sin(p.wob) * p.wobAmp : 0)) * dt
-      p.y += p.vy * dt
-      p.rot += p.vr * dt
-      p.flip += p.vflip * dt
+      for (let i = 0; i < hops; i++) {
+        p.vx -= p.vx * p.drag * dt
+        p.vy -= p.vy * p.drag * dt
+        p.vy += p.grav * dt
+        if (p.vy > p.vmax) p.vy = p.vmax
+        p.wob += dt * 5
+        p.x += (p.vx + (p.kind === 'leaf' || p.kind === 'ribbon' || p.kind === 'paw' ? Math.sin(p.wob) * p.wobAmp : 0)) * dt
+        p.y += p.vy * dt
+      }
+      p.rot += p.vr * passed
+      p.flip += p.vflip * passed
       if (p.y > H + 40) continue
       const fade = Math.min(1, (p.life - age) / 420)
       g.globalAlpha = fade

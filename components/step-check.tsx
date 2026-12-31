@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react'
 import { Clock } from 'lucide-react'
-import { formatDuration } from '@/lib/deals'
+import { stepTime } from '@/lib/how-long'
 import { hapticReward } from '@/lib/haptics'
 
 /**
@@ -100,7 +100,7 @@ export function StepCheck({
       {minutes ? (
         <span className="time-pill inline-flex h-6 shrink-0 items-center gap-1 self-start rounded-full px-2 text-[11.5px] font-semibold tabular-nums">
           <Clock className="size-3" aria-hidden="true" />
-          {formatDuration(minutes)}
+          {stepTime(text, minutes)}
         </span>
       ) : null}
       {burst > 0 && <span className="step-ring" aria-hidden="true" />}

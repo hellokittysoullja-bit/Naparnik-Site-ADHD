@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { GOBLIN_PLANS } from '@/lib/ai/agents/breakdown-goblin'
 import { GOBLIN_MINUTES } from '@/lib/ai/agents/breakdown-minutes'
@@ -76,5 +77,40 @@ describe('оценка любого дела (22.11, research/30-estimate)', () 
     expect(c[2]).toBe(4320)
     expect(c[0] + c[1]).toBeLessThan(120)
     expect(calibratePlan(['Открыть', 'Нажать'], [1, 1])).toEqual([1, 1])
+  })
+})
+
+/** №41 (30.12): «Собрать материал» — 40 минут, а «Написать реферат» — 7, как «Написать письмо» */
+describe('шаг, который сам целое дело', () => {
+  const minutes = (task: string, steps: string[]) => estimate({ task, steps })
+  it.each([
+    ['Реферат по истории', 'Собрать материал', 'Написать реферат'],
+    ['Доклад', 'Найти материал', 'Написать доклад'],
+    ['Биология', 'Прочитать параграф', 'Подготовить презентацию'],
+    ['Учёба', 'Составить план', 'Написать эссе'],
+    ['Практика', 'Собрать документы', 'Написать отчёт'],
+  ])('«%s»: «%s» короче, чем «%s»', (task, small, big) => {
+    const [a, b] = minutes(task, [small, big])
+    expect(b).toBeGreaterThan(a)
+    expect(b).toBeGreaterThanOrEqual(60)
+  })
+  it('обычные дела в своём списке — по-настоящему, а не по минуте на каждое', () => {
+    const list = ['Погулять с собакой', 'Помыть посуду', 'Помыть пол', 'Сделать домашку', 'Помыть окна', 'Приготовить ужин']
+    minutes('Дела на неделю', list).forEach((m, i) => expect(m, list[i]).toBeGreaterThanOrEqual(12))
+  })
+  it('мелкое остаётся мелким, «почитать» — не вся книга, глава и плитка — со своей меркой', () => {
+    const small = ['Вынести мусор', 'Заправить кровать', 'Полить цветы', 'Попить воды', 'Почитать']
+    minutes('Дела на неделю', small).forEach((m, i) => expect(m, small[i]).toBeLessThanOrEqual(25))
+    expect(minutes('Диплом', ['Написать вторую главу'])[0]).toBeGreaterThanOrEqual(600)
+    expect(minutes('Ремонт в ванной', ['Положить новую плитку'])[0]).toBeGreaterThanOrEqual(600)
+  })
+  it('сверка с ручными оценками: своё дело шагом — в пределах ×2 не меньше чем у 70 %', () => {
+    const rows = readFileSync('research/30-estimate/manual-set.tsv', 'utf8').split('\n').filter((l) => l && !l.startsWith('#')).map((l) => l.split('\t')).filter((r) => Number(r[2]) > 0)
+    expect(rows.length).toBeGreaterThan(150)
+    const near = rows.filter(([, t, m]) => {
+      const r = minutes('Дела на неделю', [t])[0] / Number(m)
+      return r >= 0.5 && r <= 2
+    })
+    expect(near.length / rows.length).toBeGreaterThanOrEqual(0.7)
   })
 })

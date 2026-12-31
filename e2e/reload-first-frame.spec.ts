@@ -135,7 +135,8 @@ test('переписка: строка о весточках приходит в
     page,
     String(() => {
       const btn = [...document.querySelectorAll('button')].find((b) => /Повторить|Следующий шаг/.test(b.textContent ?? ''))
-      if (!btn) return null
+      // пока страница скрыта, человек её не видит (lib/first-frame.ts): считаем кадры с момента, когда она показана
+      if (!btn || getComputedStyle(document.body).visibility === 'hidden') return null
       // положение по вёрстке (без трансформаций): въезд экрана (app-page-in) двигает его на доли пикселя — это не прыжок
       let top = 0
       for (let el: HTMLElement | null = btn; el; el = el.offsetParent as HTMLElement | null) top += el.offsetTop
@@ -160,12 +161,12 @@ test('Мир: с первого кадра весь остров стоит, н�
       // кадры, которых человек не видит, не считаем: до #first-frame отрисовка заблокирована (app/layout.tsx), пока body
       // скрыт — страница держится до готовности (lib/first-frame.ts)
       if (!document.getElementById('first-frame') || getComputedStyle(document.body).visibility === 'hidden') return null
-      const svg = document.querySelector('svg[role="img"][aria-label^="Остров"]')
+      const svg = document.querySelector('[role="img"][aria-label^="Остров"]')
       if (!svg) return null
       const pre = svg.hasAttribute('data-island-pre')
       // постройки, видимые в кадре: до чтения памяти — варианты «постройка», после — первые count мест (count — из подписи)
       const built = pre
-        ? [...svg.querySelectorAll('[data-island-real]')].filter((g) => getComputedStyle(g).display !== 'none').length
+        ? [...svg.querySelectorAll('svg [data-island-real]')].filter((g) => getComputedStyle(g).display !== 'none').length
         : Math.min(Number((svg.getAttribute('aria-label') ?? '').match(/(\d+) старт/)?.[1] ?? 0), 10)
       return { built, growing: svg.querySelectorAll('.island-grow').length }
     }),

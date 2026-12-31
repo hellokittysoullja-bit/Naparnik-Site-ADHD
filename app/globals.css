@@ -259,7 +259,8 @@
    вечный луп на экране, где человек может подолгу разглядывать карту,
    становится источником отвлечения, а не приглашением. Три вдоха уже
    доносят сигнал «этот следующий»; после — тот же resting-опасити 0.13,
-   что и у остальных призраков. */
+   что и у остальных призраков (само значение 0.13 стоит ниже: до 31.12 его
+   не было, и после третьего вдоха силуэт вспыхивал в полную силу). */
 @keyframes island-ghost-breathe {
   0%,
   100% {
@@ -271,6 +272,7 @@
 }
 
 .island-next-ghost {
+  opacity: 0.13;
   animation: island-ghost-breathe 4.2s ease-in-out 3;
 }
 
@@ -426,7 +428,7 @@
   }
 }
 .chroma-appear {
-  animation: chroma-flash 0.6s ease-out both;
+  animation: chroma-flash 0.6s ease-out backwards;
   animation-delay: 0.08s;
 }
 @media (prefers-reduced-motion: reduce) {
@@ -559,6 +561,14 @@ body[data-focus-immersive] nav[aria-label="Основная навигация"]
    (сообщение «излучает» отправленную энергию). Оба материала строятся на
    тех же трёх слоях, что и .glass: преломление, кромка, тень.
    ========================================================================== */
+/* Очаг переписки: тёплое пятно за приветствием — готовым градиентом. Раньше круг размывал браузер (blur 64px), и на каждом
+   кадре заново: под ним дышит луна (31.12). Значения посчитаны той же размывкой Гаусса */
+.chat-hearth {
+  background: radial-gradient(circle 334.5px at 50% 72px, oklch(0.72 0.17 55 / 0.0904) 0%, oklch(0.72 0.17 55 / 0.0888) 5%, oklch(0.72 0.17 55 / 0.0842) 10%, oklch(0.72 0.17 55 / 0.0771) 15%, oklch(0.72 0.17 55 / 0.0680) 20%, oklch(0.72 0.17 55 / 0.0578) 25%, oklch(0.72 0.17 55 / 0.0473) 30%, oklch(0.72 0.17 55 / 0.0372) 35%, oklch(0.72 0.17 55 / 0.0280) 40%, oklch(0.72 0.17 55 / 0.0202) 45%, oklch(0.72 0.17 55 / 0.0139) 50%, oklch(0.72 0.17 55 / 0.0092) 55%, oklch(0.72 0.17 55 / 0.0057) 60%, oklch(0.72 0.17 55 / 0.0034) 65%, oklch(0.72 0.17 55 / 0.0019) 70%, oklch(0.72 0.17 55 / 0.0010) 75%, oklch(0.72 0.17 55 / 0.0005) 80%, oklch(0.72 0.17 55 / 0.0002) 85%, oklch(0.72 0.17 55 / 0) 100%);
+}
+@media (width >= 40rem) {
+  .chat-hearth { background: radial-gradient(circle 350.4px at 50% 80px, oklch(0.72 0.17 55 / 0.1001) 0%, oklch(0.72 0.17 55 / 0.0984) 5%, oklch(0.72 0.17 55 / 0.0935) 10%, oklch(0.72 0.17 55 / 0.0858) 15%, oklch(0.72 0.17 55 / 0.0760) 20%, oklch(0.72 0.17 55 / 0.0649) 25%, oklch(0.72 0.17 55 / 0.0533) 30%, oklch(0.72 0.17 55 / 0.0421) 35%, oklch(0.72 0.17 55 / 0.0319) 40%, oklch(0.72 0.17 55 / 0.0231) 45%, oklch(0.72 0.17 55 / 0.0159) 50%, oklch(0.72 0.17 55 / 0.0105) 55%, oklch(0.72 0.17 55 / 0.0065) 60%, oklch(0.72 0.17 55 / 0.0039) 65%, oklch(0.72 0.17 55 / 0.0021) 70%, oklch(0.72 0.17 55 / 0.0011) 75%, oklch(0.72 0.17 55 / 0.0006) 80%, oklch(0.72 0.17 55 / 0.0002) 85%, oklch(0.72 0.17 55 / 0) 100%); }
+}
 .chat-bubble-cat {
   /* Тёплый уголок был закодирован (0.1 альфы), но на реальном рендере
      терялся — измерено рендером (390×844@3x): пузырь читался ровным серым,
@@ -592,7 +602,8 @@ body[data-focus-immersive] nav[aria-label="Основная навигация"]
        перенесена на border ниже: WCAG 1.4.11 буквально про контраст
        ГРАНИЦЫ компонента, не обязательно всей заливки. */
     linear-gradient(oklch(0.4 0.02 150 / 0.9), oklch(0.4 0.02 150 / 0.9));
-  backdrop-filter: blur(16px) saturate(150%);
+  /* Размытия фона нет намеренно (31.12): заливка закрывает его на 90 %, разницы не видно (не больше 8 из 255), а телефон
+     размывал фон под каждой репликой на каждом кадре */
   /* Кромка не одной непрозрачностью по кругу: свет очага бьёт снизу-справа
      (см. сцену в AppBackdrop) — верхняя грань стекла ловит его ярче, нижняя
      тонет в тени. Та же физика, что уже применена в box-shadow ниже (inset
@@ -630,7 +641,7 @@ body[data-focus-immersive] nav[aria-label="Основная навигация"]
    2 прохода и стоп, не infinite: бесконечный блик на кнопке, которая
    стоит на экране минутами (это же героический CTA), — уже не акцент, а
    тикающий метроном, источник отвлечения для аудитории с СДВГ.
-   animation-fill-mode: both держит блик за кадром и до, и после проходов. */
+   За кадром блик и до, и после проходов: обычное место — то же, что в начале (поэтому backwards, см. .glass-shine). */
 @keyframes cta-sheen-sweep {
   0% {
     transform: translateX(-140%) skewX(-18deg);
@@ -661,7 +672,7 @@ body[data-focus-immersive] nav[aria-label="Основная навигация"]
   transform: translateX(-140%) skewX(-18deg);
   animation: cta-sheen-sweep 5s ease-in-out 2;
   animation-delay: 0.6s;
-  animation-fill-mode: both;
+  animation-fill-mode: backwards;
 }
 @media (prefers-reduced-motion: reduce) {
   .cta-sheen::after {
@@ -872,7 +883,8 @@ body[data-focus-immersive] nav[aria-label="Основная навигация"]
 }
 
 /* Дым из трубы: три завитка на одном 6с цикле с разной задержкой —
-   органичное поднятие, не три синхронных клона. */
+   органичное поднятие, не три синхронных клона. Завиток — отдельный
+   <svg> в 4,2 единицы рисунка: сдвиг 3 вправо и 18 вверх — в долях его размера. */
 @keyframes chimney-smoke-rise {
   0% {
     transform: translate(0, 0) scale(0.6);
@@ -882,13 +894,11 @@ body[data-focus-immersive] nav[aria-label="Основная навигация"]
     opacity: 0.5;
   }
   100% {
-    transform: translate(3px, -18px) scale(1.7);
+    transform: translate(71.43%, -428.57%) scale(1.7);
     opacity: 0;
   }
 }
 .chimney-smoke {
-  transform-box: fill-box;
-  transform-origin: center;
   animation: chimney-smoke-rise 6s ease-out infinite;
 }
 
@@ -978,6 +988,36 @@ body[data-focus-immersive] nav[aria-label="Основная навигация"]
     inset 0 1px 0 oklch(1 0 0 / 0.2),
     inset 0 0 24px oklch(1 0 0 / 0.025),
     0 10px 28px -14px oklch(0 0 0 / 0.5);
+}
+
+/* Стекло, за которым размывать нечего: всё закрыто своей непрозрачной картинкой (остров на «Мире», поле переписки) или
+   позади ровное тёмное небо (длительность в Фокусе). Браузер размывал и его — на каждом кадре, где что-то движется */
+.glass-solid,
+.chat-input-dock.glass {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+/* Рамка острова: стекло вместе с размытием насыщало и небо под рамкой. Этот оттенок теперь задан прямо, по фазам неба —
+   замер по снимкам «до и после», разница около 1 из 255 */
+html[data-sky="night"] .island-frame {
+  --glass-border: rgb(169 240 253 / 0.195);
+  --glass-border-top: rgb(157 213 217 / 0.32);
+  --glass-border-bottom: rgb(149 233 255 / 0.12);
+}
+html[data-sky="dawn"] .island-frame {
+  --glass-border: rgb(250 254 250 / 0.17);
+  --glass-border-top: rgb(159 182 180 / 0.395);
+  --glass-border-bottom: rgb(253 198 186 / 0.125);
+}
+html[data-sky="day"] .island-frame {
+  --glass-border: rgb(169 255 251 / 0.185);
+  --glass-border-top: rgb(174 245 238 / 0.27);
+  --glass-border-bottom: rgb(144 255 243 / 0.115);
+}
+html[data-sky="dusk"] .island-frame {
+  --glass-border: rgb(255 252 255 / 0.17);
+  --glass-border-top: rgb(233 255 255 / 0.24);
+  --glass-border-bottom: rgb(254 193 186 / 0.13);
 }
 
 .glass-interactive {
@@ -1075,7 +1115,10 @@ body[data-focus-immersive] nav[aria-label="Основная навигация"]
    ========================================================================== */
 
 /* Э4 · Лунный блик по стеклу: ОДИН проход при появлении элемента (не hover).
-   Тёплая кость лунного света (hue 95), никогда не лайм. */
+   Тёплая кость лунного света (hue 95), никогда не лайм.
+   Правило для всех разовых анимаций (31.12): конец равен обычному виду — тогда `backwards`, а не `both`/`forwards`.
+   Удержанный последний кадр браузер считает живой анимацией и держит для неё отдельный слой, пока открыт экран: в
+   переписке их набиралось по одному на каждую реплику (80 у того, кто с нами давно), на «Делах» — по одному на лапку. */
 @keyframes glass-shine {
   from { transform: translateX(-140%) skewX(-18deg); }
   to { transform: translateX(260%) skewX(-18deg); }
@@ -1096,7 +1139,7 @@ body[data-focus-immersive] nav[aria-label="Основная навигация"]
     transparent 100%
   );
   transform: translateX(-140%) skewX(-18deg);
-  animation: glass-shine 0.35s ease-out 1 both;
+  animation: glass-shine 0.35s ease-out 1 backwards;
   animation-delay: 0.85s;
   pointer-events: none;
 }
@@ -1397,7 +1440,7 @@ body[data-companion-speaking] .app-hearth {
   pointer-events: none;
   background: linear-gradient(105deg, transparent 0%, oklch(1 0 0 / 0.12) 50%, transparent 100%);
   transform: translateX(-140%) skewX(-18deg);
-  animation: btn-sheen-sweep 0.35s ease-out 1 both;
+  animation: btn-sheen-sweep 0.35s ease-out 1 backwards;
   animation-delay: 0.85s;
 }
 @media (prefers-reduced-motion: reduce) {
@@ -1682,6 +1725,10 @@ body[data-focus-immersive] .session-main {
   height: 100dvh;
   min-height: 0;
   overflow: hidden;
+}
+/* Праздник закрытого дела идёт без меню, а стоит сразу там, где будет с ним: меню вернулось — ничего не сдвинулось */
+body[data-focus-immersive] [data-deal-closed] {
+  margin-bottom: calc(4.5rem + var(--sab));
 }
 /* без «резинки» Safari, пока идёт сессия: страница не тянется и не показывает край под собой */
 html:has(body[data-focus-immersive]),
@@ -2122,16 +2169,16 @@ body:is([data-home-camp], [data-own-scene]) .glass-nav {
   background-size: 20px 0.62em;
 }
 @keyframes step-draw { from { clip-path: inset(-20% 100% -20% 0); } to { clip-path: inset(-20% 0 -20% 0); } }
-.step-row[data-burst] .step-ink { animation: step-draw 440ms 90ms cubic-bezier(0.55, 0.1, 0.25, 1) both; }
+.step-row[data-burst] .step-ink { animation: step-draw 440ms 90ms cubic-bezier(0.55, 0.1, 0.25, 1) backwards; }
 /* галочка рисуется штрихом, а не появляется целиком */
 .step-tick path { stroke-dasharray: 1; stroke-dashoffset: 0; }
-.step-row[data-burst] .step-tick path { animation: step-tick 300ms 60ms cubic-bezier(0.65, 0, 0.35, 1) both; }
+.step-row[data-burst] .step-tick path { animation: step-tick 300ms 60ms cubic-bezier(0.65, 0, 0.35, 1) backwards; }
 @keyframes step-tick { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 /* кольцо-волна от кружка */
 .step-ring {
   position: absolute; left: 4px; top: 50%; width: 36px; height: 36px; margin-top: -18px; border-radius: 9999px;
   border: 2px solid var(--reward); opacity: 0; pointer-events: none;
-  animation: step-ring 560ms cubic-bezier(0.2, 0.8, 0.3, 1) both;
+  animation: step-ring 560ms cubic-bezier(0.2, 0.8, 0.3, 1) backwards;
 }
 @keyframes step-ring { 0% { transform: scale(0.5); opacity: 0.9; } 100% { transform: scale(1.7); opacity: 0; } }
 .sparks { position: absolute; left: 22px; top: 50%; width: 0; height: 0; pointer-events: none; }
@@ -2144,7 +2191,7 @@ body:is([data-home-camp], [data-own-scene]) .glass-nav {
   opacity: 0;
   background: var(--c, var(--reward));
   clip-path: polygon(50% 0, 60% 40%, 100% 50%, 60% 60%, 50% 100%, 40% 60%, 0 50%, 40% 40%);
-  animation: spark-fly 760ms cubic-bezier(0.16, 0.8, 0.3, 1) var(--d, 0ms) both;
+  animation: spark-fly 760ms cubic-bezier(0.16, 0.8, 0.3, 1) var(--d, 0ms) backwards;
 }
 @media (prefers-reduced-motion: reduce) {
   .step-row[data-burst], .step-row[data-burst] .step-check, .step-row[data-burst] .step-ink, .step-row[data-burst] .step-tick path { animation: none; }
@@ -2163,7 +2210,7 @@ body:is([data-home-camp], [data-own-scene]) .glass-nav {
   background: linear-gradient(160deg, oklch(0.9 0.11 var(--hue)) 0%, oklch(0.8 0.13 var(--hue)) 100%);
   color: oklch(0.22 0.05 var(--hue));
   box-shadow: 0 3px 0 oklch(0.55 0.11 var(--hue)), 0 14px 24px -14px oklch(0 0 0 / 0.75);
-  animation: win-card-in 460ms cubic-bezier(0.2, 1.1, 0.3, 1) var(--d, 0ms) both;
+  animation: win-card-in 460ms cubic-bezier(0.2, 1.1, 0.3, 1) var(--d, 0ms) backwards;
 }
 @media (prefers-reduced-motion: reduce) { .win-card { animation: none; } }
 
@@ -2201,10 +2248,10 @@ body:is([data-home-camp], [data-own-scene]) .glass-nav {
 .deal-sticker { --ink: #2a1f17; transform: translateY(-1px); }
 .deal-sticker-paw {
   background: var(--ink);
-  -webkit-mask: url('/mascot/reveal/print.webp') center / contain no-repeat;
-  mask: url('/mascot/reveal/print.webp') center / contain no-repeat;
+  -webkit-mask: url('/mascot/reveal/print.webp?v=15f3e86d86') center / contain no-repeat;
+  mask: url('/mascot/reveal/print.webp?v=15f3e86d86') center / contain no-repeat;
 }
-.deal-sticker-done { animation: sticker-hop 620ms cubic-bezier(0.22, 1.4, 0.36, 1) both; }
+.deal-sticker-done { animation: sticker-hop 620ms cubic-bezier(0.22, 1.4, 0.36, 1) backwards; }
 @keyframes sticker-hop {
   0% { transform: translateY(-1px) rotate(0); }
   35% { transform: translateY(-7px) rotate(-8deg) scale(1.08); }
@@ -2212,7 +2259,7 @@ body:is([data-home-camp], [data-own-scene]) .glass-nav {
   100% { transform: translateY(-1px) rotate(0); }
 }
 /* время после «Оценить» — плашка, как у goblin.tools, в цветах продукта */
-.time-pill { background: oklch(0.86 0.12 205 / 0.14); color: oklch(0.88 0.1 205); animation: pill-in 360ms cubic-bezier(0.22, 1.4, 0.36, 1) both; }
+.time-pill { background: oklch(0.86 0.12 205 / 0.14); color: oklch(0.88 0.1 205); animation: pill-in 360ms cubic-bezier(0.22, 1.4, 0.36, 1) backwards; }
 @keyframes pill-in { from { transform: scale(0.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
 /* кнопки «инструментов» дела */
 .tool-btn {
@@ -2232,10 +2279,10 @@ body:is([data-home-camp], [data-own-scene]) .glass-nav {
 /* тропинка из лапок (предложение 18.11): отпечаток лапы нашего кота на шаг, сделанный загорается и подпрыгивает */
 .paw-dot {
   width: 11px; height: 10px; background: oklch(1 0 0 / 0.16);
-  -webkit-mask: url('/mascot/reveal/print.webp') center / contain no-repeat;
-  mask: url('/mascot/reveal/print.webp') center / contain no-repeat;
+  -webkit-mask: url('/mascot/reveal/print.webp?v=15f3e86d86') center / contain no-repeat;
+  mask: url('/mascot/reveal/print.webp?v=15f3e86d86') center / contain no-repeat;
 }
-.paw-dot-on { background: var(--reward); animation: paw-pop 420ms cubic-bezier(0.22, 1.5, 0.36, 1) both; }
+.paw-dot-on { background: var(--reward); animation: paw-pop 420ms cubic-bezier(0.22, 1.5, 0.36, 1) backwards; }
 @keyframes paw-pop { 0% { transform: scale(0.3); } 60% { transform: scale(1.35); } 100% { transform: scale(1); } }
 @media (prefers-reduced-motion: reduce) { .deal-sticker-done, .time-pill, .paw-dot-on { animation: none; } }
 .deal-card-now { border-color: color-mix(in oklab, var(--reward) 38%, transparent); }
@@ -2477,23 +2524,35 @@ html:has(.app-scroll) body {
   pointer-events: none;
 }
 .note-card > *:not(span[aria-hidden]) { position: relative; z-index: 1; }
+/* Шаг на записке: две строки крупно, длинный — мельче, в три-четыре строки (fitStep в components/break-reveal/note-parts.tsx).
+   Высота записки постоянная, поэтому у длинного шага таблички ниже и строки ближе: иначе последняя прилипала к кнопкам */
+.note-step { margin-top: 0.375rem; max-height: 3.6rem; overflow: hidden; font-size: 1.15rem; line-height: 1.8rem; }
+.note-step[data-lines='3'] { margin-top: 2px; max-height: 4.2rem; font-size: 14.5px; line-height: 1.4rem; }
+.note-step[data-lines='3s'] { margin-top: 5px; max-height: 3.75rem; font-size: 12.5px; line-height: 1.25rem; }
+.note-step[data-lines='4'] { margin-top: -2px; max-height: 4.6rem; font-size: 12.5px; line-height: 1.15rem; }
+.note-step[data-lines]:not([data-lines='2']) .wood-word { line-height: 1.3; }
 .note-loop { position: absolute; width: 26px; height: 26px; color: var(--ink); }
 .note-seal {
   position: absolute; width: 42px; height: 42px; display: grid; place-items: center;
   font: 800 12px/1 var(--font-sans); color: var(--ink);
 }
+/* Вертящееся лежит в своей обрезанной рамке (.note-seal-box, .note-star). Safari не считает, докуда дотянется поворот, и без
+   рамки кладёт в отдельный слой КАЖДЫЙ блок ниже по странице: на «Делах» — все карточки и лапки (31.12). Рамка чуть больше
+   рисунка: лучи при повороте выходят за квадрат */
+.note-seal-box { position: absolute; inset: -3px; overflow: hidden; }
 .note-seal-star {
   /* звезда — готовая картинка (SVG), а не clip-path: такую вращает видеокарта, без пересчёта стилей на каждом кадре */
-  position: absolute; inset: 0; background: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 108 108'><polygon points='50,0 61,18 82,10 80,32 100,40 85,56 96,76 74,78 66,100 50,86 34,100 26,78 4,76 15,56 0,40 20,32 18,10 39,18' fill='%23f2b33d' stroke='%232a1f17' stroke-width='7' stroke-linejoin='round'/></svg>") center / contain no-repeat;
+  position: absolute; inset: 3px; background: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 108 108'><polygon points='50,0 61,18 82,10 80,32 100,40 85,56 96,76 74,78 66,100 50,86 34,100 26,78 4,76 15,56 0,40 20,32 18,10 39,18' fill='%23f2b33d' stroke='%232a1f17' stroke-width='7' stroke-linejoin='round'/></svg>") center / contain no-repeat;
   animation: note-spin 8s linear infinite; will-change: transform;
 }
 .note-paw {
   position: absolute; width: 22px; height: 20px; background: #e2403a;
-  -webkit-mask: url('/mascot/reveal/print.webp') center / contain no-repeat;
-  mask: url('/mascot/reveal/print.webp') center / contain no-repeat;
+  -webkit-mask: url('/mascot/reveal/print.webp?v=15f3e86d86') center / contain no-repeat;
+  mask: url('/mascot/reveal/print.webp?v=15f3e86d86') center / contain no-repeat;
 }
-.note-star {
-  position: absolute; width: 14px; height: 14px; background: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><path d='M50 0 61 39 100 50 61 61 50 100 39 61 0 50 39 39Z' fill='%23e9a82c'/></svg>") center / contain no-repeat;
+.note-star { position: absolute; box-sizing: content-box; width: 14px; height: 14px; margin: -2px; padding: 2px; overflow: hidden; }
+.note-star::before {
+  content: ''; display: block; width: 100%; height: 100%; background: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><path d='M50 0 61 39 100 50 61 61 50 100 39 61 0 50 39 39Z' fill='%23e9a82c'/></svg>") center / contain no-repeat;
   animation: note-twinkle 1.8s ease-in-out infinite; will-change: transform, opacity;
 }
 @keyframes note-twinkle { 0%, 100% { transform: scale(0.55) rotate(0); opacity: 0.45; } 50% { transform: scale(1.1) rotate(45deg); opacity: 1; } }
@@ -2513,10 +2572,10 @@ html:has(.app-scroll) body {
    на больших телефонах вид не меняется */
 @media (max-width: 380px) { .note-btn { padding-inline: 7px; font-size: 12px; } }
 @media (max-width: 340px) { .note-btn { padding-inline: 6px; font-size: 11px; } .note-btn > svg { display: none; } }
-@media (prefers-reduced-motion: reduce) { .note-star, .note-seal-star { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .note-star::before, .note-seal-star { animation: none; } }
 .rv-print {
   /* лапка как у кота (владелец 19.11): подушечки оранжевые с тёмным контуром, форма прежняя */
-  background: url('/mascot/reveal/print-cat.svg') center / contain no-repeat;
+  background: url('/mascot/reveal/print-cat.svg?v=289718482e') center / contain no-repeat;
   transform: rotate(-12deg);
 }
 
@@ -2582,7 +2641,7 @@ html[data-tg-fs] .home-moon {
 @media (min-width: 700px) and (min-aspect-ratio: 1/1) { .day-seat { left: calc(var(--wx) * 100%); top: calc(var(--wy) * 100%); width: 18.5%; } }
 .day-cat { width: 100%; height: 100%; }
 .day-seat .cat-shadow { opacity: 0.55; }
-.day-in { animation: day-in 450ms ease-out both; }
+.day-in { animation: day-in 450ms ease-out backwards; }
 @keyframes day-in { from { opacity: 0.01; } to { opacity: 1; } }
 
 .focus-day { --ink: #2a1f17; --paper: #fff8ea; --on: var(--ink); }
@@ -2595,12 +2654,22 @@ html[data-tg-fs] .home-moon {
 /* хвостик пузыря — к коту */
 .day-line { position: relative; }
 .day-line::after { content: ''; position: absolute; left: 50%; bottom: -8px; width: 12px; height: 12px; margin-left: -8px; background: var(--paper); border: solid var(--ink); border-width: 0 2.5px 2.5px 0; border-bottom-right-radius: 3px; transform: rotate(45deg); }
+/* шаг над таймером (components/step-title.tsx): не больше двух строк, перенос по любому месту — вставленная ссылка иначе
+   растягивала страницу. Обрезанный — кнопка поверх него, палец 44 px; целиком он открывается бумажкой поверх сцены */
+.step-title { position: relative; max-width: 100%; flex-shrink: 0; }
+.step-title > p > span { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+.step-title > button { position: absolute; inset: 50% -8px auto; height: max(100%, 44px); transform: translateY(-50%); border-radius: 12px; outline: none; -webkit-tap-highlight-color: transparent; }
+.step-title > button:focus-visible { box-shadow: 0 0 0 3px var(--on, var(--ring)); }
+.step-full { position: absolute; z-index: 30; top: 0; left: 50%; width: max-content; max-width: min(22rem, calc(100vw - 2rem)); max-height: 56dvh; overflow-y: auto; overscroll-behavior: contain; padding: 0.7rem 1rem; text-align: left; font-size: 16px; font-weight: 600; line-height: 1.4; letter-spacing: 0; white-space: pre-line; overflow-wrap: anywhere; transform: translateX(-50%); cursor: pointer; }
+.ring-task { text-align: center; font-size: 16px; font-weight: 800; line-height: 20px; text-wrap: balance; color: color-mix(in oklab, var(--foreground) 85%, transparent); }
+@media (max-height: 600px) { .ring-task > p > span { -webkit-line-clamp: 1; } }
 /* низкий экран (iPhone с панелями Safari, 360×640): дело в одну строку и плотнее, чтобы пузырь не ложился на уши */
 @media (max-height: 700px) {
-  .day-task > span { -webkit-line-clamp: 1; }
+  .day-task > p > span { -webkit-line-clamp: 1; }
   .day-line { padding-block: 0.25rem; font-size: 14px; }
 }
-.day-task { max-width: 100%; border-radius: 9px; padding: 3px 12px 4px; background: var(--paper); color: var(--ink); border: 2.5px solid var(--ink); text-align: center; font-size: 15px; font-weight: 700; line-height: 1.3; text-wrap: balance; transform: rotate(-1.2deg); }
+.day-task { max-width: 100%; }
+.day-task > p { border-radius: 9px; padding: 3px 12px 4px; background: var(--paper); color: var(--ink); border: 2.5px solid var(--ink); text-align: center; font-size: 15px; font-weight: 700; line-height: 1.3; text-wrap: balance; transform: rotate(-1.2deg); }
 /* цифры-наклейка: кремовые с толстым тёмным контуром — читаются на любом небе */
 .day-digits { margin-top: clamp(0.1rem, 0.8dvh, 0.5rem); font-size: clamp(58px, 9.6dvh, 84px); line-height: 1.08; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: 0.01em; }
 .outlined-time { display: block; width: 4em; height: 1.12em; overflow: visible; fill: var(--paper); stroke: var(--ink); stroke-width: 0.155em; stroke-linejoin: miter; stroke-miterlimit: 2; paint-order: stroke fill; }
@@ -2620,12 +2689,12 @@ html[data-tg-fs] .home-moon {
 .day-control > em { font-style: normal; font-size: 13px; font-weight: 700; line-height: 1.1; white-space: nowrap; color: var(--on); }
 .day-done { display: block; width: 100%; height: 58px; margin-bottom: 5px; border-radius: 18px; background: #a6e22e; color: var(--ink); border: 2.5px solid var(--ink); box-shadow: 0 5px 0 var(--ink); font-size: 19px; font-weight: 800; outline: none; transition: transform 80ms, box-shadow 80ms; -webkit-tap-highlight-color: transparent; }
 .day-done:active { transform: translateY(4px); box-shadow: 0 1px 0 var(--ink); }
-/* ответы под «Сделал» (29.12): «Начал, но не закончил» и тихая «Сделаю позже» — палец 44 px */
-.session-part { display: flex; width: 100%; min-height: 50px; margin-top: 12px; justify-content: center; font-size: 15.5px; }
+/* ответы у «Сделал» (29.12): «Начал, но не закончил» — над ней (30.12), тихая «Сделаю позже» — под ней; палец 44 px */
+.session-part { display: flex; width: 100%; min-height: 50px; margin-bottom: 12px; justify-content: center; font-size: 15.5px; }
 .session-later { display: block; width: 100%; height: 44px; margin-top: 4px; border-radius: 14px; font-size: 16px; font-weight: 800; color: var(--on, oklch(0.93 0.04 90)); outline: none; transition: opacity 80ms; -webkit-tap-highlight-color: transparent; }
 .session-later:active { opacity: 0.6; }
 .session-later:focus-visible { outline: 3px solid var(--on, var(--ring)); outline-offset: -3px; }
-@media (max-height: 600px) { .session-part { min-height: 44px; margin-top: 9px; } .session-later { height: 40px; margin-top: 2px; } }
+@media (max-height: 600px) { .session-part { min-height: 44px; margin-bottom: 9px; } .session-later { height: 40px; margin-top: 2px; } }
 /* компьютер: кот на рисунке сидит низко — ряд под «Сделал» тоньше, чтобы кнопки таймера не легли на лапы */
 @media (min-width: 700px) and (min-aspect-ratio: 1/1) and (max-height: 860px) { .session-later { height: 32px; margin-top: 0; } .day-controls { margin-bottom: 4px; } }
 .focus-calm .session-part { background: transparent; box-shadow: none; border-width: 2px; border-color: var(--ink); color: var(--ink); transform: none; }
@@ -2664,7 +2733,7 @@ body[data-night-covered] [data-focus-night] { display: none; }
 .focus-calm { --ink: #4b4036; --paper: #efe7d8; }
 .calm-fade { opacity: 0; visibility: hidden; transition: opacity 700ms ease-out, visibility 0s 700ms; }
 .calm-fade[data-on] { opacity: 1; visibility: visible; transition: opacity 250ms ease-out; }
-.calm-task { max-width: 20rem; text-align: center; text-wrap: balance; overflow-wrap: anywhere; font-size: 17px; font-weight: 600; line-height: 1.35; color: var(--ink); }
+.calm-task { max-width: 20rem; text-align: center; text-wrap: balance; font-size: 17px; font-weight: 600; line-height: 1.35; color: var(--ink); }
 .calm-digits { display: flex; align-items: baseline; gap: 0.35rem; margin-top: 0.4rem; font-size: clamp(56px, 9dvh, 78px); font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; color: var(--ink); }
 .calm-digits > span { font-size: 20px; font-weight: 600; }
 .calm-left { width: 168px; height: 6px; border-radius: 9px; background: rgb(75 64 54 / 0.16); overflow: hidden; }
@@ -2690,7 +2759,7 @@ body[data-night-covered] [data-focus-night] { display: none; }
 body[data-focus-leaving] nav[aria-label="Основная навигация"] { opacity: 0; pointer-events: none; transition: opacity 110ms linear; }
 .sui { transition: opacity 240ms ease-out; }
 [data-arriving] .sui { opacity: 0; visibility: hidden; transition: none; }
-.focus-cat-host .cat-props { animation: day-in 240ms ease-out both; }
+.focus-cat-host .cat-props { animation: day-in 240ms ease-out backwards; }
 .calm-arrival { position: absolute; left: -3.75%; top: -31.8%; width: 107.1%; aspect-ratio: 1; }
 .focus-calm[data-arriving] .calm-cat > img, .focus-calm[data-arriving] .calm-cat::before { visibility: hidden; }
 @media (prefers-reduced-motion: reduce) {

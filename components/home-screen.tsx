@@ -4,11 +4,11 @@ import { useEffect, useState } from "react";
 import { useFirstFrameReady } from "@/lib/first-frame";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { motion, useReducedMotion } from "@/components/moving";
 import { Button } from "@/components/ui/button";
 import { ArrowRight, CalendarCheck, Play, Sparkles } from "lucide-react";
 import { CompanionChat } from "@/components/companion-chat";
-import { CatAnswer } from "@/components/cat-answer";
+import { CatNameForm } from "@/components/cat-name";
 import { EmphasisText } from "@/components/emphasis-text";
 import { MascotDoll as MascotSvg } from "@/components/mascot-doll";
 import { type MascotExpression } from "@/components/mascot-doll";
@@ -17,9 +17,9 @@ import {
   peekFinds,
   peekPatterns,
   peekPlan,
+  peekPlans,
   peekStarts,
   peekStepQueue,
-  saveCompanionName,
   clearPlan,
   savePlan,
   todayKey,
@@ -27,12 +27,9 @@ import {
   type Plan,
 } from "@/lib/memory";
 import { nameless } from "@/lib/break-task";
-import type { Care } from "@/lib/care-lines";
-import { clearDraft, readDraft, saveDraft } from "@/lib/draft";
 import { focusHref, stillOpen } from "@/lib/deals";
 import { onDay } from "@/lib/plan-when";
 import { whenToday } from "@/lib/when";
-import { usePress, words } from "@/lib/words";
 import { botCalls, peekTgState } from "@/lib/tg-link";
 import {
   ISLAND_ELEMENT_NAMES,
@@ -43,15 +40,13 @@ import { landmarkAnchors, landmarkNodes } from "@/lib/island-sprites";
 import {
   enableCheckins,
   getCheckinState,
-  mirrorCompanionName,
   peekCheckinState,
   registerServiceWorker,
   type CheckinState,
 } from "@/lib/checkin";
-import { trimLabel } from "@/lib/utils";
+import { lowerFirst, trimLabel } from "@/lib/utils";
 import { Bell, BellOff } from "lucide-react";
 import { GreetingSkeleton, RewardCardSkeleton } from "@/components/skeletons";
-import { SPRING_GESTURE } from "@/lib/motion";
 import { useClientMount } from "@/hooks/use-client-mount";
 
 type FirstWord = {
@@ -95,15 +90,24 @@ const NIGHT_UNTIL_HOUR = 5;
  */
 const awayDiary = [
   "Пока тебя не было, я рыбачил у причала. Море было тихое. Остров стоит, *ничего не сгорело*.",
-  "Я тут пересчитал всё, что выросло на острове, — всё на месте. *Пауза* — это пауза, не откат.",
+  "Я тут пересчитал всё, что выросло на острове. Всё на месте. Была пауза, *а не откат*.",
   "Без тебя я смотрел на волны и гадал, что вырастет от твоего *следующего старта*.",
-  "Я развёл костёр и просто ждал. Это не упрёк — я *рад*, что ты зашёл.",
+  "Я развёл костёр и просто ждал. Это не упрёк, я *рад* тебя видеть.",
 ];
 
 type IntroChoice = "procrastinate" | "curious" | null;
 
+/** остальные договорённости: кот помнит каждую, а говорит о ближайшей (30.12: вторая молча стирала первую) */
+function alsoAgreed(plan: Plan | null, plans: readonly Plan[], now: Date): string {
+  const rest = plans.filter((p) => p.createdAt !== plan?.createdAt);
+  if (!plan || !rest.length) return "";
+  const named = rest.slice(0, 3).map((p) => `«${trimLabel(p.task, 40)}»${p.forDate === plan.forDate ? whenToday(p.startTime) : ` на ${onDay(p.forDate, now)}`}`);
+  return ` Про ${named.length > 1 ? `${named.slice(0, -1).join(", ")} и ${named.at(-1)}` : named[0]} тоже помню.`;
+}
+
 function buildFirstWord(
   plan: Plan | null,
+  plans: readonly Plan[],
   patterns: Patterns,
   now: Date,
   companionName: string | null,
@@ -123,6 +127,7 @@ function buildFirstWord(
   const today = todayKey(now);
   // дата плана прошла: это уже не «на завтра» (29.12; раньше так назывался и план недельной давности)
   const stale = Boolean(plan && plan.forDate < today);
+  const also = alsoAgreed(plan, stale ? plans.filter((p) => p.forDate >= today) : plans, now);
 
   // М3 · Ночная весточка: новый день должен приносить новизну (R1).
   // Вчера был — сегодня кот рассказывает, что было ночью. Вариативно
@@ -130,8 +135,8 @@ function buildFirstWord(
   const dayN = Math.floor(now.getTime() / 86_400_000);
   const nightTales = [
     lastFindName
-      ? `Ночью «${lastFindName}» тихо стояла под *звёздами* — я сторожил. `
-      : "Ночью остров тихо дышал под *звёздами* — я сторожил. ",
+      ? `Ночью «${lastFindName}» тихо стояла под *звёздами*, а я сторожил. `
+      : "Ночью остров тихо дышал под *звёздами*, а я сторожил. ",
     "Под утро над островом пролетела *падающая звезда*. Хороший знак. ",
     "Ночью море было гладкое, как стекло. Остров ждёт *первый старт* дня. ",
     lastFindName
@@ -149,7 +154,7 @@ function buildFirstWord(
           (patterns.totalStarts + patterns.daysAway) % awayDiary.length
         ] + " "
       : patterns.daysAway !== null && patterns.daysAway === 2
-        ? "Ты пришёл. Два дня — это просто два дня, остров *всё помнит*. "
+        ? "Рад тебя видеть. Прошло всего два дня, остров *всё помнит*. "
         : "";
 
   // Совпадение с личным часом стартов: мягкий, честный толчок из данных
@@ -157,7 +162,7 @@ function buildFirstWord(
     patterns.favoriteHour !== null &&
     patterns.totalStarts >= 3 &&
     hour === patterns.favoriteHour
-      ? ` Сейчас ${hour}:00 — обычно именно в это время ты реально начинаешь.`
+      ? ` Сейчас ${hour}:00, обычно именно в это время ты и начинаешь.`
       : "";
 
   // ГЛУБОКАЯ НОЧЬ (0:00–4:59) — ветка, которой раньше не существовало.
@@ -184,14 +189,14 @@ function buildFirstWord(
     // остаётся только подтвердить и отпустить. Никакого призыва к старту.
     if (plan && !stale) {
       return {
-        greeting: `Договорились: когда встанешь — ${plan.firstStep.toLowerCase()}. Больше от тебя сейчас ничего не нужно. *Спи*, я посторожу остров.`,
+        greeting: `Договорились. Когда встанешь, первый шаг: ${lowerFirst(plan.firstStep)}. Больше от тебя сейчас ничего не нужно.${also} *Спи*, я посторожу остров.`,
         actionStep: null,
         nightMode: true,
       };
     }
     return {
-      greeting: `Сейчас ${clock}. Ночь — не время начинать: с недосыпом завтра будет вдвое тяжелее. Давай положим *один шаг* на утро и разойдёмся.`,
-      hint: "Один тап — и всё. Начать всё равно можно, но я бы не советовал.",
+      greeting: `Сейчас ${clock}. Ночью лучше не начинать: с недосыпом завтра будет вдвое тяжелее. Давай положим *один шаг* на утро и разойдёмся.`,
+      hint: "Один тап, и всё. Начать всё равно можно, но я бы не советовал.",
       actionStep: null,
       offerEveningPlan: true,
       nightMode: true,
@@ -202,14 +207,14 @@ function buildFirstWord(
   if (plan && plan.forDate === today) {
     const time = whenToday(plan.startTime);
     return {
-      greeting: `${awayLine}Ты решил: «${plan.task}»${time}. Не думай про всё дело — просто ${plan.firstStep.toLowerCase()}.${hourLine} ${companionName ?? "Я"} рядом, *жми кнопку*.`,
+      greeting: `${awayLine}Договорились: «${plan.task}»${time}. Про всё дело не думай, сейчас только ${lowerFirst(plan.firstStep)}.${also}${hourLine} ${companionName ?? "Я"} рядом, *жми кнопку*.`,
       actionStep: plan.firstStep,
     };
   }
 
   if (plan && stale) {
     return {
-      greeting: `*Ещё нужно?* У нас с прошлого раза лежит план: «${plan.task}». Можно начать с малого.`,
+      greeting: `*Ещё нужно?* У нас с прошлого раза лежит план: «${plan.task}». Можно начать с малого.${also}`,
       actionStep: plan.firstStep,
       stalePlan: true,
     };
@@ -218,7 +223,7 @@ function buildFirstWord(
   // План на завтра уже положен, сейчас день — подтверждение
   if (plan && !isLate) {
     return {
-      greeting: `На ${onDay(plan.forDate, now)} у нас уже лежит план: «${plan.task}». А *сегодня* можно ничего не доказывать. Хочешь — поболтаем, хочешь — начнём что-то маленькое.`,
+      greeting: `На ${onDay(plan.forDate, now)} у нас уже лежит план: «${plan.task}».${also} А *сегодня* можно ничего не доказывать. Можем поболтать или начать что-то маленькое.`,
       actionStep: null,
     };
   }
@@ -226,7 +231,7 @@ function buildFirstWord(
   if (plan && isLate) {
     return {
       // «напишу первым» — только когда бот правда напишет (№165)
-      greeting: `План на ${onDay(plan.forDate, now)} уже готов: «${plan.task}», *первый шаг* — ${plan.firstStep.toLowerCase()}. ${botWrites ? "Напишу тебе в Telegram" : "Он ждёт тебя здесь"}. Можешь спать спокойно.`,
+      greeting: `План на ${onDay(plan.forDate, now)} уже готов: «${plan.task}», *первый шаг*: ${lowerFirst(plan.firstStep)}. ${botWrites ? "Напишу тебе в Telegram" : "Он ждёт тебя здесь"}.${also} Можешь спать спокойно.`,
       actionStep: null,
     };
   }
@@ -245,7 +250,7 @@ function buildFirstWord(
     if (intro === "procrastinate") {
       return {
         greeting:
-          "Ты сказал, что вечно откладываешь. Это не лечится силой воли — только *крошечным стартом*. Я рядом.",
+          "Ты говоришь, что вечно откладываешь. Сила воли тут не помогает, помогает *крошечный старт*. Я рядом.",
         hint: "Напиши, что висит.",
         actionStep: null,
         showStarterChips: true,
@@ -255,14 +260,14 @@ function buildFirstWord(
       return {
         greeting:
           "Заходи, смотри. Это мой *дом*, а остров растёт от твоих стартов.",
-        hint: "Попробуй один крошечный шаг ниже — увидишь, как это работает.",
+        hint: "Попробуй один крошечный шаг ниже, и увидишь, как это работает.",
         actionStep: null,
         showStarterChips: true,
       };
     }
     return {
       greeting:
-        "Привет. Я *Напарник*. Я не буду учить тебя жить — я помогаю начинать.",
+        "Привет. Я *Напарник*. Учить жить не буду, я помогаю начинать.",
       hint: "Напиши, что висит.",
       actionStep: null,
       showStarterChips: true,
@@ -274,14 +279,14 @@ function buildFirstWord(
       // Короче прежней реплики: рядом появляется однотаповая карточка
       // договора — 4 строки рукописного текста + карточка = перегруз
       greeting:
-        "Вечер — время договориться с *завтрашним собой*. Один тап ниже — и можно спать спокойно. Или напиши своё.",
+        "Вечером хорошо договориться *на завтра*. Один тап ниже, и можно спать спокойно. Или напиши своё.",
       actionStep: null,
       offerEveningPlan: true,
     };
   }
 
   return {
-    greeting: `${nightLine}${awayLine}Плана на сегодня нет — и это не минус, это *ноль*. Выбери одно крошечное действие прямо сейчас, или напиши мне, что висит — раздробим.${hourLine}`,
+    greeting: `${nightLine}${awayLine}Плана на сегодня нет. Это не минус, это *ноль*. Выбери одно крошечное действие прямо сейчас или напиши мне, что висит, и раздробим.${hourLine}`,
     actionStep: null,
   };
 }
@@ -299,19 +304,20 @@ function buildChatGreeting(
   companionName: string | null,
 ): string {
   if (totalStarts === 0) {
-    return "Это наш чат. Вечером кладём план, днём дробим шаги, всегда — без стыда.";
+    return "Это наш чат. Вечером кладём план, днём дробим шаги. Всегда без стыда.";
   }
   const who = companionName ?? "Я";
   if (totalStarts === 1) {
-    return `${who} тут. Помню твой первый старт — пиши, что нужно.`;
+    return `${who} тут. Помню твой первый старт. Пиши, что нужно.`;
   }
   const startsWord = totalStarts < 5 ? "старта" : "стартов";
-  return `${who} тут. Помню ${totalStarts} твоих ${startsWord} — пиши, что нужно.`;
+  return `${who} тут. Помню ${totalStarts} твоих ${startsWord}. Пиши, что нужно.`;
 }
 
 /** Всё, что Дом берёт из памяти, одним синхронным срезом: и для первого кадра при переходе по табу, и для refresh(). */
 function readHomeData() {
   const plan = peekPlan();
+  const plans = peekPlans();
   const patterns = peekPatterns();
   const name = peekCompanionName();
   const starts = peekStarts();
@@ -338,7 +344,7 @@ function readHomeData() {
     queuedTask: queued ? (queue?.task ?? null) : null,
     rareFound: finds.filter((f) => f.rarity === "rare").length,
     pityRipe: pity >= 5,
-    firstWord: buildFirstWord(plan, patterns, new Date(), name, intro, lastFind, botCalls() && peekTgState().active),
+    firstWord: buildFirstWord(plan, plans, patterns, new Date(), name, intro, lastFind, botCalls() && peekTgState().active),
     stats: patterns,
     companionName: name,
   };
@@ -353,7 +359,7 @@ function emptyHomeData(): ReturnType<typeof readHomeData> {
     queuedTask: null,
     rareFound: 0,
     pityRipe: false,
-    firstWord: buildFirstWord(null, patterns, new Date(), null),
+    firstWord: buildFirstWord(null, [], patterns, new Date(), null),
     stats: patterns,
     companionName: null,
   };
@@ -381,33 +387,6 @@ export function HomeScreen() {
   // после первого старта — когда ценность уже прожита, а не обещана.
   const [companionName, setCompanionName] = useState<string | null>(initial?.companionName ?? null);
   const [nameLoaded, setNameLoaded] = useState(initial !== null);
-  // недописанное имя ждёт в поле, как и всё набранное (№34)
-  const [nameDraft, setNameDraft] = useState(() => (clientMount ? readDraft("name") : ""));
-
-  // nameBusy: saveCompanionName асинхронна, а форма до этого позволяла жать
-  // «Так и зовут» сколько угодно раз, пока запись идёт — тот самый «кнопку
-  // можно нажать несколько раз во время запроса». В чате такой гейт уже был
-  // (canSend), здесь его не было.
-  const [nameBusy, setNameBusy] = useState(false);
-  const [nameCare, setNameCare] = useState<Care | null>(null);
-  const giveName = usePress(async () => {
-    const trimmed = nameDraft.trim();
-    if (!trimmed || nameBusy) return;
-    // беда вместо имени — помощь под полем, именем кота эти слова не становятся (№50)
-    const care = words().careOf(trimmed);
-    setNameCare(care);
-    if (care) return;
-    setNameBusy(true);
-    try {
-      await saveCompanionName(trimmed);
-      setCompanionName(trimmed);
-      clearDraft("name");
-      // Дублируем имя в IndexedDB, чтобы весточки от напарника были персональными
-      void mirrorCompanionName(trimmed);
-    } finally {
-      setNameBusy(false);
-    }
-  });
 
   // Проактивные весточки: «он пишет первым», когда приложение закрыто.
   // Работает только там, где браузер это умеет (установленная PWA на Chrome).
@@ -518,7 +497,6 @@ export function HomeScreen() {
       // (асинхронно), сдвигала её вниз при каждом обновлении страницы (16.11). Ответ «выключены» / «можно включить»
       // известен сразу; уточнить, включены ли уже, может только service worker — это и делает строка ниже
       setCheckinState(peekCheckinState());
-      setNameDraft((v) => v || readDraft("name"));
     }
     // Тихо ставим service worker и узнаём, доступны ли весточки
     void registerServiceWorker();
@@ -649,47 +627,25 @@ export function HomeScreen() {
                 />
               </motion.div>
             </div>
-            {/*
-              Greeting: iMessage pattern — появляется ТОЛЬКО когда данные загружены.
-              Не на mount (иначе «…» fade-in = jank = negative prediction error).
-              Без въезда (16.11): экран держится скрытым, пока реплика не готова (lib/first-frame.ts).
-            */}
-            <AnimatePresence>
-              {firstWord ? (
-                <motion.div
-                  key="greeting"
-                  className="flex flex-col gap-1 pt-1"
-                  // без въезда: экран показывается, когда реплика уже есть (lib/first-frame.ts) — въезд сдвигал её на 5 px после показа
-                  initial={false}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={
-                    reduceMotion
-                      ? { duration: 0 }
-                      : SPRING_GESTURE
-                  }
-                >
-                  {/* реплика всегда целиком: сворачивание до трёх строк с «Дочитать» снял владелец 29.12 */}
-                  <p className="font-sans text-lg leading-snug">
-                    <EmphasisText text={firstWord.greeting} />
+            {/* Без `AnimatePresence` (30.12): он держал заглушку рядом ещё кадр, длинная реплика из-за неё вставала на строку
+                выше, и карточка под ней прыгала. Экран до реплики скрыт (lib/first-frame.ts) */}
+            {firstWord ? (
+              <div className="flex flex-col gap-1 pt-1">
+                {/* реплика всегда целиком: сворачивание до трёх строк с «Дочитать» снял владелец 29.12 */}
+                <p className="font-sans text-lg leading-snug">
+                  <EmphasisText text={firstWord.greeting} />
+                </p>
+                {/* Инструкция — системным шрифтом: голос кота и указание
+                    интерфейса разделены типографически */}
+                {firstWord.hint && (
+                  <p className="text-sm leading-relaxed text-muted-foreground">
+                    {firstWord.hint}
                   </p>
-                  {/* Инструкция — системным шрифтом: голос кота и указание
-                      интерфейса разделены типографически */}
-                  {firstWord.hint && (
-                    <p className="text-sm leading-relaxed text-muted-foreground">
-                      {firstWord.hint}
-                    </p>
-                  )}
-                </motion.div>
-              ) : (
-                /* #29 · Первый кадр: firstWord приходит из localStorage в
-                   useEffect, и до этого здесь была ПУСТОТА рядом с маскотом —
-                   экран выглядел сломанным именно в тот момент, когда человек
-                   решает, доверять ли продукту. Скелетон повторяет форму
-                   реплики (три строки рукописной высоты), поэтому появление
-                   текста не сдвигает раскладку. */
-                <GreetingSkeleton key="greeting-skeleton" />
-              )}
-            </AnimatePresence>
+                )}
+              </div>
+            ) : (
+              <GreetingSkeleton />
+            )}
           </div>
 
           {/* Вечерний договор в один тап: шаг уже известен продукту
@@ -728,11 +684,11 @@ export function HomeScreen() {
                           и с forDate, который кладёт sealEveningPlan. */}
                       {firstWord?.nightMode
                         ? queuedStep
-                          ? "Когда встанешь — следующий шаг"
-                          : "Когда встанешь — это же дело"
+                          ? "На утро: следующий шаг"
+                          : "На утро: это же дело"
                         : queuedStep
-                          ? "Завтра — следующий шаг"
-                          : "Завтра — это же дело"}
+                          ? "На завтра: следующий шаг"
+                          : "На завтра: это же дело"}
                     </span>
                   <span className="truncate text-sm text-muted-foreground">
                     «{queuedStep ?? lastStepLabel}»
@@ -803,7 +759,7 @@ export function HomeScreen() {
                   aria-hidden="true"
                 />
                 <p className="font-sans text-[0.95rem] leading-relaxed">
-                  <EmphasisText text="Хочешь, я буду махать тебе с острова раз в день? *Один тихий раз*, без спама — и никаких «ты пропал»." />
+                  <EmphasisText text="Хочешь, я буду махать тебе с острова раз в день? *Один тихий раз*, без спама и без упрёков." />
                 </p>
               </div>
               {/* h-11, не h-10: 40px — не смог отрендерить это состояние в
@@ -822,7 +778,7 @@ export function HomeScreen() {
               {checkinHint && (
                 <p className="text-xs leading-relaxed text-muted-foreground">
                   Почти получилось: чтобы я мог писать первым, добавь меня на
-                  экран «Домой» (Поделиться → На экран «Домой») — и нажми ещё
+                  экран «Домой» (Поделиться → На экран «Домой») и нажми ещё
                   раз.
                 </p>
               )}
@@ -852,7 +808,7 @@ export function HomeScreen() {
                 className="size-3.5 shrink-0 text-muted-foreground"
                 aria-hidden="true"
               />
-              Весточки выключены в настройках браузера — включишь там же,
+              Весточки выключены в настройках браузера. Включишь там же,
               когда захочешь.
             </p>
           )}
@@ -1085,8 +1041,8 @@ export function HomeScreen() {
                   >
                     <Sparkles className="size-3.5 shrink-0" aria-hidden="true" />
                     {pityRipe
-                      ? "Следующая находка будет необычной — или лучше"
-                      : "И одна находка на остров — какая, не знаю сам"}
+                      ? "Следующая находка будет необычной или лучше"
+                      : "И одна находка на остров. Какая, не знаю сам"}
                   </span>
                 </>
               ) : pityRipe ? (
@@ -1094,7 +1050,7 @@ export function HomeScreen() {
                   <span className="text-sm leading-snug text-muted-foreground">
                     Следующая находка будет{" "}
                     <span className="font-semibold text-reward">
-                      необычной — или лучше
+                      необычной или лучше
                     </span>
                     .
                   </span>
@@ -1112,8 +1068,8 @@ export function HomeScreen() {
                     <span className="font-semibold text-reward">
                       {rareFound} из{" "}
                       {ISLAND_POOL.filter((e) => e.rarity === "rare").length}
-                    </span>{" "}
-                    — полная сессия повышает шанс.
+                    </span>
+                    . Полная сессия повышает шанс.
                   </span>
                   <Link
                     href="/app/world"
@@ -1153,7 +1109,7 @@ export function HomeScreen() {
                     size="sm"
                     variant="ghost"
                     className="h-11 self-center text-muted-foreground"
-                    onClick={() => (firstWord.stalePlan ? void clearPlan().then(refresh) : router.push("/app/session"))}
+                    onClick={() => (firstWord.stalePlan ? void clearPlan(firstWord.actionStep as string).then(refresh) : router.push("/app/session"))}
                   >
                     {firstWord.stalePlan ? "Уже не нужно" : "Другое дело"}
                   </Button>
@@ -1221,48 +1177,12 @@ export function HomeScreen() {
               Ночью тоже прячем: ночной экран должен вести в сон, а не
               открывать новую ветку взаимодействия. */}
           {nameOffer && (
-              <form
-                className="glass flex flex-col gap-2 rounded-2xl p-3"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  giveName();
-                }}
-              >
+              <div className="glass flex flex-col gap-2 rounded-2xl p-3">
                 <p className="font-sans text-[0.95rem] leading-relaxed">
                   <EmphasisText text="Слушай… у меня ведь до сих пор нет *имени*. Дашь мне его? Я буду откликаться." />
                 </p>
-                <div className="flex gap-2">
-                  {/* h-11 (44px), не h-10: замерено рендером — оба контрола
-                      были 40px, ниже минимума тач-цели. Прошлый скан их не
-                      поймал: в тестовом стейте имя уже было задано, и форма
-                      просто не рендерилась.
-                      text-base на инпуте: как и в композере чата, шрифт
-                      меньше 16px заставляет Safari на iOS зумить страницу
-                      при фокусе. */}
-                  <input
-                    value={nameDraft}
-                    onChange={(e) => {
-                      setNameDraft(e.target.value);
-                      saveDraft("name", e.target.value);
-                      setNameCare(null);
-                    }}
-                    placeholder="Как меня зовут?"
-                    maxLength={24}
-                    aria-label="Имя для напарника"
-                    disabled={nameBusy}
-                    className="field field-compact flex-1"
-                  />
-                  <Button
-                    type="submit"
-                    size="sm"
-                    className="h-11"
-                    disabled={!nameDraft.trim() || nameBusy}
-                  >
-                    {nameBusy ? "Запоминаю…" : "Так и зовут"}
-                  </Button>
-                </div>
-                {nameCare && <CatAnswer reply={nameCare.line} care={nameCare} />}
-              </form>
+                <CatNameForm onNamed={setCompanionName} />
+              </div>
             )}
     </div>
   );

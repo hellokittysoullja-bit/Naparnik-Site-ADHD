@@ -118,9 +118,9 @@ describe('привязка сайта к чату', () => {
 describe('сайт передаёт боту новый план', () => {
   async function linked() {
     const r = rig()
-    const { url, token } = await beginLink(r.store, 'b', { firstStep: 'Открыть файл', startTime: '10:00', tz: 180 })
+    const { url, token } = await beginLink(r.store, 'b', { task: 'Отчёт', firstStep: 'Открыть файл', startTime: '10:00', tz: 180 })
     await r.msg(`/start ${new URL(url).searchParams.get('start')}`)
-    return { ...r, token, push: (plan: Parameters<typeof pushPlan>[2], t = token) => pushPlan(r.store, t, plan, (u) => reschedule(r.deps, u), r.now()) }
+    return { ...r, token, push: (plan: Parameters<typeof pushPlan>[2], t = token) => pushPlan(r.store, t, { task: 'Отчёт', ...plan }, (u) => reschedule(r.deps, u), r.now()) }
   }
   it('новый план меняет шаг и час напоминания', async () => {
     const r = await linked()
@@ -130,6 +130,19 @@ describe('сайт передаёт боту новый план', () => {
     expect(u.hour).toBe(19)
     // минуты не теряются (30.12): раньше «19:30» приходило в 19:00
     expect(r.store.dueAt.get(CHAT)).toBe(T0 + 10.5 * HOUR)
+  })
+  it('у каждого дела своя договорённость: вторая не стирает первую, о том же деле остаётся последняя (30.12)', async () => {
+    const r = await linked()
+    await r.push({ task: 'Стоматолог', firstStep: 'Позвонить в клинику', startTime: '12:00' })
+    await r.push({ firstStep: 'Открыть таблицу', startTime: '19:00' })
+    const calls = (await r.user()).promised!.map((c) => [c.task, c.step, c.hour])
+    expect(calls).toEqual([['Стоматолог', 'Позвонить в клинику', 12], ['Отчёт', 'Открыть таблицу', 19]])
+    r.setNow(T0 + 3 * HOUR)
+    await tick(r.deps)
+    expect(r.texts().at(-1)).toContain('Позвонить в клинику')
+    r.setNow(T0 + 10 * HOUR)
+    await tick(r.deps)
+    expect(r.texts().at(-1)).toContain('Открыть таблицу')
   })
   it('поздний план придёт в свой час, а «раз в день» остаётся прежним; ночью — прежний час; «вечером» — это семь', async () => {
     const r = await linked()
@@ -260,7 +273,7 @@ describe('разговор с котом в боте', () => {
 describe('«забудь меня» в боте', () => {
   it('/forget стирает запись, расписание и связь с сайтом; жетон сайта перестаёт работать', async () => {
     const r = rig()
-    const { url, token } = await beginLink(r.store, 'b', { firstStep: 'Открыть файл', startTime: '10:00', tz: 180 })
+    const { url, token } = await beginLink(r.store, 'b', { task: 'Отчёт', firstStep: 'Открыть файл', startTime: '10:00', tz: 180 })
     await r.msg(`/start ${new URL(url).searchParams.get('start')}`)
     await r.msg('/forget')
     expect(r.texts().at(-1)).toBe(T.forgotten)
@@ -303,9 +316,9 @@ describe('проверка 13.11: чужие и кривые входы', () => 
   const DAY = 24 * HOUR
   async function linked(startTime = '10:00') {
     const r = rig()
-    const { url, token } = await beginLink(r.store, 'b', { firstStep: 'Открыть файл', startTime, tz: 180 })
+    const { url, token } = await beginLink(r.store, 'b', { task: 'Отчёт', firstStep: 'Открыть файл', startTime, tz: 180 })
     await r.msg(`/start ${new URL(url).searchParams.get('start')}`)
-    return { ...r, token, push: (plan: Parameters<typeof pushPlan>[2]) => pushPlan(r.store, token, plan, (u) => reschedule(r.deps, u), r.now()) }
+    return { ...r, token, push: (plan: Parameters<typeof pushPlan>[2]) => pushPlan(r.store, token, { task: 'Отчёт', ...plan }, (u) => reschedule(r.deps, u), r.now()) }
   }
 
   it('поддельная кнопка «tone:constructor» не ломает рассылку: манера не меняется, остальные получают напоминания', async () => {

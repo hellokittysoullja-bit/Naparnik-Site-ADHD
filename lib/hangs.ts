@@ -10,7 +10,7 @@ import { isInfinitive, isPast } from './infinitive'
  */
 export type Dict = {
   /** начальные формы слова; пусто — слова в словаре нет */
-  lemmas: (w: string) => Set<string>
+  lemmas: (w: string) => ReadonlySet<string>
   /** тот, а не то: «мама», «Лена», «врач» */
   someone: (w: string) => boolean
   /** точно личная форма или прошедшее время: «ждёт», «кончился» */

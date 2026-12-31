@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useFirstFrameReady } from "@/lib/first-frame";
 import { useClientMount } from "@/hooks/use-client-mount";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { useGradual } from "@/hooks/use-gradual";
+import { AnimatePresence, motion, useReducedMotion } from "@/components/moving";
 import Link from "next/link";
-import { BookmarkPlus, Check, ChevronDown, Clock, Clock3, Eraser, Hammer, Trash2, Moon, Pencil, Play, SlidersHorizontal, Sparkles, Sun, Sunrise, X } from "lucide-react";
+import { BookmarkMinus, BookmarkPlus, ChevronDown, Clock, Clock3, Eraser, Hammer, Trash2, Moon, Pencil, Play, SlidersHorizontal, Sparkles, Sun, Sunrise, X } from "lucide-react";
 import { MascotDoll } from "@/components/mascot-doll";
 import { DealIcon } from "@/components/deal-icon";
 import { DealEditor, EDITING } from "@/components/deal-editor";
@@ -24,15 +25,15 @@ import {
   DAY_PARTS,
   dealIcon,
   dealsCount,
-  dealTotalMinutes,
-  formatDuration,
   saveMyReady,
+  isMyReady,
+  dropMyReady,
   clearDealEstimate,
   setDealEstimate,
   getCards,
   getDeals,
   getThoughts,
-  nextStepOf,
+  nextWork,
   removeDeal,
   removeThought,
   restoreDeal,
@@ -41,6 +42,7 @@ import {
   setDealWhen,
   toggleStep,
   toggleWhole,
+  touchesDeals,
   upsertDeal,
   upsertDeals,
   type DayPart,
@@ -48,6 +50,7 @@ import {
   type Thought,
   type WinCard,
 } from "@/lib/deals";
+import { timeOfDeal } from "@/lib/deal-time";
 import { peekStarts, todayKey } from "@/lib/memory";
 import { post } from "@/lib/post";
 
@@ -66,21 +69,22 @@ const TemplatesSheet = lazyPart(() => import("@/components/templates-sheet").the
  */
 const PART_ICON: Record<DayPart, typeof Sun> = { any: Clock3, morning: Sunrise, day: Sun, evening: Moon };
 const nowPart = (h: number): DayPart => (h < 5 ? "evening" : h < 12 ? "morning" : h < 18 ? "day" : "evening");
+const partOf = (d: Deal): DayPart => d.when ?? "any";
 const DAYS = ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"];
 const EASE = [0.05, 0.7, 0.1, 1] as const;
 
 /** Полоса недели: сегодня выделено, в дни со стартом горит огонёк. Пустые дни просто тихие: «сломанного» не бывает (GM23) */
-function WeekStrip({ lit }: { lit: Set<string> }) {
+function WeekStrip({ day, lit }: { day: string; lit: Set<string> }) {
   const days = useMemo(() => {
-    const today = new Date();
+    const today = new Date(`${day}T12:00`);
     const monday = new Date(today);
     monday.setDate(today.getDate() - ((today.getDay() + 6) % 7));
     return Array.from({ length: 7 }, (_, i) => {
       const d = new Date(monday);
       d.setDate(monday.getDate() + i);
-      return { key: todayKey(d), dow: DAYS[d.getDay()], num: d.getDate(), today: todayKey(d) === todayKey(today), future: d > today };
+      return { key: todayKey(d), dow: DAYS[d.getDay()], num: d.getDate(), today: todayKey(d) === day, future: d > today };
     });
-  }, []);
+  }, [day]);
   return (
     <ol className="grid grid-cols-7 gap-1" aria-label="Эта неделя">
       {days.map((d) => (
@@ -116,24 +120,27 @@ function PawTrail({ steps }: { steps: { done?: boolean }[] }) {
   );
 }
 
-/** Время дела после «Оценить» — плашка, как у goblin.tools, только по-русски */
-function TimePill({ minutes, big = false }: { minutes: number; big?: boolean }) {
+/** Время дела после «Оценить» — плашка, как у goblin.tools, только по-русски (слова — lib/how-long.ts) */
+function TimePill({ text, big = false }: { text: string; big?: boolean }) {
   return (
     <span className={`time-pill inline-flex items-center gap-1 rounded-full font-semibold tabular-nums ${big ? "h-7 px-2.5 text-[12.5px]" : "h-6 px-2 text-[11.5px]"}`}>
       <Clock className={big ? "size-3.5" : "size-3"} aria-hidden="true" />
-      {formatDuration(minutes)}
+      {text}
     </span>
   );
 }
 
-function DealCard({ deal, i, current, onRemove }: { deal: Deal; i: number; current: boolean; onRemove: () => void }) {
+/** Дело не изменилось — его карточка не перерисовывается: отметка шага касается одной карточки, а не всей ленты (31.12).
+ *  `i` — место в очереди въезда, не больше семи: у остальных карточек оно не меняется, когда сверху встало новое дело */
+const DealCard = memo(function DealCard({ deal, i, current, filling, onRemove }: { deal: Deal; i: number; current: boolean; filling: () => boolean; onRemove: (deal: Deal) => void }) {
   const reduce = useReducedMotion();
+  const [still] = useState(filling);
   const [open, setOpen] = useState(false);
   // «Инструменты» под значком (как молоток у goblin.tools): «Сохранить как готовое дело» и «Оценить»
   const [tools, setTools] = useState(false);
   const [busy, setBusy] = useState(false);
   const [toolNote, setToolNote] = useState<string | null>(null);
-  const [saved, setSaved] = useState(false);
+  const [ready, setReady] = useState(false);
   // ушёл посреди правки («Дом», обновление страницы) — вернулся в неё же, набранное на месте (№57)
   const [editing, setEditing] = useState(() => readDraft(EDITING) === deal.id);
   useBackClose(tools, () => setTools(false));
@@ -157,12 +164,14 @@ function DealCard({ deal, i, current, onRemove }: { deal: Deal; i: number; curre
   useEffect(() => {
     if (tools) menuRef.current?.scrollIntoView({ block: "nearest", behavior: reduce ? "auto" : "smooth" });
   }, [tools, reduce]);
-  const next = nextStepOf(deal);
+  // «Дождаться ответа» таймером не делают: кнопка ведёт к шагу, который ждёт рук
+  const { step, wait } = nextWork(deal.steps);
+  const next = step ?? wait;
   const done = deal.steps.filter((s) => s.done).length;
   const all = deal.steps.length > 0 && done === deal.steps.length;
   // дело без своих шагов отмечается целиком (№31): раньше, чтобы его вычеркнуть, надо было сначала разломать
   const whole = isWhole(deal);
-  const total = dealTotalMinutes(deal);
+  const time = deal.estimated ? timeOfDeal(deal) : null;
 
   const runEstimate = async () => {
     setBusy(true);
@@ -189,10 +198,10 @@ function DealCard({ deal, i, current, onRemove }: { deal: Deal; i: number; curre
     // карточки встают по очереди, по 50 мс (не дольше восьми), 260 мс: так и «вываленные» дела раскладываются стопкой
     <motion.li
       layout={reduce ? false : "position"}
-      initial={reduce ? { opacity: 0 } : { opacity: 0, y: 14, scale: 0.97 }}
+      initial={still ? false : reduce ? { opacity: 0 } : { opacity: 0, y: 14, scale: 0.97 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       exit={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.96, transition: { duration: 0.16 } }}
-      transition={{ duration: reduce ? 0.1 : 0.26, delay: reduce ? 0 : Math.min(i, 7) * 0.05, ease: EASE }}
+      transition={{ duration: reduce ? 0.1 : 0.26, delay: reduce ? 0 : i * 0.05, ease: EASE }}
       className={`deal-card relative rounded-[20px] ${current ? "deal-card-now" : ""} ${tools ? "z-30" : ""}`}
     >
       {editing ? (
@@ -217,11 +226,11 @@ function DealCard({ deal, i, current, onRemove }: { deal: Deal; i: number; curre
             {whole ? (all ? "сделано" : "ещё не разломано") : all ? "все шаги сделаны" : `${done} из ${deal.steps.length}`}
             <ChevronDown className={`size-3 transition-transform duration-200 ${open ? "rotate-180" : ""}`} aria-hidden="true" />
           </span>
-          {deal.estimated && total > 0 && (
+          {time && (
             <span className="mt-1.5 flex flex-wrap items-center gap-1.5">
-              <TimePill minutes={total} big />
-              {/* долгое ожидание — не твоё время: «и ждать 3 дня» рядом, а не внутри суммы */}
-              {deal.wait ? <span className="text-[12px] font-medium text-muted-foreground">и ждать {formatDuration(deal.wait)}</span> : null}
+              <TimePill text={time.text} big />
+              {/* долгое ожидание — не твоё время: «и ждать 3 дня» рядом, а не внутри суммы; у большого дела — «по кусочку» */}
+              {time.more && <span className="text-[12px] font-medium text-muted-foreground">{time.more}</span>}
             </span>
           )}
           {deal.steps.length > 1 && <PawTrail steps={deal.steps} />}
@@ -249,6 +258,7 @@ function DealCard({ deal, i, current, onRemove }: { deal: Deal; i: number; curre
             onClick={() => {
               setTools((v) => !v);
               setToolNote(null);
+              setReady(isMyReady(deal));
             }}
             aria-expanded={tools}
             aria-label={`Инструменты: ${deal.title}`}
@@ -305,15 +315,18 @@ function DealCard({ deal, i, current, onRemove }: { deal: Deal; i: number; curre
                   type="button"
                   disabled={whole}
                   onClick={() => {
-                    if (saveMyReady(deal)) setSaved(true);
+                    if (ready) dropMyReady(deal.title);
+                    else saveMyReady(deal);
+                    setReady(!ready);
+                    setToolNote(ready ? "Убрано из готовых. Само дело на месте." : "Теперь лежит в «Готовых шагах».");
                   }}
                   className="tool-btn"
                 >
-                  {saved ? <Check className="size-4" strokeWidth={3} aria-hidden="true" /> : <BookmarkPlus className="size-4" aria-hidden="true" />}
-                  {saved ? "Лежит в «Готовых»" : "Сохранить как готовое дело"}
+                  {ready ? <BookmarkMinus className="size-4" aria-hidden="true" /> : <BookmarkPlus className="size-4" aria-hidden="true" />}
+                  {ready ? "Убрать из готовых" : "Сохранить как готовое дело"}
                 </button>
                 <span aria-hidden="true" className="my-0.5 h-px bg-white/8" />
-                <button type="button" onClick={onRemove} className="tool-btn tool-btn-danger">
+                <button type="button" onClick={() => onRemove(deal)} className="tool-btn tool-btn-danger">
                   <Trash2 className="size-4" aria-hidden="true" />
                   Удалить дело
                 </button>
@@ -362,7 +375,7 @@ function DealCard({ deal, i, current, onRemove }: { deal: Deal; i: number; curre
               </div>
               <button
                 type="button"
-                onClick={onRemove}
+                onClick={() => onRemove(deal)}
                 className="press -mb-1 inline-flex min-h-11 items-center gap-1.5 self-end px-1 text-[13px] font-medium text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <X className="size-3.5" aria-hidden="true" />
@@ -376,9 +389,30 @@ function DealCard({ deal, i, current, onRemove }: { deal: Deal; i: number; curre
       )}
     </motion.li>
   );
-}
+});
 
 const CARD_HUE = [88, 205, 320];
+
+/** Лента карточек: то, что на экране, сразу, хвост следом (hooks/use-gradual.ts) */
+function DealList({ deals, row }: { deals: Deal[]; row: (d: Deal, i: number, filling: () => boolean) => ReactNode }) {
+  const { count, filling } = useGradual(deals.length);
+  return (
+    <ul className="flex flex-col gap-2">
+      <AnimatePresence initial={false}>{deals.slice(0, count).map((d, i) => row(d, i, filling))}</AnimatePresence>
+    </ul>
+  );
+}
+
+/** Прочитанное из памяти — новые объекты; дела, в которых ничего не поменялось, оставляем прежними */
+function kept(was: Deal[] | null, now: Deal[]): Deal[] {
+  if (!was) return now;
+  const old = new Map(was.map((d) => [d.id, d]));
+  const next = now.map((d) => {
+    const o = old.get(d.id);
+    return o && JSON.stringify(o) === JSON.stringify(d) ? o : d;
+  });
+  return next.length === was.length && next.every((d, i) => d === was[i]) ? was : next;
+}
 
 /** Мысль, записанная посреди сессии. «В дела» кладёт её целиком, как записана; чувство или беда делом не становится (№53) */
 function ThoughtRow({ thought }: { thought: Thought }) {
@@ -422,19 +456,41 @@ export function DealsScreen() {
   const [templates, setTemplates] = useState(false);
   const [prefs, setPrefs] = useState(false);
   const [fineness, setFineness] = useState<Fineness>("normal");
-  const [now, setNow] = useState<DayPart>("any");
+  // какой сегодня день, знает только телефон: вшитая при выкладке дата назавтра уже чужая, и React рисовал весь экран заново
+  // при каждом открытии (31.12). До чтения памяти страница и так придержана (useFirstFrameReady)
+  const [day, setDay] = useState<string | null>(() => (clientMount ? todayKey() : null));
+  // часть дня: её дела стоят первыми. Место дело держит до следующего захода: нажал «Утро» — карточка не выдёргивается
+  // из-под пальца (владелец 30.12, №19)
+  const [now, setNow] = useState<DayPart>(() => (clientMount ? nowPart(new Date().getHours()) : "any"));
+  const [placed, setPlaced] = useState<ReadonlyMap<string, DayPart>>(() => new Map((deals ?? []).map((d) => [d.id, partOf(d)])));
   useEffect(() => {
-    const load = () => {
-      setDeals(getDeals());
+    const load = (e?: Event) => {
+      if (!touchesDeals(e)) return;
+      setDeals((was) => kept(was, getDeals()));
       setThoughts(getThoughts());
       setCards(getCards());
       setLit(new Set(peekStarts().map((s) => s.date)));
     };
+    // вернулись к экрану, который открыт с утра: часть дня уже другая, и порядок с ней
+    let part: DayPart = "any";
+    const arrange = () => {
+      if (document.visibilityState === "hidden") return;
+      setDay(todayKey());
+      const next = nowPart(new Date().getHours());
+      if (next === part) return;
+      part = next;
+      setNow(next);
+      setPlaced(new Map(getDeals().map((d) => [d.id, partOf(d)])));
+    };
     load();
+    arrange();
     setFineness(readFineness());
-    setNow(nowPart(new Date().getHours()));
     window.addEventListener("naparnik:memory", load);
-    return () => window.removeEventListener("naparnik:memory", load);
+    document.addEventListener("visibilitychange", arrange);
+    return () => {
+      window.removeEventListener("naparnik:memory", load);
+      document.removeEventListener("visibilitychange", arrange);
+    };
   }, []);
 
   // лист «Готовые» — заранее: когда сеть пропадёт, качать его будет поздно
@@ -447,10 +503,10 @@ export function DealsScreen() {
     const t = setTimeout(() => setRemoved(null), 5000);
     return () => clearTimeout(t);
   }, [removed]);
-  const remove = (deal: Deal) => {
+  const remove = useCallback((deal: Deal) => {
     setRemoved({ deal, index: Math.max(0, getDeals().findIndex((d) => d.id === deal.id)) });
     removeDeal(deal.id);
-  };
+  }, []);
   // Сделанные дела — в свёрнутой строке под несделанными. Только что законченное остаётся на месте до следующего захода:
   // отметка последнего шага не должна выдёргивать карточку из-под пальца
   const [finished, setFinished] = useState<ReadonlySet<string> | null>(() => (deals ? new Set(deals.filter(dealDone).map((d) => d.id)) : null));
@@ -460,13 +516,17 @@ export function DealsScreen() {
   if (finished && again) setFinished(new Set([...finished].filter((id) => id !== again.id)));
   const [doneOpen, setDoneOpen] = useState(false);
   const folded = (d: Deal) => dealDone(d) && Boolean(finished?.has(d.id));
+  // новое дело встаёт по своей части дня один раз — и тоже ждёт на месте
+  const fresh = deals?.filter((d) => !placed.has(d.id)) ?? [];
+  if (fresh.length) setPlaced(new Map([...placed, ...fresh.map((d) => [d.id, partOf(d)] as const)]));
   const list = [...(deals ?? [])];
   if (removed && !list.some((d) => d.id === removed.deal.id)) list.splice(removed.index, 0, removed.deal);
-  const inOrder = DAY_PARTS.flatMap((p) => list.filter((d) => (d.when ?? "any") === p.key));
+  // утром первыми идут дела с меткой «Утро», днём и вечером — свои; за ними остальные в прежнем порядке
+  const inOrder = [now, ...DAY_PARTS.map((p) => p.key).filter((k) => k !== now)].flatMap((part) => list.filter((d) => (placed.get(d.id) ?? partOf(d)) === part));
   const active = inOrder.filter((d) => !folded(d));
   const past = inOrder.filter(folded);
   const openCount = (deals ?? []).filter((d) => !folded(d)).length;
-  const row = (d: Deal, i: number) =>
+  const row = (d: Deal, i: number, filling: () => boolean) =>
     removed?.deal.id === d.id ? (
       <li key={`removed-${d.id}`} role="status" className="deal-card flex items-center gap-2 rounded-[20px] py-1.5 pl-4 pr-2">
         <span className="min-w-0 flex-1 truncate text-[14.5px] text-muted-foreground">Убрал «{d.title}»</span>
@@ -482,18 +542,18 @@ export function DealsScreen() {
         </button>
       </li>
     ) : (
-      <DealCard key={d.id} deal={d} i={i} current={!dealDone(d) && (d.when ?? "any") === now && now !== "any"} onRemove={() => remove(d)} />
+      <DealCard key={d.id} deal={d} i={Math.min(i, 7)} current={!dealDone(d) && partOf(d) === now && now !== "any"} filling={filling} onRemove={remove} />
     );
-  const today = new Date();
+  const today = day ? new Date(`${day}T12:00`) : null;
   const empty = deals && deals.length === 0 && thoughts.length === 0 && !removed;
 
   return (
     <main className="app-page-enter relative z-10 mx-auto flex w-full max-w-md flex-col gap-4 px-4 pb-28 pt-[max(1.25rem,var(--sat))]">
       <header className="flex items-end justify-between">
         <div>
-          <h1 className="text-[30px] font-bold leading-none tracking-[-0.02em]">{today.toLocaleDateString("ru-RU", { weekday: "long" }).replace(/^./, (c) => c.toUpperCase())}</h1>
+          <h1 className="text-[30px] font-bold leading-none tracking-[-0.02em]">{today?.toLocaleDateString("ru-RU", { weekday: "long" }).replace(/^./, (c) => c.toUpperCase())}</h1>
           {/* дата — тем же шрифтом, что «Какое дело сейчас висит?» на Доме (владелец 18.11) */}
-          <p className="mt-1.5 text-[16px] font-extrabold leading-[22px] text-[oklch(0.93_0.04_90)]">{today.toLocaleDateString("ru-RU", { day: "numeric", month: "long" })}</p>
+          <p className="mt-1.5 text-[16px] font-extrabold leading-[22px] text-[oklch(0.93_0.04_90)]">{today?.toLocaleDateString("ru-RU", { day: "numeric", month: "long" })}</p>
         </div>
         <button
           type="button"
@@ -504,9 +564,19 @@ export function DealsScreen() {
           <SlidersHorizontal className="size-[18px]" aria-hidden="true" />
         </button>
       </header>
-      <WeekStrip lit={lit} />
+      {day && <WeekStrip day={day} lit={lit} />}
 
       <DumpBox clientMount={clientMount} onTemplates={() => setTemplates(true)} />
+
+      {/* Мысль с таймера — сразу под полем (владелец 30.12, №20): под всеми делами её просто не видели */}
+      {thoughts.length > 0 && (
+        <section className="flex flex-col gap-2">
+          <h2 className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.2em] text-primary/90">мысли на потом</h2>
+          {thoughts.map((t) => (
+            <ThoughtRow key={t.id} thought={t} />
+          ))}
+        </section>
+      )}
 
       {empty && (
         <div className="flex flex-col items-center gap-3 py-6 text-center">
@@ -516,13 +586,11 @@ export function DealsScreen() {
       )}
 
       {/* Одна лента: «N дел» вместо разделов по части дня (владелец 18.11, подпись — как «Какое дело сейчас висит?»).
-          Порядок прежний — «любое», утро, день, вечер; дела текущей части дня подсвечены рамкой */}
+          Дела текущей части дня — сверху и в рамке (30.12), за ними «любое», утро, день, вечер */}
       {active.length > 0 && (
         <section aria-label="Дела" className="flex flex-col gap-2">
           {openCount > 0 && <h2 className="text-[16px] font-extrabold leading-[22px] text-[oklch(0.93_0.04_90)]">{dealsCount(openCount)}</h2>}
-          <ul className="flex flex-col gap-2">
-            <AnimatePresence initial={false}>{active.map(row)}</AnimatePresence>
-          </ul>
+          <DealList deals={active} row={row} />
         </section>
       )}
       {past.length > 0 && (
@@ -536,20 +604,7 @@ export function DealsScreen() {
             Сделано · {past.filter((d) => d.id !== removed?.deal.id).length}
             <ChevronDown className={`size-4 transition-transform duration-200 ${doneOpen ? "rotate-180" : ""}`} aria-hidden="true" />
           </button>
-          {doneOpen && (
-            <ul className="flex flex-col gap-2">
-              <AnimatePresence initial={false}>{past.map(row)}</AnimatePresence>
-            </ul>
-          )}
-        </section>
-      )}
-
-      {thoughts.length > 0 && (
-        <section className="flex flex-col gap-2">
-          <h2 className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.2em] text-primary/90">мысли на потом</h2>
-          {thoughts.map((t) => (
-            <ThoughtRow key={t.id} thought={t} />
-          ))}
+          {doneOpen && <DealList deals={past} row={row} />}
         </section>
       )}
 

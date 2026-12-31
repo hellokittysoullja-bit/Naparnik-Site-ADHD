@@ -5,6 +5,7 @@ import { Eye, EyeOff, Image as ImageIcon, NotebookPen, Pause, Play } from 'lucid
 import { DayControl, ScenePicker, SessionAnswers, ThoughtForm, useNightCovered, type FocusDayProps } from '@/components/focus-day'
 import { FocusCat } from '@/components/focus-cat'
 import { EmphasisText } from '@/components/emphasis-text'
+import { StepTitle } from '@/components/step-title'
 import { SoundChip } from '@/components/sound-chip'
 import { asset } from '@/lib/asset-versions'
 
@@ -61,7 +62,7 @@ export function FocusCalm(p: Omit<FocusDayProps, 'scene'> & { secondsLeft: numbe
         </div>
 
         <div className="flex w-full flex-1 flex-col items-center justify-center">
-          <p className="calm-task sui line-clamp-2">{p.task}</p>
+          <StepTitle text={p.task} className="calm-task" />
           {!p.hideDigits && (
             <div role="timer" aria-label={`Осталось ${minutes} мин`} className="calm-digits sui">
               {minutes}
@@ -94,10 +95,13 @@ export function FocusCalm(p: Omit<FocusDayProps, 'scene'> & { secondsLeft: numbe
               <NotebookPen className="size-[20px]" aria-hidden="true" />
             </DayControl>
           </div>}
-          <button type="button" onClick={p.waiting ? p.onGo : p.onDone} disabled={starting} onTouchStart={() => {}} className="day-done sui">
-            {p.waiting ? 'Поехали' : 'Сделал'}
-          </button>
-          <SessionAnswers timeUp={p.timeUp} onPart={p.onPart} onLater={p.onLater} />
+          <div className="sui">
+            <SessionAnswers timeUp={p.timeUp} onPart={p.onPart} onLater={p.onLater}>
+              <button type="button" onClick={p.waiting ? p.onGo : p.onDone} disabled={starting} aria-disabled={(!p.waiting && !p.settled) || undefined} onTouchStart={() => {}} className="day-done">
+                {p.waiting ? 'Поехали' : 'Сделал'}
+              </button>
+            </SessionAnswers>
+          </div>
         </div>
       </div>
       <ScenePicker open={picker} value="calm" onClose={() => setPicker(false)} onPick={p.onScene} />

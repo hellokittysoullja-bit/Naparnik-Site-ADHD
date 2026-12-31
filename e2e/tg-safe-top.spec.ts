@@ -13,6 +13,13 @@ const running = (more: object = {}) => ({ activeSession: { startedAt: Date.now()
 type Case = { name: string; url: string; memory?: () => Record<string, unknown>; then?: (p: Page) => Promise<void>; motion?: boolean }
 const button = (p: Page, name: string | RegExp) => p.getByRole('button', { name })
 const CASES: Case[] = [
+  { name: 'Лендинг', url: '/' },
+  { name: 'Политика', url: '/privacy' },
+  { name: 'Условия', url: '/terms' },
+  { name: 'Помогает', url: '/pomogaet' },
+  { name: 'Помогает: одна страница', url: '/pomogaet/skuchno' },
+  { name: 'Тест', url: '/sdvg-test' },
+  { name: 'После сессии теста', url: '/sdvg-test/dalshe' },
   { name: 'Дом', url: '/app' },
   { name: 'Дом: беда в поле', url: '/app', then: (p) => p.locator('#home-task').fill('не хочу жить') },
   { name: 'Переписка', url: '/app/chat' },

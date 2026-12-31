@@ -10,7 +10,7 @@ import { SKILL_LIMITS } from './skills'
  */
 const clip = (n: number) => z.string().transform((s) => s.slice(0, n))
 
-export const MEMORY_LIMITS = { notes: 6, starts: 5, finds: 3, field: 300, facts: FACT_LIMITS.active } as const
+export const MEMORY_LIMITS = { plans: 5, notes: 6, starts: 5, finds: 3, field: 300, facts: FACT_LIMITS.active } as const
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
 const oneOf = <T extends string>(values: readonly [T, ...T[]]) => z.enum(values).optional().catch(undefined)
@@ -19,6 +19,12 @@ export const MemorySnapshotSchema = z.object({
   plan: z
     .object({ forDate: clip(40), task: clip(300), firstStep: clip(300), startTime: clip(40).optional() })
     .nullable(),
+  /** остальные договорённости, кроме ближайшей */
+  plans: z
+    .array(z.object({ forDate: clip(40), task: clip(300), firstStep: clip(300), startTime: clip(40).optional() }))
+    .max(MEMORY_LIMITS.plans)
+    .optional()
+    .catch(undefined),
   recentStarts: z
     .array(z.object({ date: clip(40), label: clip(300), minutes: z.number().min(0).max(600), fromPlan: z.boolean() }))
     .max(MEMORY_LIMITS.starts),

@@ -4,6 +4,7 @@ import { DUMP_MAX, NO_DEALS, type Dump } from './dump-lines'
 import { goesOn, hangs, leads } from './hangs'
 import { startsWithVerb } from './infinitive'
 import { DOT, LIST_MARK, MORE, dress, goesWith, hideGroups, isMarked, markMessages, partsOf } from './lines'
+import { even } from './stretch'
 
 /**
  * Слова человека → записи в «Дела» (29.12, №65–68). Правило одно на весь продукт: написанное не пропадает. Каждая строка
@@ -159,7 +160,8 @@ export function splitDump(text: string): string[] {
  * тёплая строка. Пустой список без слов кота невозможен: либо записи, либо понятно, почему их нет
  */
 export function readDump(text: string, parse: (t: string) => string[] = splitDump): Dump {
-  const t = text.slice(0, DUMP_MAX).trim()
+  // «купиииить молокооо» ложится обычными словами
+  const t = even(text.slice(0, DUMP_MAX)).trim()
   if (!/[\p{L}\p{N}]/u.test(t)) return { items: [] }
   const care = careOf(t)
   if (care) {

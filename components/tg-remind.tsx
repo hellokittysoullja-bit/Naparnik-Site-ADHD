@@ -5,15 +5,14 @@ import Link from 'next/link'
 import { Send } from 'lucide-react'
 import { beginTgLink, linkTgInApp, peekTgState, refreshTgState, type PlanForBot, type TgState } from '@/lib/tg-link'
 import { tgInitData, tgOpenLink } from '@/lib/tg-webapp'
-import { peekPlan } from '@/lib/memory'
+import { peekPlans } from '@/lib/memory'
 import { planDate } from '@/lib/when'
 
 /** День плана — каким он лёг в память: его посчитали по словам человека (lib/when.ts), а карточка переписки дня не знает (№2) */
 function dated(plan: PlanForBot): PlanForBot {
   if (plan.forDate) return plan
-  const saved = peekPlan()
-  // в памяти уже другой план — день из слов карточки
-  return { ...plan, forDate: saved?.firstStep === plan.firstStep ? saved?.forDate : planDate(plan.startTime) }
+  // в памяти этого плана уже нет — день из слов карточки
+  return { ...plan, forDate: peekPlans().find((p) => p.firstStep === plan.firstStep)?.forDate ?? planDate(plan.startTime) }
 }
 
 /**
