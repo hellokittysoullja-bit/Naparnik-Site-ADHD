@@ -731,7 +731,8 @@ function read(all: readonly Tok[]): Composed | null {
     i = vs[0].to - 1
   }
   // «заказ», «перевод», «уборка» — предмет, если рядом настоящее действие
-  let strong = found.filter((vs) => vs.some((v) => !v.weak))
+  let strong = found.filter((vs) => vs.some((v) => !v.weak && /(?:ть|ти|чь)(?:ся|сь)?$/.test(v.act.words[0])))
+  if (!strong.length) strong = found.filter((vs) => vs.some((v) => !v.weak))
   if (!strong.length) strong = found.slice(0, 1).filter((vs) => vs[0].from === firstWord(toks))
   if (strong.length > 1 && strong.some((vs) => !told(ws[vs[0].from]))) strong = strong.filter((vs) => !told(ws[vs[0].from]))
   const word = (vs: readonly Verb[]) => infinitive(ws[vs[0].from])
@@ -1028,6 +1029,25 @@ const STUDY = set('предмет навык')
 const STUDY_WORK = set('работа_письм задание конспект экзамен наизусть рабдок')
 
 /** для проверок: все предметы и рамки как есть */
+const NOTHING = set('это этот эту эти то все всё его ее её их чтото чтонибудь коечто что-то что-нибудь кое-что чего-нибудь чего-то куда-нибудь куда-то кому-нибудь кому-то что ли')
+/**
+ * «помыть», «надо купить завтра», «сдать бы это»: действие названо, а предмет — нет. Первым — само действие, за ним названия того
+ * же действия с тем же управлением («вымыть» → «помыть»). Предмет есть, действие уже случилось («купил») или незнакомо — null
+ */
+export function bareAction(task: string): string[] | null {
+  const all = tokens(task)
+  const toks = all.filter((t) => t.kind !== 'time' && t.kind !== 'light' && !NOTHING.has(t.w))
+  const ws = toks.map((t) => t.w)
+  const found = ws.length ? actsAt(ws, 0).filter((v) => !v.weak) : []
+  if (!found.length || found[0].to !== ws.length || (told(ws[0]) && !all.some((t) => t.w === 'бы' || t.w === 'б'))) return null
+  const names = found.map((v) => v.act.words.join(' '))
+  for (const { act } of found) {
+    const head = actions().byWord.get(act.block.head.split(' ')[0])?.find((a) => a.block === act.block && a.words.join(' ') === act.block.head)
+    if (head && head.preps.join() === act.preps.join()) names.push(act.block.head)
+  }
+  return [...new Set(names)]
+}
+
 export const INSIDE = {
   dictionary, actions, rowsOf, frameFor, formOf, fill, whereTo, isAlive,
   why(task: string): string {

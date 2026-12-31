@@ -20,8 +20,8 @@ export type BreakAnswer =
   | { kind: 'care'; care: Care }
   /** чувство вместо дела: реплика кота */
   | { kind: 'mood'; reply: string }
-  /** набор букв: кот просит написать словами */
-  | { kind: 'unclear' }
+  /** набор букв: кот просит написать словами; действие без предмета — спрашивает, что именно */
+  | { kind: 'unclear'; question?: string }
   | { kind: 'lost' }
 
 /** Сервер отвечает за ≤ 3 с (lib/ai/agents/breakdown.ts); запас — на плохую сеть. Дальше ждать нечего: план соберёт телефон */
@@ -64,6 +64,7 @@ type Said = {
   care?: string
   source?: string
   unclear?: boolean
+  question?: string
   title?: string
 }
 
@@ -79,7 +80,7 @@ export async function askBreak(ask: BreakAsk): Promise<BreakAnswer> {
     if (known) return { kind: 'care', care: known }
     return calls.length ? { kind: 'care', care: { ...CARE.life, line: data.reply, calls } } : { kind: 'mood', reply: data.reply }
   }
-  if (data.unclear) return { kind: 'unclear' }
+  if (data.unclear) return { kind: 'unclear', question: data.question }
   const steps = (Array.isArray(data.steps) ? data.steps : []).filter((s) => typeof s === 'string' && s.trim())
   if (!steps.length || data.source === 'fallback') return here(ask)
   return {

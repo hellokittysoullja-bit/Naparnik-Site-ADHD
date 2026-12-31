@@ -3,6 +3,7 @@ import { postButtons } from './post-buttons'
 import { SPHERES, STEPS, FIRST_MINUTES, type Sphere } from '@/lib/onboarding'
 import { dealTime, OWN_PACE, shortDuration, stepTimeShort } from '@/lib/how-long'
 import { startOf, stepHref } from '@/lib/break-task'
+import { startsWithVerb } from '@/lib/infinitive'
 import { careOf, careText, CARE, feelingOf, type Care } from '@/lib/care'
 import { checkInput } from '@/lib/ai/guards/input'
 import { scriptedReply } from '@/lib/scripted-companion'
@@ -55,6 +56,7 @@ export type Breakdown = (task: string) => Promise<{
   simple?: boolean
   /** дела в словах нет («дело», «что-то», набор букв): кот попросил назвать его, и следующее сообщение — ответ */
   unclear?: boolean
+  half?: TgUser['half']
 }>
 
 /**
@@ -1253,9 +1255,12 @@ async function onMessage(msg: TgUpdate['message'], d: Deps): Promise<void> {
     await sayMenu(d, u, T.breakAsk)
     return void (await d.store.saveUser(u))
   }
+  // «Помыть что?» — «Посуду»: дело целиком. Имя остаётся с заглавной («Позвонить кому?» — «Олегу»)
+  const half = u.awaiting === 'task' && !startsWithVerb(text) ? u.half : undefined
+  u.half = undefined
   if (u.awaiting === 'task' && breakTask === null && !text.startsWith('/') && text.length >= 2) {
     u.awaiting = null
-    return void (await breakAndOffer(d, u, startOf(text), true))
+    return void (await breakAndOffer(d, u, startOf(half ? `${half.verb} ${half.who ? text : text[0].toLowerCase() + text.slice(1)}` : text), true))
   }
   if (u.awaiting === 'task') u.awaiting = null
   // вопрос бота снят, если человек написал о другом: дальше разговор, а не «мне нужен час» по кругу
@@ -1399,11 +1404,11 @@ async function breakAndOffer(d: Deps, u: TgUser, task: string, whole: boolean) {
   // дробление стартует сразу, полоска рисуется параллельно
   const job = d.breakdown(task).catch((): Awaited<ReturnType<Breakdown>> => ({ steps: [], fallback: true }))
   const progress = whole ? await startProgress(d, chat) : null
-  const { steps, care, fallback, title, simple, unclear } = progress ? await progress.run(job) : await job
+  const { steps, care, fallback, title, simple, unclear, half } = progress ? await progress.run(job) : await job
   // заготовка («Открыть то, что нужно для дела») — не план: честно просим ещё раз, а не выдаём её за шаги
   if (care || steps.length === 0 || fallback) {
     // «Напиши словами, что висит, и разломаю» — значит, следующее сообщение и правда разламываем
-    if (unclear) u.awaiting = 'task'
+    if (unclear) Object.assign(u, { awaiting: 'task', half })
     await d.store.saveUser(u)
     const text = care ?? T.aiDown
     if (progress && (await progress.become(text))) return

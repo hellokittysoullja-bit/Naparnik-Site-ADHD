@@ -2,6 +2,7 @@ import { basePlan, dealOf, dealTitle, entryTitle, MAIN, TEMPLATES_FROM, type Bas
 import { baseShelf, sameWords } from './base-shelf'
 import { calibratePlan, estimateStep } from './step-time'
 import { matcherOn, normalize } from './breakdown-match'
+import { askWhat, type Half } from './ask-what'
 import { composed, spelled, type Composed } from './compose'
 import { dangerPlan } from './breakdown-danger'
 import { lemmas } from './russian-words'
@@ -180,7 +181,7 @@ export type BreakdownResult =
   /** не дело, а беда или чувство: слова кота; care — вид беды (кнопки звонка), у чувства его нет (lib/care.ts) */
   | { kind: 'care'; reply: string; care?: CareKey }
   /** модель не поняла дело (набор букв): экран честно просит написать словами вместо общих шагов «для любого дела» */
-  | { kind: 'unclear' }
+  | { kind: 'unclear'; /** названо действие без предмета: «Помыть *что*? Посуду, пол, окна?» */ question?: string; half?: Half }
 
 export const BREAKDOWN_FALLBACK = ['Открыть то, что нужно для дела', 'Сделать одно крошечное действие', 'Записать, что дальше']
 
@@ -257,6 +258,9 @@ export function knownAnswer(input: BreakInput): BreakdownResult | null {
     if (feeling) return { kind: 'care', reply: feeling }
     // «дело», «что-то», «не знаю»: придумывать за человека нечего — ни модели, ни нам
     if (nameless(input.task)) return { kind: 'unclear' }
+    // «помыть», «надо купить»: вторую половину дела знает только человек — спрашиваем её, а не нейросеть (31.12)
+    const what = askWhat(input.task)
+    if (what) return { kind: 'unclear', ...what }
   }
   // опасное — через мастера или врача, без модели (№52)
   const danger = dangerPlan(input.task)

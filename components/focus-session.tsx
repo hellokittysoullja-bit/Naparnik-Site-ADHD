@@ -749,7 +749,7 @@ function FocusScreens() {
     const lying = !finer && (got.kind !== 'steps' || got.source === 'simple') ? planOf(target) : null
     if (lying) return showPlan(lying)
     if (got.kind === 'mood') return setBreakNote(got.reply)
-    if (got.kind === 'unclear') return finer ? setFinerError(true) : setBreakNote(BREAK_UNCLEAR)
+    if (got.kind === 'unclear') return finer ? setFinerError(true) : setBreakNote(got.question ?? BREAK_UNCLEAR)
     if (got.kind === 'lost') return finer ? setFinerError(true) : setBreakError(true)
     const fresh: BStep[] = got.steps
     if (finer && whole) {
