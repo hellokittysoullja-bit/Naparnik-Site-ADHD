@@ -6,6 +6,7 @@ import { DETAILS_NEW, FRAMES_NEW, KINDS_NEW, SAME_ACTS } from './frames-new'
 import { FRAMES_ROWS_A } from './frames-rows-a'
 import { FRAMES_ROWS_B } from './frames-rows-b'
 import { FRAMES_ROWS_C } from './frames-rows-c'
+import { FRAMES_ROWS_D } from './frames-rows-d'
 import { FRAME_BANS } from './frame-bans'
 import { CHANGES, DETAILS, KINDS, PLAIN_ADJ, SHIFT_ADJ } from './frame-details'
 import { GROUPS } from './frame-groups'
@@ -309,7 +310,7 @@ function actions() {
   if (acts) return acts
   const byWord = new Map<string, Act[]>()
   const heads = new Map<string, Block[]>()
-  for (const text of [FRAMES_HOME, FRAMES_LIFE, FRAMES_ANY, FRAMES_MORE, FRAMES_NEW, FRAMES_ROWS_A, FRAMES_ROWS_B, FRAMES_ROWS_C]) {
+  for (const text of [FRAMES_HOME, FRAMES_LIFE, FRAMES_ANY, FRAMES_MORE, FRAMES_NEW, FRAMES_ROWS_A, FRAMES_ROWS_B, FRAMES_ROWS_C, FRAMES_ROWS_D]) {
     for (const part of text.split('\n= ').slice(1)) {
       const nl = part.indexOf('\n')
       const names = [...part.slice(0, nl).matchAll(/([^,(]+)(?:\(([^)]*)\))?,?/g)].map((m) => ({ name: plain(m[1]).trim(), preps: (m[2] ?? '').split(',').map((p) => p.trim()).filter(Boolean) })).filter((x) => x.name)
@@ -692,10 +693,12 @@ function groupsIn(toks: readonly Tok[], ws: readonly string[], from: number, to:
     if (found) {
       // «на складе офиса», «ручка двери»: родительный сразу за словом — чьё оно, а не с чем делают
       // у живого винительный — это родительный: «машину брата» — чью; «записать на стрижку сына» — кого
-      const owns = last && !last.prep && last.found && !last.found.nouns.some(isAlive) && found.nouns.some(isAlive) ? (1 << 3) | (1 << 9) : 0
+      // «позвонить маме Егора»: звонят маме, а не Егору
+      const kins = !!last && !last.prep && !!last.found && toWhom(last.found) && last.found.nouns.some((n) => n.classes.includes('родные')) && found.nouns.some((n) => n.classes.includes('имя'))
+      const owns = kins || (last && !last.prep && last.found && !last.found.nouns.some(isAlive) && found.nouns.some(isAlive)) ? (1 << 3) | (1 << 9) : 0
       const text = last?.found?.nouns.every((n) => n.classes.some((c) => TEXTUAL.has(c))) ? (1 << 3) | (1 << 6) | (1 << 9) : 0
       const both = !!last?.found && isFood(last.found) && isFood(found) && (last.found.mask & ((1 << 1) | (1 << 7))) !== 0
-      if (!prep && !both && last && last.to === i - adj.length && !toks[last.to].cut && found.mask & ((1 << 1) | (1 << 7)) && !(found.mask & ~((1 << 1) | (1 << 7) | owns | text)) && (last.prep || !last.found || last.found.mask & (OBJECT | INSTRUMENTAL))) {
+      if (!prep && !both && last && last.to === i - adj.length && !toks[last.to].cut && found.mask & ((1 << 1) | (1 << 7)) && !(found.mask & ~((1 << 1) | (1 << 7) | owns | text)) && (kins || last.prep || !last.found || last.found.mask & (OBJECT | INSTRUMENTAL))) {
         last.kin.push({ prep: null, gen: true, found, from: i, to: Math.min(found.to, to), odd: adj.some((w) => !isPlainAdj(w)), word: t.w, adj, kin: [] })
         last.to = Math.min(found.to, to)
         adj = []
@@ -1770,6 +1773,7 @@ const WHY: Readonly<Record<string, string>> = {
   напомнить: 'Открыть переписку 1; Написать коротко: {зачем} 1; Отправить сейчас, пока помнишь 1; Проверить ответ вечером 1',
   написать: 'Открыть переписку или почту 1; Написать одной фразой: {зачем} 2; Перечитать один раз и отправить 1; Записать ответ, когда придёт 2',
 }
+const isTale = (text: string) => /(?:^|[^а-яё])(?:не знаю|страшно|стыдно|боюсь|не могу|не хочу|лет не|давно не|года? не)(?![а-яё])/i.test(text)
 function purpose(toks: readonly Tok[], ws: readonly string[], strong: readonly (readonly Verb[])[]): Composed | null {
   const [a, b] = strong
   const head = a[0].act.block.head
@@ -1783,6 +1787,8 @@ function purpose(toks: readonly Tok[], ws: readonly string[], strong: readonly (
   const said = toks.slice(from).filter((t, i, all) => !(i === all.length - 1 && t.kind === 'light'))
   if (said.length > 10) return no('зачем: длинно')
   const text = said.map((t, i) => (i && t.cut ? ', ' : i ? ' ' : '') + t.raw).join('').replace(/^\p{Lu}(?=\p{Ll})/u, (c) => c.toLowerCase())
+  // «написать отцу, 10 лет не общались, не знаю с чего начать»: это рассказ, а не текст письма
+  if (isTale(text)) return no('зачем: рассказ')
   const own = WHY[head === 'ответить' || head === 'сообщить' ? 'написать' : head === 'уговорить' ? 'попросить' : head]
   const noun = who.found?.nouns[0]
   const chei = noun ? shown(formOf(noun, manyOf(who, noun) ? 7 : 1) ?? '', noun) : ''
@@ -2246,7 +2252,7 @@ function withoutVerb(toks: readonly Tok[], ws: readonly string[]): Composed | nu
 
 const MEDICAL = /^(?:кров[ьи]|мочи|моча|кала|на|и|в|во|из|для|перед|завтра|сегодня|утром|щитовидки|гормонов|ребенка|ребенку|кота|кошки|собаки)$/
 /** слово, у которого обычное дело не то, что у его класса: «гости в 7» — встретить, «инвентаризация в магазине» — провести */
-const USUAL_WORD: Readonly<Record<string, string>> = { скакалка: 'попрыгать на', батарейки: 'купить', лампочки: 'купить', чехол: 'купить', памперсы: 'купить', подгузники: 'купить', прокладки: 'купить', тампоны: 'купить', 'фильтр для воды': 'купить', 'фильтры для воды': 'купить', салфетки: 'купить', 'влажные салфетки': 'купить', гости: 'встретить', инвентаризация: 'провести', переучёт: 'провести', согласие: 'оформить', 'согласие на поездку ребёнка': 'оформить', доверенность: 'оформить', цветы: 'купить', ветпаспорт: 'оформить' }
+const USUAL_WORD: Readonly<Record<string, string>> = { скакалка: 'попрыгать на', батарейки: 'купить', лампочки: 'купить', чехол: 'купить', памперсы: 'купить', подгузники: 'купить', прокладки: 'купить', тампоны: 'купить', 'фильтр для воды': 'купить', 'фильтры для воды': 'купить', салфетки: 'купить', 'влажные салфетки': 'купить', гости: 'встретить', инвентаризация: 'провести', переучет: 'провести', согласие: 'оформить', 'согласие на поездку ребенка': 'оформить', доверенность: 'оформить', цветы: 'купить', ветпаспорт: 'оформить', инвента: 'провести', передержка: 'найти', 'слуховой аппарат': 'подобрать', 'родительский контроль': 'включить', авансовый: 'сдать', 'авансовый отчет': 'сдать', 'капли от клещей': 'капнуть', 'капли от блох': 'капнуть', 'маршрут экскурсии': 'составить', 'согласие на выезд': 'получить', 'согласие на выезд ребенка': 'получить', туалетка: 'купить', фейри: 'купить', газель: 'заказать', грузотакси: 'заказать', плесень: 'убрать', 'черная плесень': 'убрать', 'кредитная история': 'проверить', очки: 'купить', 'план урока': 'составить', др: 'организовать', 'карточка товара': 'сделать' }
 const GONE = /^(?:нет|нету|кончил(?:ся|ась|ось|ись)|закончил(?:ся|ась|ось|ись)|заканчива(?:ется|ются)|кончается|кончаются)$/
 const STUDY = set('предмет навык')
 const STUDY_WORK = set('работа_письм задание конспект экзамен наизусть рабдок')

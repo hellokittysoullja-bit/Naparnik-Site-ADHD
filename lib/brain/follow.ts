@@ -696,7 +696,7 @@ export function another(k: Talk): Reply | null {
 /** слова человека обратно: видно, что услышано. Длинную фразу не пересказываем */
 export function echo(said: string): string {
   const short = said.replace(/[\s.!?,;:)(]+$/gu, '').replace(/[«»"]/gu, '').trim()
-  return words(short).length <= 7 && short.length <= 60 ? `«${cap(short)}», *слышу*.` : '*Слышу* тебя.'
+  return words(short).length <= 7 && short.length <= 60 ? `«${cap(short.replace(/\s*\n\s*/gu, ', '))}», *слышу*.` : '*Слышу* тебя.'
 }
 
 /** слов не узнал, но разговор живой: кот слушает и держится темы, а не спрашивает «это дело или вопрос?» */

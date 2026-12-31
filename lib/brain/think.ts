@@ -170,7 +170,7 @@ function lost(k: Talk): Reply {
   const { p, said, pick, t } = k
   if (t.deal) return aloudInside(k)
   // честно и его же словами: видно, что вопрос услышан, а выдумки нет
-  const own = words(k.h.p).length <= 9 && k.h.p.length <= 70 ? `«${cap(k.h.p.replace(/[?!.]+$/u, ''))}?» ` : ''
+  const own = words(k.h.p).length <= 9 && k.h.p.length <= 70 ? `«${cap(k.h.p.replace(/[?!.]+$/u, '').replace(/\s*\n\s*/gu, ', '))}?» ` : ''
   if (aboutWorld(said)) return { text: own + pick('world', ['Этого *не знаю*, а сочинять не буду. Вставь те же слова в поиск, минуты хватит, а потом расскажи мне.', 'Тут честно *не знаю*: без интернета у меня только своя полка. Поиск ответит за минуту.']), kind: 'unknown', key: 'lost' }
   if (isQuestion(said) || k.h.asks) {
     // «как подать на вычет»: ответа нет, а разложить на шаги можно
