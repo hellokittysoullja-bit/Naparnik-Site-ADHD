@@ -56,6 +56,8 @@ export type Talk = {
   /** найденные карточки и дела фразы; считаются один раз */
   found: () => Found[]
   deals: () => Deal[]
+  /** реплика звучит сейчас, а не проигрывается из прошлого: только с ней сверяем «Дела» на телефоне */
+  live: boolean
 }
 
 let shelves: { all: Shelf; aside: Shelf } | null = null

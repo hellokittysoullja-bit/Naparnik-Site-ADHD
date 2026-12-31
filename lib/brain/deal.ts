@@ -248,6 +248,9 @@ export function dealsIn(said: string): Deal[] {
   const hobby = hobbyIn(text)
   const again = hobby ? planFor(hobby) : null
   if (hobby && again) return [{ title: hobby, steps: again.steps, from: again.from, ...clock(text) }]
+  // «курсовая по истории»: дело называется словами человека, глагол ему не приписываем (владелец, 22.11)
+  const named = wordList(text).length <= 5 ? dealOf(text) : null
+  if (named?.loose) return [named]
   for (const item of compileReply({ text }).items.slice(0, 10)) {
     for (const piece of splitVerbs(item)) {
       const d = dealOf(piece, text)

@@ -2,7 +2,7 @@ import { THEMES, WHY } from './answers.generated'
 import { minutesOf, wantsOther, type Deal } from './deal'
 import type { Card } from './find'
 import { themeOf, type Talk } from './thread'
-import { cap, plural, small } from './text'
+import { cap, gist, plain, plural, small } from './text'
 import type { Ask, Kind, Reply } from './types'
 
 /** Как кот отвечает на дело, на список дел и карточкой (31.12) */
@@ -112,14 +112,35 @@ export function themeReply(k: Talk, theme: string): Reply | null {
   return list ? { text: k.pick(`theme-${theme}`, list), kind: 'card', key: `тема ${theme}` } : null
 }
 
-export function takeDeal(k: Talk, d: Deal): Reply {
+/** то же дело уже лежит в «Делах» на телефоне, и шаги в нём ещё есть */
+const nameKey = (title: string) => gist(title).sort().join(' ')
+export function inDeals(ask: Ask, title: string) {
+  const key = nameKey(title)
+  return key ? ask.memo?.deals?.find((x) => !x.done && x.steps?.length && nameKey(x.title) === key) : undefined
+}
+/** где человек на самом деле: шаги отмечают и в Фокусе, а не только словами. Номер шага, который ждёт; не сверить — null */
+export function placeOf(ask: Ask, d: Deal): number | null {
+  const next = inDeals(ask, d.title)?.steps?.[0]?.text
+  const i = next ? d.steps.findIndex((s) => plain(s.text) === plain(next)) : -1
+  return i < 0 ? null : i
+}
+
+export function takeDeal(k: Talk, found: Deal): Reply {
   const { t } = k
+  // дело уже начато или шаги в нём свои: продолжаем его, а не ломаем заново
+  const had = k.live ? inDeals(k.ask, found.title) : undefined
+  const mine = had && (had.made || !found.steps.some((s) => plain(s.text) === plain(had.steps![0].text))) ? had : undefined
+  const d: Deal = mine ? { ...found, title: mine.title, steps: mine.steps! } : found
   if (t.deal && t.deal.title !== d.title) t.shelf = [{ deal: t.deal, at: t.at }, ...t.shelf.filter((x) => x.deal.title !== d.title)].slice(0, 6)
   t.deal = d
   t.at = 0
   t.since = t.turn
   t.card = t.offer = t.draft = t.theme = t.hint = null
   t.about = k.said
+  if (mine?.made) {
+    const left = mine.steps!.length
+    return { text: `Оно уже *начато*, продолжим с места: ${stepWords(d.steps[0].text)}${about(d.steps[0].minutes)}. ${left > 1 ? `Осталось ${left} ${plural(left, 'шаг', 'шага', 'шагов')}, но смотрим только на этот.` : 'Это последний шаг.'}`, kind: 'deal', ...startCard(d) }
+  }
   return dealReply(k, d)
 }
 

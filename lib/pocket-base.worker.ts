@@ -1,5 +1,7 @@
 import { knownAnswer, withoutModel } from './ai/agents/breakdown-base'
 import { breakInput, breakReply, compileReply, estimateReply, type BreakBody } from './ai/answers'
+import { talkReply } from './brain/answer'
+import type { Ask } from './brain/types'
 import type { Asked, Told } from './pocket-base'
 
 /**
@@ -16,6 +18,7 @@ const ANSWERS: Record<string, (body: never) => { answer: unknown; sure: boolean 
   },
   '/api/estimate': (body: { task: string; steps: string[] }) => ({ answer: estimateReply(body), sure: true }),
   '/api/compile': (body: { text: string }) => ({ answer: compileReply(body), sure: true }),
+  '/api/talk': (body: Ask) => ({ answer: talkReply(body), sure: true }),
 }
 
 export function tell({ id, path, body }: Asked): Told {

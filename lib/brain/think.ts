@@ -1,6 +1,7 @@
 import { mentionsMedical } from '@/lib/ai/guards/output'
 import { careOf, moodIn, mournsIn } from '@/lib/care'
 import { gravely, type ScriptedReply } from '@/lib/scripted-companion'
+import { helpNow } from '@/lib/talk'
 import { urgentPlan } from '@/lib/urgent'
 import { readable } from '@/lib/verb-plans'
 import { timeIn } from '@/lib/when'
@@ -9,13 +10,14 @@ import { count } from './count'
 import { dates } from './dates'
 import { dealsIn, type Deal } from './deal'
 import type { Found } from './find'
-import { follow } from './follow'
-import { mine, tiny } from './mine'
+import { follow, saysDone } from './follow'
+import { keep, named } from './keep'
+import { mine, pickUp, tiny } from './mine'
 import { choose, cityMove, guessNumber, linkWord, riddle, solved } from './play'
 import { praise } from './praise'
-import { dealsReply, reply, startCard, TOGETHER, stepAt, stepWords, takeCard, takeDeal, themeReply } from './reply'
+import { dealsReply, placeOf, reply, startCard, TOGETHER, stepAt, stepWords, takeCard, takeDeal, themeReply } from './reply'
 import { bye, greet, hello, scrap, thanks, welcome } from './small'
-import { cap, plain, small, words } from './text'
+import { cap, plain, words } from './text'
 import { fresh, search, shelfOfAll, themeOf, type Talk, type Thread } from './thread'
 import type { Ask, Reply } from './types'
 import { units } from './units'
@@ -126,7 +128,7 @@ function lost(k: Talk): Reply {
 }
 
 /** Один ход разговора: меняет нить и отвечает */
-export function step(t: Thread, saidRaw: string, ask: Ask): Reply {
+export function step(t: Thread, saidRaw: string, ask: Ask, live = false): Reply {
   const said = saidRaw.trim()
   const p = plain(said)
   t.turn++
@@ -136,7 +138,9 @@ export function step(t: Thread, saidRaw: string, ask: Ask): Reply {
     t.said[key] = i
     return list[i]
   }
-  const out = answer(talk(t, ask, said, p, pick, seed), ask.where?.place === 'bot' ? 'here' : ask.where?.place === 'tg' || ask.where?.calls === true)
+  const now = talk(t, ask, said, p, pick, seed, live)
+  if (live) catchUp(now)
+  const out = answer(now, ask.where?.place === 'bot' ? 'here' : ask.where?.place === 'tg' || ask.where?.calls === true)
   heard(t, out.text)
   t.lastKind = out.kind
   return out
@@ -146,6 +150,13 @@ function heard(t: Thread, text: string) {
   t.told = [...t.told.slice(-9), cap(text)]
 }
 
+/** Шаги человек отмечает и в Фокусе. Там ушли дальше — и разговор дальше; а «сделал» о только что отмеченном шаге его не проскочит */
+function catchUp(k: Talk) {
+  const { t } = k
+  const at = t.deal ? placeOf(k.ask, t.deal) : null
+  if (at !== null && at > t.at) t.at = saysDone(k) ? at - 1 : at
+}
+
 /** пояснение в скобках — шутка или оговорка: «кот мешает (настоящий, не ты)» */
 const aloud = (said: string) => {
   const out = said.replace(/\([^)]*\)/gu, ' ').trim()
@@ -153,10 +164,10 @@ const aloud = (said: string) => {
 }
 
 /** поиск карточек и дел дорогой, а спрашивают о них в разных местах: считаем один раз на фразу */
-function talk(t: Thread, ask: Ask, said: string, p: string, pick: Talk['pick'], luck: number): Talk {
+function talk(t: Thread, ask: Ask, said: string, p: string, pick: Talk['pick'], luck: number, live: boolean): Talk {
   let found: Found[] | null = null
   let deals: Deal[] | null = null
-  return { t, ask, said, p, pick, luck, found: () => (found ??= search(aloud(said))), deals: () => (deals ??= dealsIn(said)) }
+  return { t, ask, said, p, pick, luck, live, found: () => (found ??= search(aloud(said))), deals: () => (deals ??= dealsIn(said)) }
 }
 
 function answer(k: Talk, bot: boolean | 'here'): Reply {
@@ -164,6 +175,11 @@ function answer(k: Talk, bot: boolean | 'here'): Reply {
   // беда, срочное, горе, лекарства, «напомни»: раньше любой нити и любого совпадения слов
   const care = careOf(said)
   if (care) return { text: care.line, kind: 'care', care: care.key }
+  // угроза, разбитая на две реплики («не хочу» / «жить»)
+  const split = k.live ? helpNow(said, ask.turns.findLast((x) => x.who === 'user')?.text) : null
+  if (split) return { text: split.line, kind: 'care', care: split.key }
+  const name = named(k)
+  if (name) return name
   const grave = gravely(said, bot, urgentPlan)
   if (grave && !grave.startStep && !grave.remind && mournsIn(said) && !missed(k, grave)) {
     // «уволили, надо резюме, а руки опускаются»: сначала посочувствовать, потом показать самый маленький вход
@@ -174,6 +190,10 @@ function answer(k: Talk, bot: boolean | 'here'): Reply {
     }
   }
   if (grave && !missed(k, grave)) return { text: grave.text, kind: grave.remind ? 'remind' : 'urgent', ...(grave.startStep ? { startStep: grave.startStep, minutes: grave.minutes, deal: grave.deal } : {}) }
+
+  // «запомни, что…», «меня зовут…», «забудь про…»
+  const kept = keep(k)
+  if (kept) return kept
 
   // игра, которую начали раньше
   if (t.game) {
@@ -190,13 +210,15 @@ function answer(k: Talk, bot: boolean | 'here'): Reply {
     const g = greet(hi.word, hi.rest, ask, pick)
     if (g) return g
     if (hi.rest) {
-      const inner = answer(talk(t, ask, hi.rest, plain(hi.rest), pick, k.luck), bot)
+      const inner = answer(talk(t, ask, hi.rest, plain(hi.rest), pick, k.luck, k.live), bot)
       const word = /утр/u.test(hi.word) ? 'Доброе утро!' : /веч/u.test(hi.word) ? 'Добрый вечер!' : /здравств/u.test(hi.word) ? 'Здравствуй!' : 'Привет!'
       return inner.kind === 'care' || inner.text.startsWith('Привет') ? inner : { ...inner, text: `${word} ${inner.text}` }
     }
   }
 
   // продолжение разговора: «а дальше?», «не помогло», «давай другое», «сделал», «передумал»
+  const lies = pickUp(k)
+  if (lies) return lies
   const more = follow(k)
   if (more) return more
 
@@ -323,7 +345,7 @@ export function think(ask: Ask): Reply {
     if (cache.size > 60) cache.clear()
     cache.set(key, copy(t))
   }
-  const out = step(t, ask.said, ask)
+  const out = step(t, ask.said, ask, true)
   return { ...out, text: cap(out.text) }
 }
 

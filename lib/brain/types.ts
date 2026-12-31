@@ -5,13 +5,18 @@ export type Turn = { who: 'user' | 'cat'; text: string }
 /** Что кот знает о человеке: только то, что уже лежит на его устройстве (или в записи бота) */
 export type Memo = {
   name?: string | null
+  /** имя, которое человек дал коту */
+  cat?: string | null
   plan?: { task: string; firstStep: string; startTime?: string | null; forDate?: string | null } | null
-  deals?: { title: string; next?: string | null; left?: number; done?: boolean }[]
+  /** дела из «Дел»: steps — шаги, которые ещё ждут, made — сколько уже отмечено */
+  deals?: { title: string; next?: string | null; left?: number; done?: boolean; made?: number; steps?: { text: string; minutes?: number }[] }[]
   startsTotal?: number
   startsToday?: number
   minutesToday?: number
   blocker?: string | null
   motive?: string | null
+  /** что записано о человеке его же словами, новое в конце */
+  facts?: string[]
 }
 
 export type Where = {
@@ -61,6 +66,8 @@ export type Reply = {
   deal?: string
   steps?: { text: string; minutes?: number }[]
   care?: CareKey
+  /** «запомни, что…», «меня зовут…»: это экран кладёт в память устройства (lib/memory.ts applyMemoryOps) */
+  remember?: { text: string; category: 'about' | 'helps' | 'obstacle' | 'event' }
   /** какая карточка или тема ответила: для проверок, человеку не показывается */
   key?: string
 }
