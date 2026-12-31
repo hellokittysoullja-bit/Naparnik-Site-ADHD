@@ -4,6 +4,7 @@
  *
  *   content/cat/persona.md           → lib/ai/prompt/persona.generated.ts   (ярус 1 промпта, одинаков у всех)
  *   content/cat/knowledge/*.md       → lib/ai/knowledge/cards.generated.ts  (карточки, 1–2 на ход по сигналам)
+ *   content/cat/answers/*.md         → lib/brain/answers.generated.ts       (готовые ответы: кот без нейросети и без сети)
  *
  * Зачем так (research/32-harness-level/README.md): у зрелых обвязок (Hermes SKILL.md, OpenClaw SOUL.md, pi AGENTS.md)
  * характер и знания агента — файлы, которые человек правит сам, а не строки в коде. Здесь то же, но с проверкой:
@@ -21,6 +22,16 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 export const OUT_CARDS = 'lib/ai/knowledge/cards.generated.ts'
 export const OUT_PERSONA = 'lib/ai/prompt/persona.generated.ts'
 export const OUT_LIBRARY = 'lib/ai/library/books.generated.ts'
+export const OUT_ANSWERS = 'lib/brain/answers.generated.ts'
+
+/**
+ * Готовые ответы кота (content/cat/answers/*.md, 31.12): «спрашивают» — живые формулировки через «|», «ответ» — реплика
+ * (несколько строк «ответ» — варианты), «почему / другое / дальше» — на следующий вопрос, «шаг» — кнопка «Начинаю».
+ * Источник остаётся в тексте: коту он не нужен, человеку, который правит, нужен.
+ */
+const ANSWER_KEYS = { спрашивают: 'ask', ответ: 'say', почему: 'why', другое: 'other', дальше: 'next', шаг: 'step', 'к делу': 'about', слова: 'must', источник: 'src' }
+const ANSWER_MAX = 330
+const STEP_WORDS = 9
 
 /**
  * Книги кота (content/cat/library/*.md): шапка + текст книги. Книга режется на отрывки по абзацам (~700 знаков), в
@@ -179,6 +190,77 @@ function buildLibrary(root, errors) {
   return books
 }
 
+/** Слова о самом человеке с окончанием рода: «ты устал», «сам», «должен». Кот не знает, как к человеку обращаться */
+const GENDER = /(?<!\p{L})(?:ты|сам[а]?)\s+(?:\p{L}+\s+){0,2}?\p{L}{2,}(?:ал|ел|ил|ул|ыл|ял|ёл|ала|ела|ила|ула|ыла|яла|лся|лась)(?!\p{L})|(?<!\p{L})(?:должен|должна|готова?|уверена?|сам(?:а|ой|ому|им|ого)?|обязана?|прав|права|виноват[а]?|рад[а]?|способен|способна)(?!\p{L})/iu
+/** «сам» и «готов» бывают и не о человеке: «сам таймер», «чай готов» — такие места помечаются «·» перед словом */
+export function voiceProblems(text) {
+  const out = textProblems(text)
+  const stars = text.match(/\*[^*\n]+\*/g) ?? []
+  if (stars.length < 1 || stars.length > 2) out.push('должно быть одно, изредка два слова в *звёздочках*')
+  if ((text.match(/\*/g) ?? []).length % 2) out.push('звёздочка без пары')
+  if (text.length > ANSWER_MAX) out.push(`${text.length} знаков, предел ${ANSWER_MAX}: кот пишет коротко`)
+  const g = GENDER.exec(text.replace(/·\s*\p{L}+/gu, ''))
+  if (g) out.push(`род человека неизвестен, а тут «${g[0].trim()}»`)
+  if (/(?<!\p{L})(?:постара(?:йся|ться)|дисциплинированн|соберись|возьми себя в руки)/iu.test(text)) out.push('так кот не говорит никогда («постарайся», «соберись»)')
+  return out
+}
+
+function buildAnswers(root, errors) {
+  const dir = path.join(root, 'content/cat/answers')
+  const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith('.md') && f !== 'README.md').sort() : []
+  const cards = []
+  const seen = new Map()
+  for (const f of files) {
+    const file = `content/cat/answers/${f}`
+    const raw = fs.readFileSync(path.join(dir, f), 'utf8').replace(/\r\n/g, '\n')
+    const [head, ...parts] = raw.split(/^## /m)
+    // «источник обязателен» в шапке файла: темы, где кот говорит о здоровье и науке
+    const needSource = /источник обязателен/.test(head)
+    for (const part of parts) {
+      const [first, ...lines] = part.split('\n')
+      const id = first.trim()
+      const at = `${file}: ${id}`
+      if (!/^[a-z0-9-]{2,40}$/.test(id)) errors.push(`${at}: имя карточки — латиница, цифры и дефис`)
+      if (seen.has(id)) errors.push(`${at}: такое имя уже есть в ${seen.get(id)}`)
+      seen.set(id, file)
+      const card = { id, ask: [], say: [] }
+      let source = ''
+      for (const line of lines) {
+        const t = line.trim()
+        if (!t || t.startsWith('//')) continue
+        const i = t.indexOf(':')
+        const key = ANSWER_KEYS[i > 0 ? t.slice(0, i).trim() : '']
+        const value = t.slice(i + 1).trim()
+        if (!key) {
+          errors.push(`${at}: непонятная строка «${t.slice(0, 60)}» (можно: ${Object.keys(ANSWER_KEYS).join(', ')})`)
+          continue
+        }
+        if (key === 'src') source = value
+        else if (key === 'ask') card.ask.push(...value.split('|').map((x) => x.trim()).filter(Boolean))
+        else if (key === 'about' || key === 'must') card[key] = value.split(',').map((x) => x.trim()).filter(Boolean)
+        else if (key === 'step') {
+          const [step, min] = value.split('|').map((x) => x.trim())
+          card.step = step
+          card.minutes = Number(min || 5)
+          if (!(card.minutes >= 1 && card.minutes <= 60)) errors.push(`${at}: минуты шага — от 1 до 60`)
+          if (step.split(/\s+/).length > STEP_WORDS) errors.push(`${at}: шаг длиннее ${STEP_WORDS} слов`)
+          for (const p of textProblems(step)) errors.push(`${at}: в шаге ${p}`)
+        } else {
+          for (const p of voiceProblems(value)) errors.push(`${at}: в строке «${t.slice(0, 40)}…» ${p}`)
+          const clean = value.replaceAll('·', '')
+          if (key === 'say' || key === 'other') (card[key] ??= []).push(clean)
+          else card[key] = clean
+        }
+      }
+      if (card.ask.length < 2) errors.push(`${at}: меньше двух формулировок «спрашивают»`)
+      if (!card.say.length) errors.push(`${at}: нет строки «ответ»`)
+      if (needSource && !source) errors.push(`${at}: нет источника (шапка файла его требует)`)
+      cards.push(card)
+    }
+  }
+  return cards
+}
+
 const HEADER = '// СГЕНЕРИРОВАНО scripts/build-cat.mjs из content/cat/. Руками не править: правь текст и запусти `node scripts/build-cat.mjs`.\n'
 
 export function buildCat(root = ROOT) {
@@ -197,6 +279,7 @@ export function buildCat(root = ROOT) {
     else seen.set(c.id, c.file)
   }
   const books = buildLibrary(root, errors)
+  const answers = buildAnswers(root, errors)
   const persona = parsePersona(fs.readFileSync(path.join(root, 'content/cat/persona.md'), 'utf8'))
   errors.push(...persona.errors)
 
@@ -214,11 +297,12 @@ export function buildCat(root = ROOT) {
       null,
       1,
     )}\n`
-  return { errors, cards, books, files: { [OUT_CARDS]: cardsTs, [OUT_PERSONA]: personaTs, [OUT_LIBRARY]: libraryTs } }
+  const answersTs = HEADER + "import type { Card } from './find'\n\n" + `export const ANSWERS: readonly Card[] = [\n${answers.map((a) => `  ${JSON.stringify(a)},\n`).join('')}]\n`
+  return { errors, cards, books, answers, files: { [OUT_CARDS]: cardsTs, [OUT_PERSONA]: personaTs, [OUT_LIBRARY]: libraryTs, [OUT_ANSWERS]: answersTs } }
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const { errors, cards, books, files } = buildCat()
+  const { errors, cards, books, answers, files } = buildCat()
   if (errors.length) {
     console.error(`content/cat: ${errors.length} ошибок, ничего не записано:\n- ${errors.join('\n- ')}`)
     process.exit(1)
@@ -239,6 +323,6 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const on = cards.filter((c) => c.on).length
   const lib = books.filter((b) => b.on)
   console.log(
-    `content/cat: персона, карточек ${cards.length} (включено ${on}, ждут ${cards.length - on}), книг ${books.length} (включено ${lib.length}, отрывков ${lib.reduce((n, b) => n + b.chunks.length, 0)})${stale && !check ? ', код обновлён' : ''}`,
+    `content/cat: персона, карточек ${cards.length} (включено ${on}, ждут ${cards.length - on}), готовых ответов ${answers.length}, книг ${books.length} (включено ${lib.length}, отрывков ${lib.reduce((n, b) => n + b.chunks.length, 0)})${stale && !check ? ', код обновлён' : ''}`,
   )
 }
