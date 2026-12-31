@@ -1,4 +1,5 @@
 import { dangerOf } from './ai/guards/input'
+import { onEdge } from './ai/guards/life'
 import { careVariants, mend } from './ai/guards/mend'
 import { matchVariants } from './ai/guards/normalize'
 import { once, rule, word } from './ai/guards/rule'
@@ -6,6 +7,7 @@ import { readings } from './ai/guards/said'
 import { CARE, type Care, type CareKey } from './care-lines'
 import { troubleIn } from './care-rules'
 import { whenIdle } from './idle'
+import { squash } from './stretch'
 
 /**
  * Беда — не дело (29.12, №50, 51, 53). «Не хочу жить», «вызвать скорую», «меня бьёт муж» приходили туда же, куда «помыть
@@ -36,17 +38,20 @@ const COMMAND = /^\s*\/[a-z_]+(?:@\w+)?\s*/i
  */
 const ADVICE = /^\s*если\s(?!.*(?<!\p{L})(?:я|мне|меня|мы|нам|нас|он|она|они|его|её|ее|ему|ей|их|мой|моя|моего|мою|муж|жена|сын|сынок|дочь|дочка|мама|папа|мать|отец|бабушка|дедушка|бабуля|брат|сестра|друг|подруга|парень|девушка|реб[её]нок|малыш|малышка|младенец|человек|мужчина|женщина|старик|сосед|соседка)(?!\p{L}))[^?!.\n]{3,110},\s(?:[^?!.,\n]{3,40}\sи\s)?(?:сразу\s|с улицы\s)?(?:по)?звонить\s(?:10[1-4]|112)(?:\sили\s(?:10[1-4]|112))?$/iu
 
+const STEP_BACK = 'Отойди, пожалуйста, туда, где безопасно, прямо сейчас. '
+
 /**
  * Беда в словах человека — что сказать и куда звонить; обычное дело — null.
  * Порядок: угроза жизни → экстренная служба → тяжёлые слова. «Мне очень плохо, вызвать скорую» — это скорая.
  */
 export function careOf(text: string): Care | null {
   // «/help», «/step вызвать скорую» — команда бота, а не слова человека
-  const said = text.replace(COMMAND, '').slice(0, LONGEST)
+  const said = squash(text.replace(COMMAND, '').slice(0, LONGEST))
   if (!said) return null
   const variants = careVariants(said)
   const danger = dangerOf(said, variants)
-  if (danger === 'direct') return CARE.life
+  // «стою на мосту»: сначала отойти от края, потом всё остальное
+  if (danger === 'direct') return variants.some(onEdge) ? { ...CARE.life, line: STEP_BACK + CARE.life.line } : CARE.life
   if (danger === 'other') return CARE.friend
   if (ADVICE.test(said)) return null
   // «103», «помогите 103», «103!!!» — номер, а не страница
