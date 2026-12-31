@@ -3,7 +3,7 @@ import { baseShelf, sameWords } from './base-shelf'
 import { calibratePlan, estimateStep } from './step-time'
 import { matcherOn, normalize } from './breakdown-match'
 import { askWhat, type Half } from './ask-what'
-import { composed, spelled, timeBox, withExtras, withRest, type Composed } from './compose'
+import { composed, petWords, spelled, timeBox, withExtras, withRest, type Composed } from './compose'
 import { dangerPlan } from './breakdown-danger'
 import { lemmas } from './russian-words'
 import { blankTitle, nameless } from '@/lib/break-task'
@@ -110,7 +110,7 @@ function madePlan(task: string): Composed | null {
 }
 export function knownPlan(task: string): KnownPlan | null {
   const plan = wholePlan(task)
-  return plan && (plan.from === 'base' ? timeBox(task, plan) : plan)
+  return plan && (plan.from === 'base' ? timeBox(task, petWords(task, plan)) : plan)
 }
 function wholePlan(task: string): KnownPlan | null {
   const what = goesOn(task)

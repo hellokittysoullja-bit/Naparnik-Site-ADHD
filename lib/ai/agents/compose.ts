@@ -100,6 +100,61 @@ export function withExtras<P extends { steps: readonly string[]; minutes?: reado
   return { ...plan, steps, ...(minutes ? { minutes } : {}) }
 }
 
+/** план «Помыть кота» для «помыть кошку» и «привить питомца» для «прививки собаке»: в шагах — слово человека, в том же падеже */
+const PET_WORD = /(?:^|[^а-я])(?:кот|кош|кис|соба|псу?|пес|щен|питом|крол|хомя|крыс|попуг)/
+const HIS: Readonly<Record<string, string>> = { его: 'её', ему: 'ей', него: 'неё', нему: 'ней', ним: 'ней', нем: 'ней' }
+const HERS: Readonly<Record<string, string>> = { ее: 'его', нее: 'него', ней: 'ним' }
+const GENITIVE_AFTER = new Set(['у', 'от', 'для', 'без', 'до', 'из', 'с', 'около', 'возле', 'после', 'против', 'вокруг', 'вместо'])
+export function petWords<P extends { steps: readonly string[] }>(task: string, plan: P): P {
+  if (!PET_WORD.test(plain(task)) || !plan.steps.some((s) => PET_WORD.test(plain(s)))) return plan
+  const ws = plain(task).match(/[а-я-]+/g) ?? []
+  const pets = (n: Noun) => n.classes.some((c) => PETS.has(c))
+  const said = ws.map((w) => nounAt([w], 0)?.nouns.find(pets)).filter((n): n is Noun => !!n)
+  const mine = said[0]
+  if (!mine || said.length > 1 || mine.name === 'питомец' || mine.words.length > 1) return plan
+  const kind = mine.classes.find((c) => PETS.has(c))
+  const steps: string[] = []
+  for (const s of plan.steps) {
+    let seen: Noun | null = null
+    let bad = false
+    let prev = ''
+    const next = s.replace(/[а-яё-]+/giu, (raw) => {
+      const w = plain(raw)
+      const before = prev
+      prev = w
+      if (seen && seen.gender !== mine.gender && !bad) {
+        const swap = (seen.gender === 'f' ? HERS : HIS)[w]
+        if (swap) return swap
+        if (/^он[а]?$/.test(w)) bad = true
+        // другой предмет того же рода: «взять полотенце и положить на него» — это уже не о питомце
+        const other = nounAt([w], 0)
+        const kin = other?.nouns.some((n) => !pets(n) && (n.gender === seen!.gender || (n.gender === 'n' && seen!.gender === 'm')))
+        if (kin) seen = null
+      }
+      const found = nounAt([w], 0)
+      const theirs = found?.nouns.find((n) => n.words.length === 1 && (n.name === 'питомец' || n.classes.includes(kind!)))
+      if (!found || !theirs || theirs === mine) return raw
+      const many = !!(found.mask >> 6) && !(found.mask & 0x3f)
+      const m = many ? found.mask >> 6 : found.mask & 0x3f
+      // «шерсть кота» и «у кота» — родительный, «погладить кота» — винительный
+      const verb = INFINITIVE.test(before) && (actions().byWord.has(before) || !nounAt([before], 0))
+      const genitive = GENITIVE_AFTER.has(before) || (before !== '' && !verb && !PREPS.has(before) && !/^(?:и|или|нового?|[а-я]+[ое])$/.test(before))
+      const at = m & (1 << 1) && m & (1 << 3) ? (genitive ? 1 : 3) : [0, 1, 2, 3, 4, 5].find((i) => m & (1 << i))
+      const form = at === undefined ? null : formOf(mine, at + (many ? 6 : 0))
+      if (!form || isAdj(before)) {
+        bad = true
+        return raw
+      }
+      seen = theirs
+      return /^[А-ЯЁ]/.test(raw) ? form.charAt(0).toUpperCase() + form.slice(1) : form
+    })
+    // «чтобы он расслабился»: слово сказуемого пришлось бы менять тоже — такой план остаётся как есть
+    if (bad) return plan
+    steps.push(next)
+  }
+  return { ...plan, steps }
+}
+
 /** «англ 20 минут», «рисовать полчаса», «убраться за 15 минут»: сколько — сказал сам человек */
 const HOURS: Readonly<Record<string, number>> = { полчаса: 30, полчасика: 30, 'пол часа': 30, час: 60, часик: 60, часок: 60, 'полтора часа': 90, 'два часа': 120, '2 часа': 120, 'три часа': 180, '3 часа': 180, '1 час': 60, 'один час': 60 }
 const TENS: Readonly<Record<string, number>> = { пять: 5, десять: 10, пятнадцать: 15, двадцать: 20, 'двадцать пять': 25, тридцать: 30, сорок: 40, 'сорок пять': 45, пятьдесят: 50 }
@@ -227,7 +282,7 @@ type Block = { head: string; text: string; rows?: Row[] }
 type Act = { words: string[]; preps: readonly string[]; block: Block; both: boolean }
 /** у этих действий предмет бывает и с предлогом, и без: «позвонить маме», «позвонить в банк» */
 const WITH: Readonly<Record<string, readonly string[]>> = {
-  сходить: ['в', 'во', 'на', 'к', 'ко', 'по'], позвонить: ['в', 'во', 'на'], написать: ['в', 'во'], отправить: ['в', 'во'], 'подать': ['на'], отвезти: ['к'], проверить: [], записать: [],
+  сходить: ['в', 'во', 'на', 'к', 'ко', 'по', 'до'], позвонить: ['в', 'во', 'на'], написать: ['в', 'во'], отправить: ['в', 'во'], 'подать': ['на'], отвезти: ['к'], проверить: [], записать: [],
 }
 let acts: { byWord: Map<string, Act[]>; heads: Map<string, Block[]>; forms: Map<string, string[]>; weak: Set<string> } | undefined
 function actions() {
@@ -465,7 +520,7 @@ function tokens(said: string): Tok[] {
     const cut = i > 0 && /[,.;:!()—–]|\s-\s|\n/.test(text.slice(end, at))
     end = at + m[0].length
     const kind = SPAN.test(w) ? 'time' : times.some((t) => at >= t.from && at < t.to) ? 'time' : LIGHT.has(w) || (isFiller(w) && !PREPS.has(w) && w !== 'и') || isHow(w) ? 'light' : /^\d/.test(w) || NUMBER.test(w) ? 'num' : PREPS.has(w) ? 'prep' : ''
-    return { w, raw: m[0], kind, cut }
+    return { w, raw: i ? m[0].replace(MINE_SAID, 'сво$1') : m[0], kind, cut }
   })
   for (let i = 1; i < out.length; i++) {
     // «нет ли штрафов» — про штрафы; «5 экземпляров», «пять штук» — сколько, а не что
@@ -481,6 +536,8 @@ function tokens(said: string): Tok[] {
   }
   return out
 }
+/** «уложить мою группу» → шаг «Уложить свою группу» */
+const MINE_SAID = /^мо(й|я|е|ё|и|ю|его|ему|им|ем|ём|ей|их|ими)$/i
 const ROOM = /^(?:класс|групп|смен[ауые]|этаж|подъезд|курс|корпус|кабинет|школ|сад|больниц|поликлиник|роддом|квартир|отделени|окн|терминал|страниц|глав|параграф|част|уровен|раздел)/
 /** «планка минуту», «погулять часик», «стоматолог втр»: сколько и когда, а не что */
 const SPAN = /^(?:час|часа|часов|часам|минут|минуту|минуты|минутку|минутки|минуток|полминуты|часик|часок|часика|полчаса|полчасика|секунд|секунды|пн|вт|ср|чт|пт|сб|вс|втр|срд|чтв|птн|суб|вск|пон)$/
@@ -1221,7 +1278,10 @@ export function composed(task: string): Composed | null {
   // «на предмет косяков» — «насчёт»; «перед тем как», «до того как» — дальше только когда
   const said = task.replace(/(?<=\s)на предмет(?=\s)/giu, 'насчет').replace(/(?<=\s)(?:перед тем|до того|после того|вместо того|прежде чем)(?=\s|$).*$/iu, '')
   if (said !== task && said.trim()) return composed(said)
-  const toks = tokens(task)
+  // «заморозить холодец... ну то есть сварить на праздник»: человек поправил себя, верно последнее
+  const slip = task.match(/^(.{4,}?)[\s,.…—-]*\s(?:ну\s+)?(?:то есть|точнее|вернее)[\s,.…—-]+(.{4,})$/iu)
+  if (slip) return composed(corrected(slip[1], slip[2]))
+  const toks = tokens(task.replace(SOUL, ' '))
   if (!toks.length || toks.length > 18) return no('пусто или длинно')
   whole = task
   const plan = read(toks)
@@ -1229,6 +1289,18 @@ export function composed(task: string): Composed | null {
   const why = miss
   const again = respell(task, toks)
   return (again && read(tokens(again))) || no(why)
+}
+/** «хреново на душе» — не про душ */
+const SOUL = /(?<![а-яё])(?:на душе|по душе|от души|на душу|за душой|для души)(?![а-яё])/giu
+/** «заморозить холодец, то есть сварить»: другое действие с тем же предметом; «купить хлеб, точнее батон» — другой предмет */
+function corrected(was: string, now: string): string {
+  const verb = (text: string) => tokens(text).find((t) => !t.kind && actions().byWord.has(t.w))
+  const [old, fresh] = [verb(was), verb(now)]
+  if (!old) return now
+  if (!fresh) return /^[а-яё]+(?:ть|ти|чь)(?:ся|сь)?(?:\s|$)/iu.test(now) ? now : `${old.raw} ${now}`
+  const after = tokens(now.slice(now.indexOf(fresh.raw) + fresh.raw.length)).find((t) => !t.kind)
+  const what = tokens(was.slice(was.indexOf(old.raw) + old.raw.length)).find((t) => !t.kind)
+  return after || !what ? now : now.replace(fresh.raw, `${fresh.raw} ${what.raw}`)
 }
 const KEYS = Object.fromEntries([..."qwertyuiop[]asdfghjkl;'zxcvbnm,.`"].map((k, i) => [k, [...'йцукенгшщзхъфывапролджэячсмитьбюё'][i]]))
 /** «сделатьуроки» — пробел потерялся; «rjhvbnm rjnf» — забыли сменить раскладку */
@@ -1332,7 +1404,8 @@ function read(all: readonly Tok[]): Composed | null {
       // первое дело незнакомо, второе — да: первое идёт шагом, словами человека
       const said = toks.slice(0, seam).map((x) => x.raw).join(' ')
       const second = toks.slice(ws[seam] === 'и' ? seam + 1 : seam).map((x, i) => (i ? x : { ...x, cut: false }))
-      const rest = seam <= 6 ? (read(second) ?? onlyCore(second)) : null
+      // «пробурить лунки и посидеть»: второе само по себе ничего не говорит
+      const rest = seam <= 6 && !HOLLOW.test(second.find((x) => !x.kind)?.w ?? '') ? (read(second) ?? onlyCore(second)) : null
       if (!rest) return no(`глагол: ${lost}`)
       const own = { step: said.charAt(0).toUpperCase() + said.slice(1), minutes: briefly(lost!), does: [], what: [] }
       // «заселиться в общагу, взять справку от врача»: справка — раньше
@@ -1362,6 +1435,7 @@ function read(all: readonly Tok[]): Composed | null {
   if (odd) return no(`глагол: ${odd}`)
   return withoutVerb(toks, ws)
 }
+const HOLLOW = /^по(?:сидеть|лежать|стоять|дождать|ждать|дышать|смотреть)$/
 /** рамки плана нет, но дело может стоять в базе готовым: слова как сказаны */
 const onlyCore = (toks: readonly Tok[]): Composed | null => {
   const said = toks.filter((t) => t.kind !== 'time' && t.kind !== 'light').map((t) => t.w).join(' ')
@@ -1643,7 +1717,8 @@ function withVerb(toks: readonly Tok[], ws: readonly string[], said: readonly Ve
       const act = actions().byWord.get('отдать')!.find((a) => a.block.head === special)!
       const at = groups.findIndex((g) => g.found && !g.prep && g.found.mask & OBJECT && !forWhom(g, ws))
       const plan = (at < 0 ? null : planFor(act, groups, at, ws, null, words, extra)) ?? (words ? anyPlan({ ...act, words: ['отдать'] }, words, groups.some((g) => !g.prep && g.found && g.found.mask & OBJECT), false, [...extra, ...groups]) : null)
-      if (plan) return { ...plan, core: coresOf(verbs[0].act, groups, null, ws) }
+      // «вернуть бывшей её вещи»: готовый план «Отдать вещи» — про ненужное, а здесь чужое и хозяин известен
+      if (plan) return { ...plan, core: special === 'отдать лично' ? undefined : coresOf(verbs[0].act, groups, null, ws) }
     }
     // «записать клиентку на мелирование»: записывает мастер, а не идёт сам
     if (/^запи(?:сать|шу|ши|шем|шите)$/.test(ws[from]) && groups.some((g) => g.prep && g.found?.nouns.some((n) => n.classes.some((c) => SIGN_UP.has(c)))) && groups.some((g) => !g.prep && !(g.found && g.found.nouns.some((n) => n.classes.some((c) => MINE.has(c)))))) return no(`кого записать: ${ws.slice(to).join(' ')}`)
@@ -1861,7 +1936,7 @@ function withoutVerb(toks: readonly Tok[], ws: readonly string[]): Composed | nu
   if (doubtful(groups, 0) || (groups[1] && alsoThing(g, groups[1], ws))) return no(`неясно: ${g.found.nouns[0].name}`)
   // второй предмет без предлога — «военка конспект», «хлеб молоко»: что из них дело, не ясно
   if (groups.slice(1).some((x) => !x.prep && !(x.found && x.found.mask & 0b10000010))) return no(`без глагола, два предмета: ${groups.map((x) => ws.slice(x.from, x.to).join(' ')).join(' + ')}`)
-  const way = g.prep === 'к' || g.prep === 'ко' || g.prep === 'в' || g.prep === 'во' || g.prep === 'на' ? ['сходить'] : g.prep === 'за' ? (g.found.nouns.some((n) => n.classes.some((c) => SHOP.has(c))) ? ['купить'] : ['забрать', 'купить']) : g.prep ? [] : null
+  const way = g.prep === 'к' || g.prep === 'ко' || g.prep === 'в' || g.prep === 'во' || g.prep === 'на' ? ['сходить'] : g.prep === 'за' ? (g.found.nouns.some((n) => WILD.test(n.name)) ? ['собрать'] : g.found.nouns.some((n) => n.classes.some((c) => SHOP.has(c))) ? ['купить'] : ['забрать', 'купить']) : g.prep ? [] : null
   const hasTime = toks.some((t) => t.kind === 'time')
   for (const noun of g.found.nouns) {
     const own = USUAL_WORD[noun.name]
@@ -1921,7 +1996,6 @@ export const INSIDE = {
   /** слова фразы, как их понял конструктор */
   groups(task: string): Group[] {
     const toks = tokens(task)
-    if (process.env.DBG) console.log(toks.map((t) => t.w + ':' + t.kind + (t.cut ? '|' : '')).join(' '))
     return groupsIn(toks, toks.map((t) => t.w), 0, toks.length)
   },
   why(task: string): string {
