@@ -94,7 +94,7 @@ const piece = (part: string, big: string): string => {
   return 'написать речь на защиту диплома'
 }
 const PIECES: readonly (readonly [RegExp, (m: RegExpMatchArray) => string])[] = [
-  [rx(`^\\s*${BIG}[\\s,:.]+(?:${NTH}\\s+)?${PART}(?:\\s+${NTH})?\\s*$`), (m) => piece(m[2], m[1])],
+  [rx(`^\\s*(?:(?:надо|нужно|пора|хочу|буду)\\s+)?(?:(?:написать|писать|сделать|делать|начать|сесть\\s+за)\\s+)?${BIG}[\\s,:.]+(?:${NTH}\\s+)?${PART}(?:\\s+${NTH})?\\s*$`), (m) => piece(m[2], m[1])],
   [rx(`^\\s*(?:${NTH}\\s+)?${PART}(?:\\s+${NTH})?\\s+(?:к\\s+|для\\s+|в\\s+|из\\s+)?${BIG}\\s*$`), (m) => piece(m[1], m[2])],
 ]
 export function pieceOf(task: string): string | null {

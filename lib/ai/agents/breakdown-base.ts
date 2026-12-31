@@ -129,7 +129,9 @@ export function knownPlan(raw: string): KnownPlan | null {
   if (!inside || (whole && !whole.made) || (!whole && !inside.command && feelingOf(task))) return whole
   // «начальник сказал доделать презентацию»: доделывают с места остановки, а не с первого слайда
   if (whole && inside.core && goesOn(inside.core)) return planAs(inside.core)
-  for (const deed of inside.deeds) {
+  // «третий день откладываю диплом, 2 глава»: и внутри рассказа глава остаётся главой
+  const part = inside.deeds.map(pieceOf).find(Boolean)
+  for (const deed of part ? [part, ...inside.deeds] : inside.deeds) {
     const plan = planAs(deed)
     if (!plan || (plan.typo && spelled(deed)) || (whole && plan.made && !inside.happened?.includes(deed))) continue
     return { ...plan, said: inside.command ? deed : undefined, ...(inside.command ? {} : { title: ownWords(task), typo: false }) }
