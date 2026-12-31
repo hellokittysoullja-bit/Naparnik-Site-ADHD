@@ -110,7 +110,13 @@ const TAILS: readonly Wrap[] = [
 
 const key = (w: string) => w.toLowerCase().replace(/ё/g, 'е')
 type Rule = readonly [Case, RegExp, Wrap[2]]
-const compiled = (list: readonly Wrap[], how: (s: string) => string): Rule[] => list.map(([c, s, soft]) => [c, new RegExp(how(key(s)), 'u'), soft])
+/**
+ * Одно слово в перечне — один раз («ещё|еще» после замены «ё» — это «еще|еще»), и разгон не длиннее семи слов: иначе на
+ * «ещё ещё ещё…» и «полгода уже полгода уже…» разбор удваивался с каждым словом и вставал навсегда (31.12).
+ */
+const calm = (s: string) =>
+  s.replace(/\((\?:)?([^()]*)\)/g, (_, kind = '', list: string) => `(${kind}${[...new Set(list.split('|'))].join('|')})`).replace(/\)\*/g, '){0,7}')
+const compiled = (list: readonly Wrap[], how: (s: string) => string): Rule[] => list.map(([c, s, soft]) => [c, new RegExp(how(calm(key(s))), 'u'), soft])
 type Ready = Record<'commands' | 'states' | 'tails', readonly Rule[]>
 let ready: Ready | null = null
 /** собираются по первой просьбе: на экран, где ничего не разбивают, ничего не тратится */

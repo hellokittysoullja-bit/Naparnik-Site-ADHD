@@ -4,6 +4,7 @@ import { answerWithoutModel } from '@/lib/ai/agents/breakdown-base'
 import { compile } from '@/lib/ai/agents/compile'
 import { talkReply } from '@/lib/brain/answer'
 import { readDump } from '@/lib/dump'
+import { remindIn } from '@/lib/remind-ask'
 import { squash } from '@/lib/stretch'
 
 /**
@@ -77,6 +78,25 @@ describe('что бы ни написали, ответ есть и быстро
       expect(took(() => cat(text)), name).toBeLessThan(2500)
       expect(took(() => answerWithoutModel({ task: text })), name).toBeLessThan(2500)
       expect(took(() => readDump(text, compile)), name).toBeLessThan(2500)
+    }
+  })
+
+  it('цепочки из слов-связок не удваивают работу с каждым словом', () => {
+    // «ещё|еще» после замены «ё» — два одинаковых пути: на тридцати словах перебор становился бесконечным
+    answerWithoutModel({ task: 'привет' })
+    const chains = ['полгода уже ', 'ещё уже ', 'всё ещё никак ', 'днём и вечером ', 'в понедельник и во вторник ', 'ну вот всё равно ещё ', 'четвёртый день уже ']
+    for (const x of chains) {
+      const text = `${x.repeat(60)}помыть посуду`
+      expect(took(() => answerWithoutModel({ task: text })), x).toBeLessThan(2500)
+      expect(took(() => cat(text)), x).toBeLessThan(2500)
+      expect(took(() => remindIn(text)), x).toBeLessThan(1500)
+    }
+    let s = 7
+    const next = () => (s = (s * 48271) % 2147483647) / 2147483647
+    const fill = 'уже ещё всё никак опять снова вот ну просто сегодня днём вечером утром полгода неделю третий четвёртый день месяц год никак не могу надо бы хочу наконец давно совсем вообще реально срочно'.split(' ')
+    for (let i = 0; i < 40; i++) {
+      const text = `${Array.from({ length: 40 }, () => fill[Math.floor(next() * fill.length)]).join(' ')} помыть посуду`
+      expect(took(() => answerWithoutModel({ task: text })), text.slice(0, 60)).toBeLessThan(2500)
     }
   })
 

@@ -35,5 +35,5 @@ export function squash(text: string): string {
     .replace(/(\d)\1{19,}/g, (s) => s.slice(0, 20))
     .replace(/([а-яёa-z]{2,4}?)\1{4,}/giu, '$1$1$1')
     .replace(/(\s?[^\s\p{L}\p{N}]\s?)\1{5,}/gu, '$1$1')
-    .replace(/([\s,.;:!?-]+[^\s,.;:!?-]+)\1{4,}/giu, '$1$1$1')
+    .replace(/((?:[\s,.;:!?-]+[^\s,.;:!?-]+){1,4}?)\1{4,}/giu, '$1$1$1')
 }
