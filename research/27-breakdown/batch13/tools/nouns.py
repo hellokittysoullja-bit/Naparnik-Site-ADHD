@@ -1,4 +1,4 @@
-"""Предметы конструктора: nouns.txt → lib/ai/agents/nouns-pack.ts (31.12).
+"""Предметы конструктора: nouns.txt и nouns-rows.txt → lib/ai/agents/nouns-pack.ts (31.12).
 
 У каждого предмета 12 форм (6 падежей × 2 числа), род, одушевлённость и классы. Формы лежат основой и номером набора окончаний.
 Запуск: python с pymorphy3 (в сайт не входит, нужен только здесь):
@@ -10,6 +10,8 @@ import pymorphy3
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, '../../../..'))
 M = pymorphy3.MorphAnalyzer()
+# «в шкафу», «на полу» — вторая форма; у остальных («на столу», «в супу») она разговорная или только после «на»
+LOC2 = r'(?:шкаф|сад|пол|лёд|лед|нос|лес|угол|снег|таз|глаз|край|мост|берег|шкафчик)$'
 CASES = ['nomn', 'gent', 'datv', 'accs', 'ablt', 'loct']
 
 # pymorphy3 таких слов не знает или разбирает не так: не склоняются
@@ -77,6 +79,7 @@ HAND = {
     'ребята': ('p', 1, '', 'ребята ребят ребятам ребят ребятами ребятах'),
     'пацаны': ('p', 1, '', 'пацаны пацанов пацанам пацанов пацанами пацанах'),
     'права': ('p', 0, '', 'права прав правам права правами правах'),
+    'дока': ('f', 0, 'дока доки доке доку докой доке', 'доки док докам доки доками доках'),
     'коты': None,
     'спиртное': ('n', 0, 'спиртное спиртного спиртному спиртное спиртным спиртном', ''),
     'макбук': ('m', 0, 'макбук макбука макбуку макбук макбуком макбуке', 'макбуки макбуков макбукам макбуки макбуками макбуках'),
@@ -205,7 +208,7 @@ def forms_of_noun(w):
                 if number == 'sing':
                     want.add({'m': 'masc', 'f': 'femn', 'n': 'neut'}[g])
             f = None
-            if c == 'loct' and number == 'sing':
+            if c == 'loct' and number == 'sing' and re.match(LOC2, p.normal_form):
                 f = p.inflect({number, 'loc2'})
             f = f or p.inflect(want)
             if f is None and c == 'accs':
@@ -296,7 +299,8 @@ order = []
 bad = []
 alive = []
 classes = []
-for line in open(os.path.join(HERE, '../nouns.txt'), encoding='utf-8'):
+# nouns.txt — большой словарь, nouns-rows.txt — слова из строк рамок и новые классы
+for line in [l for name in ('nouns.txt', 'nouns-rows.txt') for l in open(os.path.join(HERE, '..', name), encoding='utf-8')]:
     line = line.strip()
     if not line or line.startswith('#'):
         continue

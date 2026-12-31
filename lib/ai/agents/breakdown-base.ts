@@ -3,7 +3,7 @@ import { baseShelf, sameWords } from './base-shelf'
 import { calibratePlan, estimateStep } from './step-time'
 import { matcherOn, normalize } from './breakdown-match'
 import { askWhat, type Half } from './ask-what'
-import { composed, spelled, type Composed } from './compose'
+import { composed, spelled, withRest, type Composed } from './compose'
 import { dangerPlan } from './breakdown-danger'
 import { lemmas } from './russian-words'
 import { blankTitle, nameless } from '@/lib/break-task'
@@ -98,7 +98,7 @@ export type KnownPlan = Ready & { title: string; typo: boolean; from: 'base' | '
 function corePlan({ core, rest }: Composed): Ready | null {
   for (const t of core ?? []) {
     const plan = nameless(t) ? null : READY.known(t)?.value
-    if (plan) return rest ? { steps: [...plan.steps, ...rest.steps], minutes: plan.minutes && [...plan.minutes, ...rest.minutes] } : plan
+    if (plan) return rest ? withRest(plan, rest) : plan
   }
   return null
 }
