@@ -12,6 +12,7 @@ import { GOBLIN_PLANS } from '@/lib/ai/agents/breakdown-goblin'
 import { TASK_ALIASES } from '@/lib/ai/agents/breakdown-aliases'
 import { breakInput, breakReply, compileReply, estimateReply, type BreakBody } from '@/lib/ai/answers'
 import type { Asked, Told } from '@/lib/pocket-base'
+import { botBreakdown } from '@/lib/tg/deps'
 import { GOLDEN } from '../fixtures/breakdown-golden'
 import { DETAILS } from '../fixtures/details'
 import { TROUBLE } from '../fixtures/trouble'
@@ -52,11 +53,11 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }))
 const seen = (x: unknown) => JSON.parse(JSON.stringify(x))
 const every = <T,>(list: readonly T[], n: number) => list.filter((_, i) => i % n === 0)
 /** дела не из базы: план даёт глагол, а не база */
-const LIVE = ['Согласовать макет баннера с Олегом', 'Собрать дирижабль из спичек', 'Дописать раздел диплома про методику', 'Перекантоваться у друзей', 'ыы', 'аоаоа', 'Hh', 'ахахах', 'дело', 'что-то', 'устал', 'не могу начать']
+const LIVE = ['Согласовать макет баннера с Олегом', 'Отбалансировать стенд с Олегом', 'Собрать дирижабль из спичек', 'Дописать раздел диплома про методику', 'Перекантоваться у друзей', 'ыы', 'аоаоа', 'Hh', 'ахахах', 'дело', 'что-то', 'устал', 'не могу начать']
 
 describe('файл базы для телефона', () => {
-  it('весит столько, сколько можно скачать впрок (≤ 2,3 МБ сжатым)', () => {
-    expect(Math.round(gzipSync(code, { level: 6 }).length / 1024)).toBeLessThanOrEqual(2300)
+  it('весит столько, сколько можно скачать впрок: ≤ 1,5 МБ сжатым (до упаковки 31.12 было 2,1)', () => {
+    expect(Math.round(gzipSync(code, { level: 6 }).length / 1024)).toBeLessThanOrEqual(1500)
   })
   it('план каждого десятого дела базы и каждого двадцатого синонима — как у сервера', async () => {
     const said = [...every(Object.keys(GOBLIN_PLANS), 10), ...every(Object.values(TASK_ALIASES).flat(), 20)]
@@ -88,7 +89,9 @@ describe('файл базы для телефона', () => {
   })
   it('знает точно — говорит точно; дело не из базы — «нужна нейросеть»', () => {
     for (const t of ['Помыть посуду', 'помыть пасуду', 'не хочу жить', 'укусила собака', 'починить розетку', 'реферат по истории', 'устал']) expect(phone('/api/breakdown', { task: t }).sure, t).toBe(true)
-    for (const t of ['Согласовать макет баннера с Олегом', 'ыы']) expect(phone('/api/breakdown', { task: t }).sure, t).toBe(false)
+    // «согласовать макет» с 31.12 складывает конструктор (compose.ts), и для него нейросеть не нужна
+    expect(phone('/api/breakdown', { task: 'Согласовать макет баннера с Олегом' }).sure).toBe(true)
+    for (const t of ['Отбалансировать стенд с Олегом', 'ыы']) expect(phone('/api/breakdown', { task: t }).sure, t).toBe(false)
   })
   it('«Оценить время»: минуты и сумма — как у сервера', () => {
     const deals = [
@@ -107,12 +110,28 @@ describe('файл базы для телефона', () => {
     let ip = 0
     const ask = async (route: (r: Request) => Promise<Response>, body: unknown) =>
       (await route(new Request('http://localhost/api', { method: 'POST', headers: { 'content-type': 'application/json', 'x-real-ip': `10.9.0.${++ip}` }, body: JSON.stringify(body) }))).json()
-    for (const task of ['сделать дз к истории', 'вызаать скрую', 'Согласовать макет баннера с Олегом', 'ыыы']) expect(phone('/api/breakdown', { task }).said, task).toEqual(await ask(breakRoute, { task }))
+    for (const task of ['сделать дз к истории', 'вызаать скрую', 'Согласовать макет баннера с Олегом', 'Отбалансировать стенд с Олегом', 'ыыы']) expect(phone('/api/breakdown', { task }).said, task).toEqual(await ask(breakRoute, { task }))
     const deal = { task: 'Написать реферат', steps: ['Открыть пустой файл', 'Пересказать их своими словами'] }
     expect(phone('/api/estimate', deal).said).toEqual(await ask(estimateRoute, deal))
     const text = 'отчёт, записаться к врачу, ещё посуда со вчера'
     expect(phone('/api/compile', { text }).said).toEqual(await ask(compileRoute, { text }))
   })
+  it('одно дело — один ответ: сайт, телефон без сети и бот; дела, которые складывает конструктор, и вопрос «что именно»', async () => {
+    // список собранных дел (research/27-breakdown/batch13) и их другие формулировки, голые действия и опечатки в них
+    const made = readFileSync('research/27-breakdown/batch13/deeds.txt', 'utf8').split('\n').filter((l) => l && !/^(?:#| )/.test(l)).flatMap((l) => l.split('; '))
+    const other = readFileSync('research/27-breakdown/batch13/variations.txt', 'utf8').split('\n').filter((l) => l && !l.startsWith('#')).map((l) => l.split(' = ')[0])
+    const said = [...every(made, 60), ...every(other, 60), 'помыть', 'хочу купить', 'помыт хомяка', 'помыть хомяка в субботу вечером']
+    expect(said.length).toBeGreaterThan(400)
+    const apart: string[] = []
+    for (const task of said) {
+      const site = breakReply(await breakdown(breakInput({ task })))
+      const mine = phone('/api/breakdown', { task })
+      const bot = await botBreakdown(task)
+      const same = 'title' in site ? bot.title === site.title && JSON.stringify([bot.steps, bot.minutes]) === JSON.stringify([site.steps, site.minutes]) : bot.steps.length === 0 && bot.care === ('question' in site ? site.question : undefined)?.replace(/\*/g, '')
+      if (!mine.sure || JSON.stringify(mine.said) !== JSON.stringify(seen(site)) || !same) apart.push(task)
+    }
+    expect(apart).toEqual([])
+  }, 60_000)
   it('непонятный вопрос не роняет поток', () => {
     expect(phone('/api/unknown', {})).toEqual({ said: null, sure: false })
     expect(phone('/api/breakdown', {})).toEqual({ said: null, sure: false })

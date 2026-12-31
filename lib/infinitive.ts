@@ -21,7 +21,7 @@ const NOT_VERB = new RegExp(
 /** слово строчными буквами, «ё» → «е» */
 export const isInfinitive = (w: string) => w.length > 3 && /(?:ть|ти|чь)(?:ся|сь)?$/u.test(w) && !NOT_VERB.test(w)
 
-const LEAD = /^(?:(?:а|и|но|ну|ещё|еще|потом|затем|также|плюс|мне|надо|нужно|не|бы|бы\s+надо)\s+)+/iu
+const LEAD = /^(?:(?:а|и|но|ну|ещё|еще|потом|затем|также|плюс|мне|надо|нужно|наконец|наконец-то|не|бы|бы\s+надо)\s+)+/iu
 /** кусок начинается с действия: «помыть пол», «ещё надо позвонить маме» */
 export const startsWithVerb = (piece: string) => isInfinitive((piece.replace(LEAD, '').match(/^\p{L}+/u)?.[0] ?? '').toLowerCase().replace(/ё/g, 'е'))
 

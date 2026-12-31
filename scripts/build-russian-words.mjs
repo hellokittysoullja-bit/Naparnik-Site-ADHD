@@ -2,6 +2,7 @@
 // в самом файле данных): основы слов и правила окончаний. По нему поиск дел отличает настоящее слово от опечатки.
 // Запуск: npm pack dictionary-ru && tar xzf dictionary-ru-*.tgz && node scripts/build-russian-words.mjs ./package
 import fs from 'node:fs'
+import { packDictionary } from './pack-russian-words.mjs'
 
 const dir = process.argv[2]
 const e = (s) => s.replace(/ё/g, 'е')
@@ -23,19 +24,7 @@ for (const l of dic) {
   const k = e(w.toLowerCase())
   words.set(k, [...new Set([...(words.get(k) ?? ''), ...flags])].sort().join(''))
 }
-const groups = new Map()
-for (const [w, f] of words) groups.set(f, [...(groups.get(f) ?? []), w])
-// слова группы по алфавиту, у каждого вместо общего с предыдущим начала — его длина (36-ричная цифра)
-const pack = (ws) => {
-  let prev = ''
-  return ws.sort().map((w) => {
-    let n = 0
-    while (n < 35 && n < prev.length && n < w.length && prev[n] === w[n]) n++
-    prev = w
-    return n.toString(36).toUpperCase() + w.slice(n)
-  }).join('')
-}
-const data = [...groups].map(([f, ws]) => `${f}:${pack(ws)}`).join('\n')
+const { data, classes } = packDictionary(words)
 const license = fs.readFileSync(`${dir}/license`, 'utf8').trim().split('\n').map((l) => ` * ${l.replace(/^\* /, '')}`.trimEnd()).join('\n')
 fs.writeFileSync('lib/ai/agents/russian-words-data.ts', `// СГЕНЕРИРОВАНО scripts/build-russian-words.mjs из npm dictionary-ru — руками не править. Изменённая версия словаря:
 // «ё» заменена на «е», убраны аббревиатуры, основы и правила окончаний переложены в компактный вид (lib/ai/agents/russian-words.ts)
@@ -44,7 +33,9 @@ ${license}
  */
 /** правила окончаний: «флаг добавить отрезать условие» через «|» */
 export const RU_RULES = ${JSON.stringify([...rules].join('|'))}
-/** «флаги:слова» построчно; перед словом — сколько букв оно берёт от предыдущего */
-export const RU_WORDS = ${JSON.stringify(data)}
+/** наборы флагов: номер набора стоит у каждого слова, частые — первыми */
+export const RU_CLASSES = ${JSON.stringify(classes)}
+/** слова по алфавиту блоками по 16; как лежат — russian-words.ts */
+export const RU_WORDS: string = ${JSON.stringify(data)}
 `)
-console.log({ words: words.size, rules: rules.size, groups: groups.size })
+console.log({ words: words.size, rules: rules.size })

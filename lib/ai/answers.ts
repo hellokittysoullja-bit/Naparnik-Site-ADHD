@@ -45,7 +45,7 @@ export function breakReply(r: BreakdownResult) {
   // беда или чувство вместо дела: слова кота и вид беды — экран ставит кнопку звонка (lib/care.ts)
   if (r.kind === 'care') return { steps: null, reply: r.reply, care: r.care }
   // дело не понято (набор букв): экран просит написать словами, а не показывает общие шаги
-  if (r.kind === 'unclear') return { steps: null, unclear: true }
+  if (r.kind === 'unclear') return { steps: null, unclear: true, question: r.question }
   return { steps: r.steps, minutes: r.minutes, wait: r.wait, source: r.source, title: r.title }
 }
 

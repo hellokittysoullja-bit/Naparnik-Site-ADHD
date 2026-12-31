@@ -2,7 +2,8 @@
  * База готовых планов, которая лежит в самом телефоне (30.12, владелец: «без интернета как с интернетом, всё из базы»). Те же
  * планы, минуты и разбор слов, что на сервере, и тот же код (lib/pocket-base.worker.ts), поэтому ответ слово в слово тот же.
  * Файл качается один раз и впрок (lib/offline-files.ts), работает в отдельном потоке, просыпается от первого вопроса и
- * уходит, когда больше не спрашивают. Спрашивает его только lib/post.ts — когда сервер отказал, молчит или сети нет
+ * уходит, когда больше не спрашивают. Спрашивает его только lib/post.ts: лежит на телефоне — первым, нет — когда сервер отказал,
+ * молчит или сети нет
  */
 export type Asked = { id: number; path: string; body: unknown }
 export type Told = { id: number; said: string | null; sure: boolean }
@@ -11,6 +12,27 @@ export type Told = { id: number; said: string | null; sure: boolean }
 export const POCKET_URL = process.env.NEXT_PUBLIC_POCKET_BASE ?? ''
 /** на что база отвечает без сервера */
 export const inPocket = (path: string) => /^\/api\/(?:breakdown|estimate|compile)$/.test(path) && POCKET_URL !== '' && typeof Worker !== 'undefined'
+
+/** поток не сказал ни слова столько — не ждём его и у следующего вопроса, пока не заговорит */
+const MUTE_MS = 1500
+let kept = false
+/**
+ * Файл базы этой версии лежит на телефоне (его приносит public/sw.js): спрашивать её можно первой. Нет, лежит прошлая или поток
+ * молчит (WebKit 252664) — первым отвечает сервер
+ */
+export async function pocketHere(): Promise<boolean> {
+  if (line?.spoke) return true
+  if (line && Date.now() - line.since > MUTE_MS) return false
+  if (!kept) kept = typeof caches !== 'undefined' && (await caches.match(POCKET_URL).then(Boolean, () => false))
+  return kept
+}
+/** разбудить базу заранее: человек поставил курсор в поле и сейчас спросит */
+export async function wakePocket(): Promise<void> {
+  if (!inPocket('/api/compile') || line || !(await pocketHere()) || line) return
+  // первый вопрос лёгкий: поток отозвался. Второй разворачивает остальное — опечатки, время, опасное (в 4 раза дольше первого)
+  void askPocket('/api/compile', { text: 'помыть посуду вечером' }, DEAD_MS)
+  void askPocket('/api/estimate', { task: 'отбалансировать стенд с Олегом', steps: ['Открыть чертёж'] }, DEAD_MS)
+}
 
 /** ни слова за это время — поток не завёлся, следующему вопросу нужен новый */
 const DEAD_MS = 20_000

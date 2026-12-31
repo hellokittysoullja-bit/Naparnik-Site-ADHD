@@ -1,8 +1,9 @@
-import { GOBLIN_PLANS } from './breakdown-goblin'
-import { GOBLIN_MINUTES } from './breakdown-minutes'
+import { basePlan, dealOf, dealTitle, entryTitle, MAIN, TEMPLATES_FROM, type BasePlan } from './base-store'
+import { baseShelf, sameWords } from './base-shelf'
 import { calibratePlan, estimateStep } from './step-time'
-import { TASK_ALIASES } from './breakdown-aliases'
-import { buildMatcher, normalize } from './breakdown-match'
+import { matcherOn, normalize } from './breakdown-match'
+import { askWhat, type Half } from './ask-what'
+import { composed, spelled, type Composed } from './compose'
 import { dangerPlan } from './breakdown-danger'
 import { lemmas } from './russian-words'
 import { blankTitle, nameless } from '@/lib/break-task'
@@ -27,36 +28,36 @@ type Ready = { steps: string[]; minutes?: number[]; wait?: boolean[] }
  * дела целиком, как его оценил бы человек. Считается, когда план спросили: заранее для всей базы — это треть секунды до
  * первого ответа, на телефоне без сети больше секунды (30.12)
  */
-const fromBase = (title: string, steps: readonly string[]): Ready => ({
-  get steps() {
-    return [...steps]
-  },
-  get minutes() {
-    const m = GOBLIN_MINUTES[title]
-    return m?.length === steps.length ? calibratePlan(steps, m) : undefined
-  },
-})
+function fromBase(deal: number): Ready {
+  let plan: BasePlan | null = null
+  const own = () => (plan ??= basePlan(deal))
+  return {
+    get steps() {
+      return [...own().steps]
+    },
+    get minutes() {
+      return calibratePlan(own().steps, own().minutes)
+    },
+  }
+}
 
 /**
- * Готовые разбивки: сначала goblin.tools (решение владельца 16.11), потом наши шаблоны из «Дел». Ищутся с опечатками,
- * лишними словами, не той раскладкой и другим порядком слов (breakdown-match.ts); при совпадении дело записывается
- * правильным названием
+ * Готовые разбивки: сначала goblin.tools (решение владельца 16.11), потом наши шаблоны из «Дел», за ними синонимы: дословное
+ * основное дело всегда важнее совпавшего синонима. Ищутся с опечатками, лишними словами, не той раскладкой и другим порядком
+ * слов (breakdown-match.ts); при опечатке дело записывается правильным названием. Лежит всё это упакованным (base-store.ts,
+ * base-shelf.ts), план собирается, когда его спросили
  */
-const READY_ENTRIES: [string, Ready][] = [
-  ...Object.entries(GOBLIN_PLANS).map(([t, s]): [string, Ready] => [t, fromBase(t, s)]),
-  ...ALL_TEMPLATES.map((t): [string, Ready] => [t.title, { steps: t.steps.map((s) => s.text), minutes: t.steps.map((s) => s.minutes), wait: t.steps.map((s) => !!s.wait) }]),
-]
-/** план дела по названию — тот же, что отдаёт поиск: при совпадении названий гоблин важнее шаблона (первый побеждает) */
-const BY_TITLE = new Map<string, Ready>()
-for (const [t, r] of READY_ENTRIES) if (!BY_TITLE.has(t)) BY_TITLE.set(t, r)
-/** синонимы — после основных дел: дословное основное дело всегда важнее совпавшего синонима */
-const READY = buildMatcher<Ready>([
-  ...READY_ENTRIES,
-  ...Object.entries(TASK_ALIASES).flatMap(([title, aliases]) => {
-    const plan = BY_TITLE.get(title)
-    return plan ? aliases.map((a): [string, Ready] => [a, plan]) : []
-  }),
-], { understand: true })
+const PLANS_READY = new Map<number, Ready>()
+function planOf(deal: number): Ready {
+  let plan = PLANS_READY.get(deal)
+  if (!plan) {
+    const t = deal < TEMPLATES_FROM ? null : ALL_TEMPLATES[deal - TEMPLATES_FROM]
+    plan = t ? { steps: t.steps.map((s) => s.text), minutes: t.steps.map((s) => s.minutes), wait: t.steps.map((s) => !!s.wait) } : fromBase(deal)
+    PLANS_READY.set(deal, plan)
+  }
+  return plan
+}
+const READY = matcherOn<Ready>(baseShelf(planOf), { understand: true })
 /**
  * Спросить базу — единственная дверь. Слова без дела («дело», «задача», «что-то») она не ищет: поиск принимал их за описку в
  * «Дела», и в списке ложилась карточка «Дело» с планом на завтра (№64). У немногих план есть (blankTitle) — с названием из базы
@@ -92,17 +93,44 @@ export function readyPlan(task: string) {
 export const urgentWins = (task: string, title: string) => !startsWithVerb(task) && urgentIn(task) !== null && urgentIn(title) === null
 
 export type KnownPlan = Ready & { title: string; typo: boolean; from: 'base' | 'urgent' | 'danger' }
+/** «сварить яйца для салата» — те же «сварить яйца»: у базы план написан ровно для этого дела. Второе дело фразы — шагом в конце */
+function corePlan({ core, rest }: Composed): Ready | null {
+  for (const t of core ?? []) {
+    const plan = nameless(t) ? null : READY.known(t)?.value
+    if (plan) return rest ? { steps: [...plan.steps, ...rest.steps], minutes: plan.minutes && [...plan.minutes, ...rest.minutes] } : plan
+  }
+  return null
+}
+/** план, собранный из действия и предмета (compose.ts), — только для дела: у чувства и у слов без дела плана нет */
+function madePlan(task: string): Composed | null {
+  const made = composed(task)
+  return made && !nameless(task) && !feelingOf(task) ? made : null
+}
 export function knownPlan(task: string): KnownPlan | null {
   const what = goesOn(task)
   // «доготовить суп» узнавалось как опечатка в «сготовить суп», «доклеить обои» — как «поклеить обои», и план шёл с начала (№34)
   const found = readyPlan(task)
   const hit = found && what && !goesOn(found.title) ? null : found
-  if (hit && !urgentWins(task, hit.title)) return { ...hit.value, title: hit.title, typo: hit.typo, from: 'base' }
+  // база увидела опечатку, а все слова написаны верно: «помыть кота» — не «помыть кеды». «Помыть пасуду» — правда опечатка
+  // начатое («дописать диплом») продолжают с места остановки — это ниже, а не рамка «написать»
+  const made = what || (hit && !hit.typo) ? null : madePlan(task)
+  const over = made !== null && hit !== null && hit.typo && spelled(task)
+  if (hit && !over && !urgentWins(task, hit.title)) return { ...hit.value, title: hit.title, typo: hit.typo, from: 'base' }
   const own = { title: ownWords(task), typo: false }
-  const now = urgentPlan(task)
+  // «купить органайзеры», «мытьё посуды»: то же дело другой формой — план базы, а название — слова человека
+  const twin = over ? composed(hit.title) : null
+  if (twin && twin.noun === made!.noun && twin.minutes.join() === made!.minutes.join() && !urgentWins(task, hit!.title)) return { ...hit!.value, ...own, from: 'base' }
+  // «проводку бы поставить вечером» — то же, что «поставить проводку»: и опасное, и план базы ищутся по прямым словам тоже
+  const say = made?.say && normalize(made.say) !== normalize(task) ? made.say : null
+  const now = urgentPlan(task) ?? (say && urgentPlan(say))
   if (now) return { steps: now.steps, minutes: now.minutes, ...own, from: 'urgent' }
-  const danger = dangerPlan(task)
+  const danger = dangerPlan(task) ?? (say && dangerPlan(say))
   if (danger) return { steps: danger.steps, minutes: danger.minutes, ...own, from: 'danger' }
+  const same = say ? readyPlan(say) : null
+  if (same && !same.typo) return { ...same.value, ...own, from: 'base' }
+  const core = made && corePlan(made)
+  if (core) return { ...core, ...own, from: 'base' }
+  if (made) return { steps: made.steps, minutes: made.minutes, ...own, from: 'base' }
   // «дописать», «доделать», «закончить» — с места остановки: «Дописать диплом» начиналось с «Выбрать тему» (30.12, №34).
   // Подробности есть («дописать раздел диплома про методику») — сначала модель: она помнит человека; без неё план тот же, по глаголу
   if (!what || what.split(' ').filter((w) => !SMALL_WORD.test(w)).length > 2 || !/^finish/.test(simpleKind(task))) return null
@@ -111,9 +139,13 @@ export function knownPlan(task: string): KnownPlan | null {
 }
 const SMALL_WORD = /^(?:в|во|на|по|к|ко|с|со|о|об|про|для|из|у|и)$/i
 
-/** синоним → дело, к которому он ведёт («Посуда» → «Помыть посуду»): компилятору нужно действие, а не слово */
-const ALIAS_OF = new Map<string, string>()
-for (const [title, aliases] of Object.entries(TASK_ALIASES)) for (const a of aliases) if (!ALIAS_OF.has(a)) ALIAS_OF.set(a, title)
+/** название стоит в базе буква в букву: оно само (дело) или дело, к которому ведёт синоним («Посуда» → «Помыть посуду»); компилятору
+ *  нужно действие, а не слово */
+const titled = (name: string): string | null => (sameWords(name).some((e) => e < MAIN && entryTitle(e) === name) ? name : null)
+function aliasOf(name: string): string | null {
+  const e = sameWords(name).find((x) => x >= MAIN && entryTitle(x) === name)
+  return e === undefined ? null : dealTitle(dealOf(e))
+}
 /** название дела из базы, которым поиск узнал фразу (синоним заменён своим делом) */
 export const readyTitle = (task: string): string | null => readyHit(task)?.title ?? null
 /**
@@ -124,31 +156,26 @@ export function readyHit(task: string): { title: string; typo: boolean; exact: b
   const hit = find(task)
   return hit ? { title: titleOf(hit), typo: hit.typo, exact: !hit.corrected || bagOf(task) === bagOf(hit.title), found: hit.title } : null
 }
-let exactMap: Map<string, string> | null = null
 /** те же слова в любом порядке: «зуб болит» и «болит зуб» */
 const bagOf = (t: string) => normalize(t).split(' ').sort().join(' ')
 /** дело, если фраза стоит в базе теми же словами (названием или синонимом): мгновенно, без поиска похожих */
 export function exactTitle(task: string): string | null {
   const blank = blankTitle(task)
   if (blank || nameless(task)) return blank ?? null
-  if (!exactMap) {
-    exactMap = new Map()
-    for (const title of [...BY_TITLE.keys(), ...ALIAS_OF.keys()]) {
-      const key = bagOf(title)
-      if (!exactMap.has(key)) exactMap.set(key, titleOf({ title }))
-    }
-  }
-  return exactMap.get(bagOf(task)) ?? null
+  const key = bagOf(task)
+  const same = sameWords(task).find((e) => bagOf(entryTitle(e)) === key)
+  return same === undefined ? null : titleOf({ title: entryTitle(same) })
 }
 function titleOf(hit: { title: string }): string {
   // само дело базы — как есть («Вынести мусор», хотя «Вынести» — синоним того же дела)
-  if (BY_TITLE.has(hit.title)) return hit.title
-  const whole = ALIAS_OF.get(hit.title)
+  const own = titled(hit.title)
+  if (own) return own
+  const whole = aliasOf(hit.title)
   if (whole) return whole
   // понимание дописывает уточнение к синониму: «Экзамен» + «по истории» → «Подготовиться к экзамену» + «по истории»
   const ws = hit.title.split(' ')
   for (let n = ws.length - 1; n > 0; n--) {
-    const head = ALIAS_OF.get(ws.slice(0, n).join(' '))
+    const head = aliasOf(ws.slice(0, n).join(' '))
     // хвост уже есть в названии дела («Вынести» → «Вынести мусор» + «мусор») — не дописываем его второй раз
     const tail = ws.slice(n).join(' ')
     if (head) return head.toLowerCase().endsWith(tail.toLowerCase()) ? head : `${head} ${tail}`
@@ -164,7 +191,7 @@ export type BreakdownResult =
   /** не дело, а беда или чувство: слова кота; care — вид беды (кнопки звонка), у чувства его нет (lib/care.ts) */
   | { kind: 'care'; reply: string; care?: CareKey }
   /** модель не поняла дело (набор букв): экран честно просит написать словами вместо общих шагов «для любого дела» */
-  | { kind: 'unclear' }
+  | { kind: 'unclear'; /** названо действие без предмета: «Помыть *что*? Посуду, пол, окна?» */ question?: string; half?: Half }
 
 export const BREAKDOWN_FALLBACK = ['Открыть то, что нужно для дела', 'Сделать одно крошечное действие', 'Записать, что дальше']
 
@@ -241,6 +268,9 @@ export function knownAnswer(input: BreakInput): BreakdownResult | null {
     if (feeling) return { kind: 'care', reply: feeling }
     // «дело», «что-то», «не знаю»: придумывать за человека нечего — ни модели, ни нам
     if (nameless(input.task)) return { kind: 'unclear' }
+    // «помыть», «надо купить»: вторую половину дела знает только человек — спрашиваем её, а не нейросеть (31.12)
+    const what = askWhat(input.task)
+    if (what) return { kind: 'unclear', ...what }
   }
   // опасное — через мастера или врача, без модели (№52)
   const danger = dangerPlan(input.task)

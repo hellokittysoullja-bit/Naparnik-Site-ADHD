@@ -12,9 +12,9 @@
  * для слов от 4 букв, двух букв — для слов от 9. Если два дела одинаково близки, не угадываем.
  */
 
-/** слова, которые не меняют дело: их выкидываем перед сравнением */
-import { VERB_FORMS, VERB_FORMS_LEAD } from './breakdown-verb-forms'
+import { infinitiveOf, infinitiveOfLead } from './base-store'
 
+/** слова, которые не меняют дело: их выкидываем перед сравнением */
 const FILLER = new Set([
   'надо', 'нужно', 'необходимо', 'мне', 'хочу', 'хотелось', 'бы', 'пора', 'сегодня', 'завтра', 'сейчас', 'срочно', 'наконец',
   'уже', 'еще', 'просто', 'пожалуйста', 'плиз', 'давай', 'давайте', 'короче', 'ну', 'блин', 'типа', 'вот', 'как', 'нибудь',
@@ -56,24 +56,33 @@ function fromLatinLayout(text: string): string | null {
 }
 
 const words = (s: string) => normalize(s).split(' ').filter(Boolean)
+export const isFiller = (w: string) => FILLER.has(w)
 const meaningful = (ws: string[]) => ws.filter((w) => !FILLER.has(w))
 
-/** Дамерау-Левенштейн с ограничением: больше max — сразу max + 1 */
+const rows = [new Uint8Array(66), new Uint8Array(66), new Uint8Array(66)]
+/** Дамерау-Левенштейн с ограничением: больше max — сразу max + 1. Три строки таблицы на все вызовы: слов в базе 16 тысяч */
 export function distance(a: string, b: string, max: number): number {
   if (Math.abs(a.length - b.length) > max) return max + 1
-  const d: number[][] = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)])
-  for (let j = 1; j <= b.length; j++) d[0][j] = j
+  // слов длиннее 64 букв в базе нет
+  if (a.length > 64 || b.length > 64) return a === b ? 0 : max + 1
+  let [older, old, row] = rows
+  for (let j = 0; j <= b.length; j++) old[j] = j
   for (let i = 1; i <= a.length; i++) {
+    row[0] = i
     let rowMin = Infinity
+    const x = a.charCodeAt(i - 1)
+    const before = i > 1 ? a.charCodeAt(i - 2) : -1
     for (let j = 1; j <= b.length; j++) {
-      const cost = a[i - 1] === b[j - 1] ? 0 : 1
-      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + cost)
-      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1)
-      rowMin = Math.min(rowMin, d[i][j])
+      const y = b.charCodeAt(j - 1)
+      let d = Math.min(old[j] + 1, row[j - 1] + 1, old[j - 1] + (x === y ? 0 : 1))
+      if (j > 1 && x === b.charCodeAt(j - 2) && before === y) d = Math.min(d, older[j - 2] + 1)
+      row[j] = d
+      if (d < rowMin) rowMin = d
     }
     if (rowMin > max) return max + 1
+    ;[older, old, row] = [old, row, older]
   }
-  return d[a.length][b.length]
+  return old[b.length]
 }
 
 const allowed = (w: string) => (w.length >= 9 ? 2 : w.length >= 4 ? 1 : 0)
@@ -133,19 +142,35 @@ export const SAME_AS: Record<string, string> = {
 import { ASPECT, NOUN_SAME, STUDY_HEADS, SUBJECTS, SUBJECT_TAIL, TIME_AFTER, TIME_DETAILS, TIME_NUMBER, TIME_TAIL, VERB_SAME, studyRewrite, verbCandidates } from './breakdown-understand'
 import { lemmas } from './russian-words'
 
+/** уточнения времени по словам, длинные раньше коротких */
+const DETAILS = TIME_DETAILS.map((d) => d.split(' ')).sort((x, y) => y.length - x.length)
+
 /**
  * typo — дело узнано через исправление опечатки (или раскладки): только тогда экран показывает название из базы. Узнанное
  * дословно, синонимом, другой формой или формулировкой («Пойти к психиатру» → план «Сходить к психиатру») остаётся словами
  * человека (владелец 22.11: «менять запрещено, если опечатки нет и просто по-другому написано»)
  */
-export type Matcher<T> = { find: (text: string) => { title: string; value: T; corrected: boolean; typo: boolean } | null }
+type Hit<T> = { title: string; value: T; corrected: boolean; typo: boolean } | null
+/** known — без исправления опечаток: слова уже написаны верно (их сложил конструктор), и похожее чужое дело им не нужно */
+export type Matcher<T> = { find: (text: string) => Hit<T>; known: (text: string) => Hit<T> }
 
-/**
- * Указатель по готовым делам. entries — [название, значение]; название — как его покажем человеку.
- * Возвращает дело и флаг «исправили» (было не дословно), чтобы экран записал дело правильно.
- */
-export function buildMatcher<T>(entries: [string, T][], opts: { understand?: boolean } = {}): Matcher<T> {
-  type E = { title: string; value: T; ws: string[] }
+/** запись, которую ищут: название, план и слова названия без паразитов */
+export type Entry<T> = { title: string; value: T; ws: string[] }
+/** Где лежат готовые дела: у сайта, бота и телефона — упакованная база (base-shelf.ts), в тестах — обычный список */
+export type Shelf<T> = {
+  /** дело с этими словами: сначала в том же порядке (первое победило), потом в любом — если такое дело одно */
+  lookup(ws: readonly string[]): Entry<T> | null
+  /** слова названий — в том порядке, в каком они впервые встретились */
+  vocab: readonly string[]
+  has(word: string): boolean
+  /** глаголы, с которых начинаются названия */
+  verbs: ReadonlySet<string>
+}
+export const IS_VERB = /(ть|ться|ти|тись|чь|чься)$/
+
+/** Полка из обычного списка: [название, значение]; название — как его покажем человеку */
+function shelfOf<T>(entries: [string, T][]): Shelf<T> {
+  type E = Entry<T>
   const list: E[] = entries.map(([title, value]) => ({ title, value, ws: meaningful(words(title)) }))
   const exact = new Map<string, E>()
   const bag = new Map<string, E | null>()
@@ -159,10 +184,47 @@ export function buildMatcher<T>(entries: [string, T][], opts: { understand?: boo
     const prev = bag.get(b)
     bag.set(b, prev === undefined || prev?.value === e.value ? (prev ?? e) : null)
   }
-  const vocab = [...new Set(list.flatMap((e) => e.ws))]
-  const known = new Set(vocab)
+  const known = new Set(list.flatMap((e) => e.ws))
+  return {
+    lookup: (ws) => exact.get(ws.join(' ')) ?? bag.get([...ws].sort().join(' ')) ?? null,
+    vocab: [...known],
+    has: (w) => known.has(w),
+    verbs: new Set(list.map((e) => e.ws[0]).filter((w) => w && IS_VERB.test(w))),
+  }
+}
+export const buildMatcher = <T>(entries: [string, T][], opts: { understand?: boolean } = {}): Matcher<T> => matcherOn(shelfOf(entries), opts)
 
-  const lookup = (ws: string[]): E | null => exact.get(ws.join(' ')) ?? bag.get([...ws].sort().join(' ')) ?? null
+/** какие буквы есть в слове: одна правка меняет не больше двух, и по маске видно, что слова далеки, без счёта правок */
+function lettersOf(w: string): number {
+  let mask = 0
+  for (let i = 0; i < w.length; i++) mask |= 1 << (w.charCodeAt(i) & 31)
+  return mask
+}
+function bits(x: number): number {
+  let v = x - ((x >>> 1) & 0x55555555)
+  v = (v & 0x33333333) + ((v >>> 2) & 0x33333333)
+  return (((v + (v >>> 4)) & 0x0f0f0f0f) * 0x01010101) >>> 24
+}
+
+/**
+ * Поиск дела на полке. Возвращает дело и флаг «исправили» (было не дословно), чтобы экран записал дело правильно
+ */
+export function matcherOn<T>(shelf: Shelf<T>, opts: { understand?: boolean } = {}): Matcher<T> {
+  type E = Entry<T>
+  const { lookup, vocab, verbs } = shelf
+  /** слова базы по длине: опечатку ищем только среди слов похожей длины и с похожими буквами */
+  let byLength: { at: number[]; letters: number[] }[] | null = null
+  const ofLength = (n: number) => {
+    if (!byLength) {
+      byLength = []
+      for (let i = 0; i < vocab.length; i++) {
+        const row = (byLength[vocab[i].length] ??= { at: [], letters: [] })
+        row.at.push(i)
+        row.letters.push(lettersOf(vocab[i]))
+      }
+    }
+    return byLength[n] ?? { at: [], letters: [] }
+  }
 
   /**
    * На что можно менять слово. Слово есть в русском словаре — оно написано правильно, и менять его можно только на другую
@@ -187,31 +249,47 @@ export function buildMatcher<T>(entries: [string, T][], opts: { understand?: boo
     })
 
   /** все варианты слова: само слово, если оно есть в базе, иначе ближайшие слова базы (могут быть несколько) */
+  const near = new Map<string, string[]>()
   const options = (w: string, loose: boolean): string[] => {
-    if (known.has(w) || NOT_TYPO.has(w)) return [w]
+    if (shelf.has(w) || NOT_TYPO.has(w)) return [w]
+    const key = loose ? `${w} ` : w
+    const ready = near.get(key)
+    if (ready) return ready
+    if (near.size > 2000) near.clear()
+    const found = nearest(w, loose)
+    near.set(key, found)
+    return found
+  }
+  const nearest = (w: string, loose: boolean): string[] => {
     const sameWord = sameWordAs(w, loose)
     const max = allowed(w)
     // короткое слово меняем только на его же форму: «пол» → «полы», но не «зол» → «зал»
     if (!max) {
-      const forms = w.length === 3 ? vocab.filter((v) => v.length === 4 && v.startsWith(w) && sameWord(v)) : []
+      const forms = w.length === 3 ? ofLength(4).at.map((i) => vocab[i]).filter((v) => v.startsWith(w) && sameWord(v)) : []
       return forms.length ? [w, ...forms] : [w]
     }
     let best = max + 1
-    let out: string[] = []
+    let out: number[] = []
     // слово так же близко к туалетному или интимному, как к обычному («порать»: посрать или пожрать) — не исправляем вовсе:
     // туалетное само по опечатке не узнаётся, а уводить его в другое дело нельзя (владелец 17.11: «посрать и поспать — не
     // опечатка, а разные дела»)
     let nearExact = max + 1
     for (const v of EXACT_ONLY) if (Math.abs(v.length - w.length) <= max) nearExact = Math.min(nearExact, distance(w, v, max))
-    for (const v of vocab) {
-      if (EXACT_ONLY.has(v) || Math.abs(v.length - w.length) > max) continue
-      const d = distance(w, v, max)
-      if (d > best || d > max || !sameWord(v)) continue
-      if (d < best) [best, out] = [d, [v]]
-      else out.push(v)
+    const mine = lettersOf(w)
+    for (let n = w.length - max; n <= w.length + max; n++) {
+      const row = ofLength(n)
+      for (let k = 0; k < row.at.length; k++) {
+        if (bits(row.letters[k] ^ mine) > 2 * max) continue
+        const v = vocab[row.at[k]]
+        const d = distance(w, v, max)
+        if (d > best || d > max || EXACT_ONLY.has(v) || !sameWord(v)) continue
+        if (d < best) [best, out] = [d, [row.at[k]]]
+        else out.push(row.at[k])
+      }
     }
     if (nearExact <= max && nearExact <= best) return [w]
-    return best <= max ? out : [w]
+    // порядок слов — как в базе: при равных кандидатах побеждает дело, которое в ней раньше
+    return best <= max ? out.sort((a, b) => a - b).map((i) => vocab[i]) : [w]
   }
 
   function tryWords(ws: string[]): E | null {
@@ -219,7 +297,7 @@ export function buildMatcher<T>(entries: [string, T][], opts: { understand?: boo
     const direct = lookup(ws)
     if (direct) return direct
     // перебор исправлений: у каждого слова 1–3 варианта, слов мало — комбинаций немного
-    const loose = ws.map((_, i) => ws.filter((w, k) => k !== i && w.length > 3 && known.has(w)).length > 1)
+    const loose = ws.map((_, i) => ws.filter((w, k) => k !== i && w.length > 3 && shelf.has(w)).length > 1)
     const opts = ws.map((w, i) => options(w, loose[i]))
     if (opts.reduce((n, o) => n * o.length, 1) > 64) return null
     const found = new Set<E>()
@@ -236,7 +314,7 @@ export function buildMatcher<T>(entries: [string, T][], opts: { understand?: boo
     // хоть одного дела, выше не исправляется вовсе, и когда новая партия принесла «ужину», «окно», «кредиты»,
     // «для мыла», перестали находиться «приготовить ужину», «помыть окно», «купить мыла» (243 формы старых дел).
     if (!found.size) {
-      const opts2 = ws.map((w, i) => (opts[i].length === 1 && opts[i][0] === w && known.has(w) && !NOT_TYPO.has(w) ? [w, ...endings(w, loose[i])] : opts[i]))
+      const opts2 = ws.map((w, i) => (opts[i].length === 1 && opts[i][0] === w && shelf.has(w) && !NOT_TYPO.has(w) ? [w, ...endings(w, loose[i])] : opts[i]))
       if (opts2.some((o, i) => o.length !== opts[i].length) && opts2.reduce((n, o) => n * o.length, 1) <= 64) {
         opts.splice(0, opts.length, ...opts2)
         walk(0, [])
@@ -248,18 +326,26 @@ export function buildMatcher<T>(entries: [string, T][], opts: { understand?: boo
   }
 
   /** формы того же слова в базе: отличаются только окончанием (одна правка в последних двух буквах) */
-  const byStem = new Map<string, string[]>()
-  for (const v of vocab) if (v.length >= 4 && !EXACT_ONLY.has(v)) byStem.set(v.slice(0, 3), [...(byStem.get(v.slice(0, 3)) ?? []), v])
+  let byStem: Map<string, string[]> | null = null
+  const sameStart = (head: string): string[] => {
+    if (!byStem) {
+      byStem = new Map()
+      for (const v of vocab) {
+        if (v.length < 4 || EXACT_ONLY.has(v)) continue
+        const list = byStem.get(v.slice(0, 3))
+        if (list) list.push(v)
+        else byStem.set(v.slice(0, 3), [v])
+      }
+    }
+    return byStem.get(head) ?? []
+  }
   function endings(w: string, loose: boolean): string[] {
     if (w.length < 4 || EXACT_ONLY.has(w)) return []
     const head = w.length - 2
     const sameWord = sameWordAs(w, loose)
-    return (byStem.get(w.slice(0, 3)) ?? []).filter((v) => v !== w && v.slice(0, head - 1) === w.slice(0, head - 1) && Math.abs(v.length - w.length) <= 1 && distance(w, v, 1) === 1 && sameWord(v))
+    return sameStart(w.slice(0, 3)).filter((v) => v !== w && v.slice(0, head - 1) === w.slice(0, head - 1) && Math.abs(v.length - w.length) <= 1 && distance(w, v, 1) === 1 && sameWord(v))
   }
 
-  // глаголы базы — первое слово названий дел: только в них превращаются формы вроде «помыла», «покорми»
-  const verbs = new Set(list.map((e) => e.ws[0]).filter((w) => w && /(ть|ться|ти|тись|чь|чься)$/.test(w)))
-  const DETAILS = TIME_DETAILS.map((d) => d.split(' '))
 
   /**
    * Второй этап — «понимание» (breakdown-understand.ts). Только после того, как первый ничего не нашёл. Убирает уточнения
@@ -295,7 +381,7 @@ export function buildMatcher<T>(entries: [string, T][], opts: { understand?: boo
       for (let k = a; k < b; k++) taken.add(k)
       spans.push([a, b])
     }
-    for (const d of [...DETAILS].sort((x, y) => y.length - x.length))
+    for (const d of DETAILS)
       for (let i = 0; i + d.length <= tw.length; i++) if (d.every((w, k) => tw[i + k] === w)) add(i, i + d.length)
     for (let i = 0; i < tw.length - 1; i++) {
       if (tw[i] === 'через') {
@@ -322,7 +408,7 @@ export function buildMatcher<T>(entries: [string, T][], opts: { understand?: boo
       // голый глагол глаголом-синонимом не заменяем: «сделать» одно — не «Приготовить» (22.11)
       const same = words > 1 ? VERB_SAME[w] : undefined
       for (const m of [ASPECT[w], same, NOUN_SAME[w]]) if (m) out.add(m)
-      if (!known.has(w)) for (const c of verbCandidates(w, verbs)) out.add(c)
+      if (!shelf.has(w)) for (const c of verbCandidates(w, verbs)) out.add(c)
       return [...out]
     }
     // уровни: убрать 0, 1, 2… уточнений; первый уровень, где что-то нашлось, решает. Внутри уровня слово как написано
@@ -383,7 +469,7 @@ export function buildMatcher<T>(entries: [string, T][], opts: { understand?: boo
     return null
   }
 
-  /** «помою посуду», «позвоню маме», «давай помоем» → инфинитив, как в названиях дел (VERB_FORMS) */
+  /** «помою посуду», «позвоню маме», «давай помоем» → инфинитив, как в названиях дел (breakdown-verb-forms.ts) */
   function findVerb(text: string): ReturnType<Matcher<T>['find']> {
     if (!opts.understand) return null
     const ws = words(text)
@@ -392,7 +478,7 @@ export function buildMatcher<T>(entries: [string, T][], opts: { understand?: boo
     const inf = ws.map((w, i) => {
       // «давай» — тоже форма глагола («давать»), но в фразе это слово-паразит
       if (FILLER.has(w)) return w
-      const v = VERB_FORMS[w] ?? (i === lead ? VERB_FORMS_LEAD[w] : undefined)
+      const v = infinitiveOf(w) ?? (i === lead ? infinitiveOfLead(w) : undefined)
       if (!v) return w
       changed = true
       return v
@@ -403,9 +489,9 @@ export function buildMatcher<T>(entries: [string, T][], opts: { understand?: boo
     return r ? { ...r, corrected: true } : null
   }
 
-  return { find: (text) => findOnce(text) ?? findState(text) ?? findVerb(text) }
+  return { find: (text) => findOnce(text) ?? findState(text) ?? findVerb(text), known: (text) => findOnce(text, true) }
 
-  function findOnce(text: string): ReturnType<Matcher<T>['find']> {
+  function findOnce(text: string, spelled = false): ReturnType<Matcher<T>['find']> {
     {
       const ws = meaningful(words(text))
       const flipped = fromLatinLayout(text)
@@ -427,6 +513,7 @@ export function buildMatcher<T>(entries: [string, T][], opts: { understand?: boo
           return { title, value: u.e.value, corrected: true, typo: false }
         }
       }
+      if (!e && spelled) return null
       // 3) опечатки
       if (!e) {
         e = tryWords(ws)

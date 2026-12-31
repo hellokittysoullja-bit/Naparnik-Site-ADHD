@@ -1,4 +1,4 @@
-import { askPocket, inPocket } from '@/lib/pocket-base'
+import { askPocket, inPocket, pocketHere } from '@/lib/pocket-base'
 
 /**
  * Запросы экранов к своему серверу — одна дверь (30.12). Сеть бывает «есть, но молчит»: метро, чужой вайфай, тоннель. Голый
@@ -6,7 +6,8 @@ import { askPocket, inPocket } from '@/lib/pocket-base'
  * срок есть у каждого: не ответили — то же самое, что сети нет, и экран идёт своим путём без неё. Новый голый
  * fetch('/api/…') на экране роняет tests/unit/everywhere.test.ts.
  * Разбить дело, оценить время, разложить «Вывали всё» телефон умеет и сам: база готовых планов лежит в нём (lib/pocket-base.ts).
- * Поэтому на эти три вопроса без сети приходит тот же ответ, что с сетью, и экран разницы не видит
+ * Поэтому на эти три вопроса без сети приходит тот же ответ, что с сетью, и экран разницы не видит. Файл базы уже на телефоне —
+ * он отвечает первым, без сети и за миллисекунды (31.12); сервер нужен, когда базы ещё нет или дело знает только нейросеть
  */
 const DEADLINE_MS = 8000
 type Ask = { ms?: number; signal?: AbortSignal | null; keepalive?: boolean }
@@ -46,9 +47,14 @@ export const SLOW_MS = 2500
 /** столько базе нужно, чтобы проснуться на слабом телефоне, даже если срок почти вышел */
 const WAKE_MS = 4000
 
+/** база на телефоне отвечает за миллисекунды, спящая — за доли секунды. Дольше не ждём: заодно спрашиваем сервер */
+export const HEAD_START_MS = 400
+
 /**
- * Сервер — первый: у него нейросеть для дел, которых нет в базе. Отказал или сети нет — сразу отвечает телефон. Молчит — телефон
- * отвечает за него, если знает точно; если нет («простой план»), ждём сервер до конца срока и только потом берём ответ телефона
+ * База лежит на телефоне — первым отвечает он (31.12): знает точно — сервер не спрашиваем вовсе. Не знает («простой план» — нужна
+ * нейросеть) или ещё просыпается — спрашиваем сервер, и берём, что придёт раньше: его ответ или точный ответ телефона.
+ * Базы на телефоне нет — первый сервер. Отказал или сети нет — сразу отвечает телефон. Молчит — телефон отвечает за него, если
+ * знает точно; если нет, ждём сервер до конца срока и только потом берём ответ телефона
  */
 async function withPocket(path: string, body: unknown, opts: Ask): Promise<unknown> {
   const enough = new AbortController()
@@ -56,16 +62,28 @@ async function withPocket(path: string, body: unknown, opts: Ask): Promise<unkno
   opts.signal?.addEventListener('abort', quit, { once: true })
   const till = Date.now() + (opts.ms ?? DEADLINE_MS)
   let slow: ReturnType<typeof setTimeout> | undefined
+  let head: ReturnType<typeof setTimeout> | undefined
   let told: ReturnType<typeof askPocket> | undefined
   const pocket = () => (told ??= askPocket(path, body, Math.max(till - Date.now(), WAKE_MS)))
   try {
-    const answer = server(path, body, { ...opts, signal: enough.signal }).then(async (said) => said ?? (opts.signal?.aborted ? null : ((await pocket())?.said ?? null)))
+    const mine = await pocketHere()
+    if (mine && !opts.signal?.aborted) {
+      const over = new Promise<null>((go) => {
+        head = setTimeout(() => go(null), HEAD_START_MS)
+        enough.signal.addEventListener('abort', () => go(null), { once: true })
+      })
+      const quick = await Promise.race([pocket(), over])
+      if (quick?.sure && !opts.signal?.aborted) return quick.said
+    }
+    if (opts.signal?.aborted) return null
+    const answer = server(path, body, { ...opts, ms: Math.max(till - Date.now(), 0), signal: enough.signal }).then(async (said) => said ?? (opts.signal?.aborted ? null : ((await pocket())?.said ?? null)))
     const sure = new Promise<unknown>((go) => {
-      slow = setTimeout(() => void pocket().then((t) => t?.sure && go(t.said)), SLOW_MS)
+      slow = setTimeout(() => void pocket().then((t) => t?.sure && go(t.said)), mine ? 0 : SLOW_MS)
     })
     return await Promise.race([answer, sure])
   } finally {
     clearTimeout(slow)
+    clearTimeout(head)
     opts.signal?.removeEventListener('abort', quit)
     // телефон ответил раньше: запрос к серверу больше не нужен
     quit()

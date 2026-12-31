@@ -6,7 +6,7 @@ import { isInfinitive, isPast, startsWithVerb } from '../../infinitive'
 import { DOT, MORE, dress, goesWith, partsOf, takes, type Part } from '../../lines'
 import { urgentIn } from '../../urgent'
 import { exactTitle, readyHit, readyTitle } from './breakdown-base'
-import { VERB_FORMS, VERB_FORMS_LEAD } from './breakdown-verb-forms'
+import { infinitiveOf, infinitiveOfLead } from './base-store'
 import { lemmas } from './russian-words'
 
 /**
@@ -144,7 +144,7 @@ function finiteOf(x: string): 0 | 1 | 2 {
   if (FINITE_WORDS.has(x)) return 2
   if (!/^[а-я]{2,}$/.test(x) || isInfinitive(x) || FIRST.test(x)) return 0
   // «забыл», «мыла», «пошла» — формы, которые бывают не только глаголом: из них берём только прошедшее время
-  const form = VERB_FORMS[x] ?? (PAST.test(x) ? VERB_FORMS_LEAD[x] : undefined)
+  const form = infinitiveOf(x) ?? (PAST.test(x) ? infinitiveOfLead(x) : undefined)
   const looks = PRESENT.test(x) || isPast(x) || (form !== undefined && form !== x)
   const from = [...lemmas(x)]
   if (!from.length) return looks ? 1 : 0
@@ -234,7 +234,7 @@ function verbOf(w: string, lead: boolean): string | null {
   }
   // формы прошедшего времени и третьего лица — рассказ («просила», «пишет», «забыл»), их здесь не берём
   if (THING.test(x) || STATE.test(x) || finite(x) || PAST.test(x)) return null
-  return VERB_FORMS[x] ?? (lead ? (VERB_FORMS_LEAD[x] ?? null) : null)
+  return infinitiveOf(x) ?? (lead ? (infinitiveOfLead(x) ?? null) : null)
 }
 /** бывает и вещью: «встречу с клиентом перенести» — переносят встречу, а не встречают */
 const doubtful = (w: string) => !isInfinitive(low(w)) && [...lemmas(w)].some((l) => !isInfinitive(l))
@@ -325,7 +325,7 @@ function undone(s: string): string | null {
   const m = s.match(/^(.+?)\s+не\s+(\S+)$/i) ?? s.match(/^не\s+(\S+)\s+(.+)$/i)
   if (!m) return null
   const [obj, verb] = s.match(/^не\s/i) ? [m[2], m[1]] : [m[1], m[2]]
-  const v = VERB_FORMS[low(verb)] ?? VERB_FORMS_LEAD[low(verb)]
+  const v = infinitiveOf(low(verb)) ?? infinitiveOfLead(low(verb))
   if (!v || v === 'спать' || /(?:^|\s)(?:вс[юяеь]|весь|целый|целую|день|ночь|неделю|месяц|давно|вчера)(?=\s|$)/i.test(obj) || /^(?:ничего|всё|все|ничем|никак|никуда|ни\s)/i.test(obj) || obj.split(' ').length > 3 || obj.split(' ').some((w, k, all) => tells(all, k) || PRONOUN.test(w))) return null
   return `${v} ${obj}`
 }

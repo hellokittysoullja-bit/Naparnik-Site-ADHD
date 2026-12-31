@@ -145,6 +145,124 @@ describe('кто отвечает экрану', () => {
   })
 })
 
+describe('база уже на телефоне: первым отвечает он', () => {
+  /** что лежит в кэше воркера: адрес с версией */
+  const keep = (url: string | null) => vi.stubGlobal('caches', { match: vi.fn(async (u: string) => (u === url ? new Response('') : undefined)) })
+  const spy = (f: (u: unknown, init: RequestInit) => Promise<Response>) => {
+    const s = vi.fn(f)
+    vi.stubGlobal('fetch', s)
+    return s
+  }
+  beforeEach(() => keep('/pocket/base.js?v=1'))
+  it('знает точно — сервер не спрашиваем вовсе', async () => {
+    const net = spy(async () => json({ from: 'server' }))
+    for (const p of PATHS) {
+      const o = outcome(post(p, { task: 'Помыть посуду' }))
+      await vi.advanceTimersByTimeAsync(310)
+      expect(o).toMatchObject({ done: true, value: { from: 'phone' } })
+    }
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(net).not.toHaveBeenCalled()
+    expect(Phone.all).toHaveLength(1)
+  })
+  it('нужна нейросеть — сервер сразу за ответом телефона; отказал — ответ телефона, и спросили его один раз', async () => {
+    Phone.answers = () => ({ said: '{"from":"phone"}', sure: false })
+    const net = spy(later(1000, { from: 'server' }))
+    const o = outcome(post('/api/breakdown', {}))
+    await vi.advanceTimersByTimeAsync(290)
+    expect(net).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(20)
+    expect(net).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(o.value).toEqual({ from: 'server' })
+    spy(async () => json({}, 503))
+    const no = outcome(post('/api/breakdown', {}))
+    await vi.advanceTimersByTimeAsync(320)
+    expect(no.value).toEqual({ from: 'phone' })
+    expect(Phone.all.flatMap((p) => p.asked)).toHaveLength(2)
+  })
+  it('просыпается долго — заодно спрашиваем сервер, и ответ тот, что пришёл раньше', async () => {
+    Phone.answers = () => null
+    const slow = (ms: number) => setTimeout(() => Phone.all[0].onmessage!({ data: { id: Phone.all[0].asked.at(-1)!.id, said: '{"from":"phone"}', sure: true } }), ms)
+    let gone = 0
+    const net = spy((u, init) => (init.signal!.addEventListener('abort', () => gone++), later(900, { from: 'server' })(u, init)))
+    const server = outcome(post('/api/breakdown', {}))
+    await vi.advanceTimersByTimeAsync(390)
+    expect(net).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(20)
+    expect(net).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(900)
+    expect(server.value).toEqual({ from: 'server' })
+    const phone = outcome(post('/api/breakdown', {}))
+    await vi.advanceTimersByTimeAsync(0)
+    slow(700)
+    await vi.advanceTimersByTimeAsync(710)
+    expect(phone.value).toEqual({ from: 'phone' })
+    expect(gone).toBeGreaterThan(0)
+  })
+  it('файл не читается или поток молчит — сервер, и во второй раз не ждём и его начала', async () => {
+    Phone.answers = () => null
+    const net = spy(later(100, { from: 'server' }))
+    const broken = outcome(post('/api/estimate', {}))
+    await vi.advanceTimersByTimeAsync(10)
+    Phone.all[0].onerror!()
+    await vi.advanceTimersByTimeAsync(110)
+    expect(broken.value).toEqual({ from: 'server' })
+    const mute = outcome(post('/api/estimate', {}))
+    await vi.advanceTimersByTimeAsync(510)
+    expect(mute.value).toEqual({ from: 'server' })
+    await vi.advanceTimersByTimeAsync(1500)
+    const next = outcome(post('/api/estimate', {}))
+    await vi.advanceTimersByTimeAsync(110)
+    expect(next.value).toEqual({ from: 'server' })
+    expect(net).toHaveBeenCalledTimes(3)
+  })
+  it('на телефоне база прошлой версии, кэша нет или он закрыт — первым отвечает сервер', async () => {
+    const net = spy(async () => json({ from: 'server' }))
+    keep('/pocket/base.js?v=0')
+    expect(await post('/api/breakdown', {})).toEqual({ from: 'server' })
+    vi.stubGlobal('caches', { match: async () => Promise.reject(new DOMException('denied', 'SecurityError')) })
+    expect(await post('/api/breakdown', {})).toEqual({ from: 'server' })
+    vi.stubGlobal('caches', undefined)
+    expect(await post('/api/breakdown', {})).toEqual({ from: 'server' })
+    expect(net).toHaveBeenCalledTimes(3)
+    expect(Phone.all).toEqual([])
+  })
+  it('экран отменил — сразу ничего, и сервер не тревожим', async () => {
+    const net = spy(hang)
+    const stop = new AbortController()
+    const o = outcome(post('/api/breakdown', {}, { signal: stop.signal }))
+    await vi.advanceTimersByTimeAsync(50)
+    stop.abort()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(o).toMatchObject({ done: true, value: null })
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(net).not.toHaveBeenCalled()
+  })
+  it('срок общий: телефон думал, сервер молчит — ответ не позже обещанного', async () => {
+    Phone.answers = () => null
+    spy(hang)
+    const o = outcome(post('/api/breakdown', {}, { ms: 8000 }))
+    await vi.advanceTimersByTimeAsync(7900)
+    expect(o.done).toBe(false)
+    await vi.advanceTimersByTimeAsync(200)
+    expect(o).toMatchObject({ done: true, value: null })
+  })
+  it('курсор в поле будит базу один раз; нет её на телефоне — не будит', async () => {
+    const { wakePocket } = await import('@/lib/pocket-base')
+    keep(null)
+    await wakePocket()
+    expect(Phone.all).toEqual([])
+    keep('/pocket/base.js?v=1')
+    await wakePocket()
+    await wakePocket()
+    await vi.advanceTimersByTimeAsync(400)
+    expect(Phone.all).toHaveLength(1)
+    // лёгкий вопрос и вопрос, который разворачивает опечатки, время и опасное, — по одному разу
+    expect(Phone.all[0].asked.map((a) => a.path)).toEqual(['/api/compile', '/api/estimate'])
+  })
+})
+
 describe('поток базы', () => {
   it('ответы не путаются, поток один', async () => {
     Phone.answers = (a) => ({ said: JSON.stringify(a.body), sure: true })
