@@ -5,7 +5,7 @@ import { matcherOn, normalize } from './breakdown-match'
 import { wholeOf, type Half } from '@/lib/half'
 import { askWhat, askWhich, askWord } from './ask-what'
 import { composed, petWords, spelled, timeBox, withExtras, withRest, type Composed } from './compose'
-import { despite } from './retold'
+import { despite, pieceOf } from './retold'
 import { unwrap } from './unwrap'
 import { dangerPlan } from './breakdown-danger'
 import { lemmas } from './russian-words'
@@ -118,7 +118,7 @@ function madePlan(task: string): Composed | null {
 }
 export function knownPlan(raw: string): KnownPlan | null {
   const task = unstretch(raw)
-  const named = despite(task)
+  const named = despite(task) ?? pieceOf(task)
   const asked = named && planAs(named)
   if (asked) return { ...asked, title: ownWords(task), typo: false }
   const inside = unwrap(task)
