@@ -2,6 +2,7 @@ import { basePlan, dealOf, dealTitle, entryTitle, MAIN, TEMPLATES_FROM, type Bas
 import { baseShelf, sameWords } from './base-shelf'
 import { calibratePlan, estimateStep } from './step-time'
 import { matcherOn, normalize } from './breakdown-match'
+import { composed, type Composed } from './compose'
 import { dangerPlan } from './breakdown-danger'
 import { lemmas } from './russian-words'
 import { blankTitle, nameless } from '@/lib/break-task'
@@ -91,17 +92,25 @@ export function readyPlan(task: string) {
 export const urgentWins = (task: string, title: string) => !startsWithVerb(task) && urgentIn(task) !== null && urgentIn(title) === null
 
 export type KnownPlan = Ready & { title: string; typo: boolean; from: 'base' | 'urgent' | 'danger' }
+/** план, собранный из действия и предмета (compose.ts), — только для дела: у чувства и у слов без дела плана нет */
+function madePlan(task: string): Composed | null {
+  const made = composed(task)
+  return made && !nameless(task) && !feelingOf(task) ? made : null
+}
 export function knownPlan(task: string): KnownPlan | null {
   const what = goesOn(task)
   // «доготовить суп» узнавалось как опечатка в «сготовить суп», «доклеить обои» — как «поклеить обои», и план шёл с начала (№34)
   const found = readyPlan(task)
   const hit = found && what && !goesOn(found.title) ? null : found
-  if (hit && !urgentWins(task, hit.title)) return { ...hit.value, title: hit.title, typo: hit.typo, from: 'base' }
+  // опечатка, а конструктору все слова знакомы: «помыть кота» — не «помыть кеды». Своё название базы и туалетное — дословно
+  const made = hit && !hit.typo ? null : madePlan(task)
+  if (hit && !(made && hit.typo) && !urgentWins(task, hit.title)) return { ...hit.value, title: hit.title, typo: hit.typo, from: 'base' }
   const own = { title: ownWords(task), typo: false }
   const now = urgentPlan(task)
   if (now) return { steps: now.steps, minutes: now.minutes, ...own, from: 'urgent' }
   const danger = dangerPlan(task)
   if (danger) return { steps: danger.steps, minutes: danger.minutes, ...own, from: 'danger' }
+  if (made) return { steps: made.steps, minutes: made.minutes, ...own, from: 'base' }
   // «дописать», «доделать», «закончить» — с места остановки: «Дописать диплом» начиналось с «Выбрать тему» (30.12, №34).
   // Подробности есть («дописать раздел диплома про методику») — сначала модель: она помнит человека; без неё план тот же, по глаголу
   if (!what || what.split(' ').filter((w) => !SMALL_WORD.test(w)).length > 2 || !/^finish/.test(simpleKind(task))) return null
