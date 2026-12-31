@@ -85,7 +85,7 @@ describe('вещь или человек без действия: кот спр�
     for (const t of ['помыть дверь', 'дверь помыть', 'дверь на дачу к маме', 'хлеб и дверь', '', 'дело']) expect(w(t), t).toBeNull()
     for (const t of ['посуда', 'реферат', 'стоматолог', 'хлеб', 'налоги']) expect(answerWithoutModel({ task: t }), t).toMatchObject({ kind: 'steps', source: 'library' })
     // незнакомое настоящее слово: общий план ни о чём, а набор букв — по-прежнему «Не понял дело»
-    expect(answerWithoutModel({ task: 'Микроэкономика' })).toEqual({ kind: 'unclear', question: 'Микроэкономика… а *что* сделать? Напиши *действием*, и разломаю' })
+    expect(answerWithoutModel({ task: 'Стратосфера' })).toEqual({ kind: 'unclear', question: 'Стратосфера… а *что* сделать? Напиши *действием*, и разломаю' })
     expect(answerWithoutModel({ task: 'фывапр' })).toEqual({ kind: 'unclear' })
   })
 })

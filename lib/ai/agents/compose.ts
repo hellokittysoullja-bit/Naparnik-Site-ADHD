@@ -2,6 +2,10 @@ import { FRAMES_ANY } from './frames-any'
 import { FRAMES_HOME } from './frames-home'
 import { FRAMES_LIFE } from './frames-life'
 import { FRAMES_MORE } from './frames-more'
+import { DETAILS_NEW, FRAMES_NEW, KINDS_NEW, SAME_ACTS } from './frames-new'
+import { FRAME_BANS } from './frame-bans'
+import { CHANGES, DETAILS, KINDS, PLAIN_ADJ, SHIFT_ADJ } from './frame-details'
+import { GROUPS } from './frame-groups'
 import { isFiller } from './breakdown-match'
 import { NOUN_CLASSES, NOUN_ENDINGS, NOUN_WORDS } from './nouns-pack'
 import { lemmas } from './russian-words'
@@ -23,9 +27,33 @@ export type Composed = { steps: string[]; minutes: number[]; verb: string; noun:
 /**
  * core — то же дело короче, от полных слов к голым: «сварить яйца для салата» → «сварить яйца». Есть такое в базе — её план точнее рамки.
  * Отбрасывается только то, что дела не меняет (`aside`): «слив в мойке» — не «слив», «мастер по ногтям» — не «мастер».
- * rest — второе дело фразы, оно идёт шагом после плана первого
+ * rest — остальные дела фразы шагами, словами человека: before — без чего первое не начать («позвонить сантехнику»), after — что потом
  */
-type Core = { core?: string[]; rest?: { steps: string[]; minutes: number[] } }
+type Core = { core?: string[]; rest?: Rest }
+type Own = { step: string; minutes: number; does: readonly string[]; what: readonly string[] }
+export type Rest = { before: readonly Own[]; after: readonly Own[] }
+/** второе дело, которое в плане первого названо другими словами: «вымыть морозилку» — «протереть внутреннюю поверхность» */
+const ALREADY: Readonly<Record<string, RegExp>> = {
+  вымыть: /^(?:протереть|помыть|промыть) (?:внутр|полк|стен)/, помыть: /^(?:протереть|помыть|промыть) (?:внутр|полк|стен)/, выпотрошить: /внутренност/, потрошить: /внутренност/,
+}
+const WASHED = /^(?:помыть|вымыть|протереть|промыть|почистить)(?= |$)/
+/** план первого дела вместе с остальными. То, что в нём уже есть («выбросить старое»), вторым шагом не повторяется */
+export function withRest<P extends { steps: readonly string[]; minutes?: readonly number[] }>(plan: P, rest: Rest): P {
+  const has = (o: Own) =>
+    plan.steps.some((s) => {
+      const said = plain(s.replace(/«[^»]*»/g, ''))
+      return ALREADY[plain(o.step.split(' ')[0])]?.test(said) || ((said.match(/[а-я]+(?:ть|ти|чь)(?=[^а-я]|$)/g) ?? []).some((v) => o.does.includes(v)) && (!o.what.length || o.what.some((w) => said.includes(w))))
+    })
+  const [before, after] = [rest.before, rest.after].map((list) => list.filter((o) => !has(o)))
+  // «разморозить морозилку и помыть полки»: моют, пока она не включена
+  const off = after.length > 0 && after.every((o) => WASHED.test(plain(o.step))) && /^(?:Включить|Подключить) /.test(plan.steps[plan.steps.length - 1]) ? 1 : 0
+  const put = <T,>(first: readonly T[], own: readonly T[], last: readonly T[]) => [...first, ...own.slice(0, own.length - off), ...last, ...own.slice(own.length - off)]
+  return {
+    ...plan,
+    steps: put(before.map((o) => o.step), plan.steps, after.map((o) => o.step)),
+    ...(plan.minutes ? { minutes: put(before.map((o) => o.minutes), plan.minutes, after.map((o) => o.minutes)) } : {}),
+  }
+}
 
 // ───────────────────────────── предметы ─────────────────────────────
 type Word = { show: string; ends: readonly string[] | null }
@@ -81,6 +109,8 @@ function maskOf(word: Word, w: string): number {
   const rest = w.slice(stem.length)
   let mask = 0
   for (let i = 0; i < 12; i++) if (word.ends[i] !== '-' && plain(word.ends[i]) === rest) mask |= 1 << i
+  // «в шкафу» и «о шкафе», «на полу» и «в поле»: у предложного две формы, в словаре — одна
+  if (word.ends[5] === word.ends[2] && /у$/.test(word.ends[5]) && plain(word.ends[5]).replace(/у$/, 'е') === rest) mask |= 1 << 5
   return mask
 }
 
@@ -107,20 +137,23 @@ function nounAt(ws: readonly string[], from: number): Found | null {
 }
 
 // ───────────────────────────── рамки ─────────────────────────────
-type Row = { classes: Set<string>; not: Set<string>; words: Set<string>; any?: '*' | '-' | 'both'; steps?: string; go?: string }
+/** отбор предметов: слова, классы и группы (их классы и слова — отдельно: точное важнее общего), кроме каких слов и классов */
+type Sel = { words: Set<string>; classes: Set<string>; wide: { words: Set<string>; classes: Set<string> }; not: Set<string>; out: Set<string>; stems: string[]; any?: '*' | '-' | 'both' | '?' }
+/** near — строка годится, только если рядом стоит такое слово: «=уши + @питомец», «=бельё + из =стиралка»; preps — с каким предлогом */
+type Row = Sel & { near?: Sel & { preps: Set<string> | null }; steps?: string; go?: string; who: string; head: string }
 type Block = { head: string; text: string; rows?: Row[] }
 /** одно написание действия: слова, предлоги, которыми оно управляет предметом (пусто — без предлога), рамки */
 type Act = { words: string[]; preps: readonly string[]; block: Block; both: boolean }
 /** у этих действий предмет бывает и с предлогом, и без: «позвонить маме», «позвонить в банк» */
 const WITH: Readonly<Record<string, readonly string[]>> = {
-  сходить: ['в', 'во', 'на', 'к', 'ко'], позвонить: ['в', 'во', 'на'], написать: ['в', 'во'], отправить: ['в', 'во'], 'подать': ['на'], отвезти: ['к'], проверить: [], записать: [],
+  сходить: ['в', 'во', 'на', 'к', 'ко', 'по'], позвонить: ['в', 'во', 'на'], написать: ['в', 'во'], отправить: ['в', 'во'], 'подать': ['на'], отвезти: ['к'], проверить: [], записать: [],
 }
 let acts: { byWord: Map<string, Act[]>; heads: Map<string, Block[]>; forms: Map<string, string[]>; weak: Set<string> } | undefined
 function actions() {
   if (acts) return acts
   const byWord = new Map<string, Act[]>()
   const heads = new Map<string, Block[]>()
-  for (const text of [FRAMES_HOME, FRAMES_LIFE, FRAMES_ANY, FRAMES_MORE]) {
+  for (const text of [FRAMES_HOME, FRAMES_LIFE, FRAMES_ANY, FRAMES_MORE, FRAMES_NEW]) {
     for (const part of text.split('\n= ').slice(1)) {
       const nl = part.indexOf('\n')
       const names = [...part.slice(0, nl).matchAll(/([^,(]+)(?:\(([^)]*)\))?,?/g)].map((m) => ({ name: plain(m[1]).trim(), preps: (m[2] ?? '').split(',').map((p) => p.trim()).filter(Boolean) })).filter((x) => x.name)
@@ -135,6 +168,18 @@ function actions() {
         if (own) own.push(block)
         else heads.set(name, [block])
       }
+    }
+  }
+  // «отзвониться» — это «позвонить»: те же рамки под другим словом
+  for (const line of SAME_ACTS.split('\n')) {
+    const colon = line.indexOf(': ')
+    if (colon < 0) continue
+    const base = plain(line.slice(0, colon))
+    const known = (byWord.get(base.split(' ')[0]) ?? []).filter((a) => a.words.join(' ') === base)
+    for (const name of line.slice(colon + 2).split(',').map((x) => plain(x).trim())) {
+      const words = name.split(' ')
+      byWord.set(words[0], [...(byWord.get(words[0]) ?? []), ...known.map((a) => ({ ...a, words }))])
+      heads.set(name, [...(heads.get(name) ?? []), ...(heads.get(base) ?? [])])
     }
   }
   const forms = new Map<string, string[]>()
@@ -159,55 +204,145 @@ function namesOf(text: string): string[] {
   const at = nounAt(ws, 0)
   return at && at.to === ws.length ? at.nouns.map((n) => n.name) : [`? ${text}`]
 }
+let groupsNamed: Map<string, Sel> | undefined
+/** группа предметов по имени (frame-groups.ts); нет такой — класс с этим именем */
+function groupNamed(name: string): Sel {
+  if (!groupsNamed) {
+    groupsNamed = new Map()
+    for (const line of GROUPS.split('\n')) {
+      const colon = line.indexOf(': ')
+      if (colon > 0) groupsNamed.set(line.slice(0, colon), select(line.slice(colon + 2)))
+    }
+  }
+  return groupsNamed.get(name) ?? select(name)
+}
+/** «класс, =слово, -слово, @группа, -@группа, основа*, ?, *, -» */
+function select(text: string): Sel {
+  const sel: Sel = { words: new Set(), classes: new Set(), wide: { words: new Set(), classes: new Set() }, not: new Set(), out: new Set(), stems: [] }
+  for (const t of text.split(',').map((x) => x.trim()).filter(Boolean)) {
+    if (t === '*' || t === '-') sel.any = sel.any ? 'both' : t
+    else if (t === '?') sel.any = '?'
+    else if (t.startsWith('@')) {
+      const g = groupNamed(t.slice(1))
+      for (const from of [g, g.wide]) {
+        from.classes.forEach((c) => sel.wide.classes.add(c))
+        from.words.forEach((w) => sel.wide.words.add(w))
+      }
+    } else if (t.startsWith('-@')) {
+      const g = groupNamed(t.slice(2))
+      for (const from of [g, g.wide]) {
+        from.classes.forEach((c) => sel.out.add(c))
+        from.words.forEach((w) => sel.not.add(w))
+      }
+    } else if (t.startsWith('=')) namesOf(t.slice(1)).forEach((n) => sel.words.add(n))
+    else if (t.startsWith('-')) namesOf(t.slice(1)).forEach((n) => sel.not.add(n))
+    else if (t.endsWith('*')) sel.stems.push(plain(t.slice(0, -1)))
+    else sel.classes.add(t)
+  }
+  return sel
+}
+/** by — каким отбором смотреть: словом, классом или группой; null — любым */
+function suits(sel: Sel, noun: Noun, by: By | null = null): boolean {
+  if (sel.not.has(noun.name)) return false
+  if ((!by || by === 'word') && sel.words.has(noun.name)) return true
+  if (by === 'word' || noun.classes.some((c) => sel.out.has(c))) return false
+  return ((!by || by === 'class') && noun.classes.some((c) => sel.classes.has(c))) || ((!by || by === 'group') && (sel.any === '*' || sel.wide.words.has(noun.name) || noun.classes.some((c) => sel.wide.classes.has(c))))
+}
 const rowsOf = (block: Block): Row[] =>
   (block.rows ??= block.text.split('\n').filter((l) => l && l !== '`').map((line) => {
     const go = line.indexOf(' > ')
     const colon = line.indexOf(': ')
     const isGo = go > 0 && (colon < 0 || go < colon)
     const who = line.slice(0, isGo ? go : colon)
-    const row: Row = { classes: new Set(), not: new Set(), words: new Set() }
-    for (const t of who.split(',').map((x) => x.trim()).filter(Boolean)) {
-      if (t === '*' || t === '-') row.any = row.any ? 'both' : t
-      else if (t.startsWith('=')) namesOf(t.slice(1)).forEach((n) => row.words.add(n))
-      else if (t.startsWith('-')) namesOf(t.slice(1)).forEach((n) => row.not.add(n))
-      else row.classes.add(t)
+    const [own, beside] = who.split(' + ')
+    const row: Row = { ...select(own), who, head: block.head }
+    if (beside) {
+      const first = beside.slice(0, beside.indexOf(' '))
+      const preps = first && first.split('|').every((p) => PREPS.has(p) || /^[тдр]$/.test(p)) ? new Set(first.split('|')) : null
+      row.near = { ...detailSel(preps ? beside.slice(first.length + 1) : beside), preps }
     }
     if (isGo) row.go = plain(line.slice(go + 3).trim())
     else row.steps = line.slice(colon + 2)
     return row
   }))
 
-/** рамка действия под предмет: сверху вниз, первая подходящая; «> глагол» — рамка другого действия под тот же предмет */
-function frameFor(block: Block, noun: Noun, deep = 0): { row: Row; noun: Noun } | null {
-  for (const row of rowsOf(block)) {
-    if (row.not.has(noun.name)) continue
-    if (!row.words.has(noun.name) && !noun.classes.some((c) => row.classes.has(c))) continue
-    if (!row.go) return { row, noun }
-    if (deep > 3) return null
-    for (const next of actions().heads.get(row.go) ?? []) {
-      const got = next === block ? null : frameFor(next, noun, deep + 1)
+let bans: Map<string, Sel> | undefined
+/** пара «действие × предмет», на которой план чужой (frame-bans.ts) */
+function banned(head: string, noun: Noun): boolean {
+  if (!bans) {
+    bans = new Map()
+    for (const line of FRAME_BANS.split('\n')) {
+      const colon = line.indexOf(': ')
+      if (colon > 0) bans.set(plain(line.slice(0, colon)), select(line.slice(colon + 2)))
+    }
+  }
+  const sel = bans.get(head)
+  return !!sel && suits(sel, noun)
+}
+
+/** то же для одного из глаголов действия: «погасить/оплатить: =свет» */
+const forbidden = (act: Act, noun: Noun) => banned(act.block.head, noun) || banned(`${act.words.join(' ')}/${act.block.head}`, noun)
+
+/** строка рамки под предмет и то, что стояло рядом, если строка его ждала */
+type Fit = { row: Row; noun: Noun; by?: Group; second?: Noun }
+/** слово рядом, которого ждёт строка: «уши + @питомец» */
+function beside(near: NonNullable<Row['near']>, groups: readonly Group[]): { by: Group; second?: Noun } | null {
+  for (const x of groups) {
+    if (near.preps && !x.topic && !near.preps.has(prepOf(x)) && !(near.preps.has('т') && !x.found && prepOf(x) === 'д' && /[ое]й$/.test(x.word))) continue
+    const second = x.found?.nouns.find((n) => suits(near, n))
+    if (second || near.any === '*' || near.stems.some((s) => x.word.startsWith(s))) return { by: x, second }
+  }
+  return null
+}
+/**
+ * рамка действия под предмет: сверху вниз, первая подходящая; «> глагол» — рамка другого действия под тот же предмет. by — чем строка
+ * должна узнать предмет: соседним словом («уши + @питомец»), самим словом («=квитанция»), классом, группой. Точное важнее общего, даже
+ * если строки записаны в разных файлах
+ */
+type By = 'near' | 'word' | 'class' | 'group'
+const BY: readonly By[] = ['near', 'word', 'class', 'group']
+function frameFor(block: Block, noun: Noun, near: readonly Group[] = [], by: By | null = null, deep = 0): Fit | null {
+  if (banned(block.head, noun)) return null
+  if (!by) {
+    for (const how of BY) {
+      const got = frameFor(block, noun, near, how, deep)
       if (got) return got
     }
+    return null
+  }
+  for (const row of rowsOf(block)) {
+    if ((row.any === '*' || row.any === 'both') && !row.near) continue
+    if (!!row.near !== (by === 'near') || !suits(row, noun, row.near ? null : by)) continue
+    const side = row.near && beside(row.near, near)
+    if (row.near && !side) continue
+    if (!row.go) return { row, noun, ...side }
+    if (deep > 3) return null
+    for (const how of BY)
+      for (const next of actions().heads.get(row.go) ?? []) {
+        const got = next === block ? null : frameFor(next, noun, near, how, deep + 1)
+        if (got) return got
+      }
     return null
   }
   return null
 }
 
-/** рамка «что угодно» («*») или «без предмета» («-») */
-const anyRow = (block: Block, how: '*' | '-'): Row | undefined => rowsOf(block).find((r) => r.any === how || r.any === 'both')
+/** строка «что угодно» («*»), «незнакомое слово» («?») или «без предмета» («-») */
+const anyRow = (block: Block, how: '*' | '-' | '?', near: readonly Group[]): Row | undefined =>
+  rowsOf(block).find((r) => !(how === '*' && near.some((g) => !g.prep && g.found && g.found.mask & OBJECT && g.found.nouns.every((n) => r.not.has(n.name) || n.classes.some((c) => r.out.has(c))))) && (r.any === how || (r.any === 'both' && how !== '?') || (r.any === '*' && how === '?')) && (!r.near || beside(r.near, near)))
 
 // ───────────────────────────── слова фразы ─────────────────────────────
 const set = (s: string) => new Set(s.trim().split(/\s+/))
-const PREPS = set('в во на к ко с со у за из от до по о об обо про для без под подо над при через между ради вместо после перед передо около кроме насчет из-за изо против возле среди')
+const PREPS = set('в во на к ко с со у за из от до по о об обо про для без под подо над при через между ради вместо после перед передо около кроме насчет из-за из-под изо против возле среди')
 /** не меняют, что делать: чей, который, сколько, как */
-const LIGHT = set(`мой моя мое мои моего моей моему мою моим моих моими свой свое своя свои своего своей своему свою своим своих своими наш наша наше наши нашего нашей нашу наших нашим твой твоя твою
-  его ее их этот эта это эти этого этой эту этих этим тот та те того той ту тех весь вся всю всех всего всей каждый каждую каждое сам сама сами себе себя мне нам тебе вам ему ей им
+const LIGHT = set(`они оно она он одной одному одним одном них нее него ними туда сюда оттуда отсюда туда-сюда мой моя мое мои моего моей моему мою моим моих моими свой свое своя свои своего своей своему свою своим своих своими наш наша наше наши нашего нашей нашу наших нашим твой твоя твою
+  его ее их этот эта это эти этого этой эту этих этим тот та те того той ту тех весь вся всю всех всем всеми всего всей каждый каждую каждое сам сама сами себе себя мне нам тебе вам ему ей им
   один одна одно одну одного два две три четыре пять шесть семь восемь девять десять пару пара несколько много немного чуть-чуть побольше еще сразу срочно наконец обязательно быстро нормально спокойно
   красиво тщательно хорошо хорошенько полностью целиком самому самой вместе вдвоем бы же ли уже тоже также опять снова заново потом сначала сперва позже пожалуйста надо нужно необходимо хочу хочется
   пора можно должен должна давно скорее поскорее сейчас сегодня завтра послезавтра дома там тут здесь где-нибудь что-нибудь какой-нибудь какую-нибудь какие-нибудь какое-нибудь хоть только именно просто
   шт штук штуки раз раза кг килограмм килограмма кило литр литра литров грамм нового новую новый новое новые новых`)
 /** мера перед предметом: «пачку масла», «бутылку воды», «набор отвёрток» */
-const MEASURE = /^(?:пачк|бутылк|бутылоч|коробк|коробоч|банк|баночк|пакет|пакетик|кус|кусоч|упаковк|десят|мешок|мешоч|порци|набор|комплект|стакан|пузыр|пузыреч|рулон|тюбик|блок|ящик|кучу|гору|партию|пар|половин|остат)[а-я]{0,3}$/
+const MEASURE = /^(?:пачк|бутылк|бутылоч|коробк|коробоч|банк|баночк|пакет|пакетик|кус|кусоч|упаковк|десят|мешок|мешоч|порци|набор|комплект|стакан|пузыр|пузыреч|рулон|тюбик|блок|ящик|кучу|гору|партию|пар|половин|остат)(?:[аеиоуыя]|ой|ок|ек|ки|ка|ко|ков|ков|ку|ке|ов|ами|ями|ков)?$/
 /** глаголы, за которыми стоит само дело: «пойти купить», «успеть сдать», «не забыть позвонить», «сесть написать» */
 const LEADS = set(`пойти сходить съездить поехать дойти доехать зайти заехать заскочить сбегать прийти приехать приступить взяться приняться сесть садиться засесть встать успеть начать начинать закончить заканчивать завершить
   продолжить продолжать попробовать пробовать попытаться пытаться постараться собраться собираться решиться решить забыть заставить хотеть мочь смочь помочь выйти отправиться взять договориться попросить научиться
@@ -217,9 +352,33 @@ const CLAUSE = set('да но хотя зато чтобы чтоб потому
 /** слова с несколькими значениями: с незнакомым прилагательным или родительным рядом — это уже другой предмет */
 const RISKY = set('машина карта карточка права лист щетка доска плита ручка коробка замок ключ ключи крышка лента стекло батарея трубка свеча форма номер панель система кран язык пластинка блок касса печать модель сетка рама стойка')
 const ADJ = /(?:ый|ий|ой|ая|яя|ое|ее|ые|ие|ую|юю|ого|его|ому|ему|ым|им|ых|их|ыми|ими|ою|ею)$/
-const isAdj = (w: string) => /^лучш[аегиумйюя]+$/.test(w) || (ADJ.test(w) && [...lemmas(w)].some((l) => /(?:ый|ий|ой)$/.test(l))) || /(?:вш|ющ|ящ|ущ|ащ)(?:ий|ая|ее|ие|ую|его|ей|их|им|ем|ими|ему)(?:ся)?$/.test(w)
-/** прилагательные, с которыми слово остаётся собой */
-const SAME = /^(?:стар|нов|грязн|чист|больш|маленьк|красн|син|бел|черн|зелен|желт|розов|сер|голуб|любим|зимн|летн|осенн|весенн|мокр|сух|дорог|дешев|хорош|плох|красив|тепл|холодн|кухонн|детск|мужск|женск|важн|срочн|последн|перв|втор|втор|следующ|цел|полн|пуст|свеж|мятый|мят|рабоч|домашн|кожан|деревян|железн|пластиков|стеклян|бумажн|нужн|ненужн|лишн|сломан|разбит|порван|потерян)/
+const WHOSE = /^(?:мам|пап|бабушк|дедушк|сестрёнк|сестренк|дочк|жен|мужн|тет|дяд|тещ|кошк|соседк|друг|брат|дед|сын)(?:ин|ов|ев)(?:а|у|о|ы|ой|ым|ых|ыми|ому|ого|ый|ая|ую|ое|ые)?$/
+/** «собачьи миски», «кошачий лоток» */
+const ANIMALS = /^(?:собач|кошач|птич|кролич|хомяч|мышин|лошадин|козл?ин|заяч|телеч|овеч|коров|кур|рыб)(?:ий|ья|ье|ьи|ью|ьего|ьей|ьему|ьим|ьих|ьими|ьем)$/
+const isAdj = (w: string) => WHOSE.test(w) || /^лучш[аегиумйюя]+$/.test(w) || (ADJ.test(w) && [...lemmas(w)].some((l) => /(?:ый|ий|ой)$/.test(l))) || ANIMALS.test(w) || /(?:вш|ющ|ящ|ущ|ащ)(?:ий|ая|ее|ие|ую|его|ей|их|им|ем|ими|ему)(?:ся)?$/.test(w)
+const ADJ_END = '(?:еньк|оват|юсеньк|ущ)?(?:ый|ий|ой|ая|яя|ое|ее|ые|ие|ую|юю|ого|его|ому|ему|ым|им|ых|их|ыми|ими|ом|ем|ою|ею|ей|ья|ье|ьи|ьего|ьей|ью)?(?:ся)?$'
+const stemsOf = (list: string) => new RegExp(`^(?:${list.trim().split(/\s+/).join('|')})${ADJ_END}`)
+const PLAIN = stemsOf(PLAIN_ADJ)
+const SHIFT = stemsOf(SHIFT_ADJ)
+/** «старый», «мамин», «оторвавшийся», «wordpress»: с таким словом предмет остаётся собой */
+const isPlainAdj = (w: string) => /^[a-z][a-z0-9-]*$/.test(w) || BEFORE_NOUN.test(w) || WHOSE.test(w) || PLAIN.test(w) || /[аяиеоы]вш(?:ий|ая|ее|ие|ую|его|ей|их|им|ем|ими|ему)(?:ся)?$/.test(w)
+
+/** «свежей воды», «о втором гражданстве», «книжному клубу»: слово читается и предметом («книжный» — магазин), но за ним стоит то, какое оно */
+function adjAt(toks: readonly Tok[], ws: readonly string[], i: number, to: number): boolean {
+  const w = ws[i]
+  if (i + 1 >= to || toks[i + 1].cut || toks[i + 1].kind) return false
+  const next = nounAt(ws, i + 1)
+  if (!next) return false
+  if (/^[a-z][a-z0-9-]*$/.test(w) || BEFORE_NOUN.test(w)) return !nounAt(ws, i) || nounAt(ws, i)!.to === i + 1
+  if (!(ADJ.test(w) || /(?:[ое]м|ей)$/.test(w)) || ![...lemmas(w)].some((l) => /(?:ый|ий|ой)$/.test(l))) return false
+  const own = nounAt(ws, i)
+  if (!own) return true
+  const c = (f: Found) => (f.mask | (f.mask >> 6)) & 0x3f
+  return own.to === i + 1 && own.nouns.every((n) => /(?:ый|ий|ой|ая|ое|ее)$/.test(n.name)) && !!(c(own) & c(next))
+}
+
+/** «турбо дрожжи», «тв приставка», «гель лак»: слово не склоняется и говорит, какой предмет */
+const BEFORE_NOUN = /^(?:тв|турбо|био|эко|мини|макси|супер|смарт|онлайн|веб|фото|видео|аудио|арт|пуш|гель|лед|нано|фитнес|спа|рок|поп|айти|ит|сео|смм|пвх|дсп|мдф|смс|вип|вай-фай|вайфай|блютуз|интернет|ланч|демо|промо|авто|мото|вело|макс|плюс|про)$/
 
 type Tok = { w: string; raw: string; kind: '' | 'time' | 'light' | 'num' | 'prep'; cut: boolean }
 /** слова фразы; cut — перед словом стоит знак: дальше уже другое («бумажки на столе, там квитанции») */
@@ -232,18 +391,22 @@ function tokens(said: string): Tok[] {
     const at = m.index
     const cut = i > 0 && /[,.;:!()—–]|\s-\s|\n/.test(text.slice(end, at))
     end = at + m[0].length
-    const kind = SPAN.test(w) ? 'time' : times.some((t) => at >= t.from && at < t.to) ? 'time' : LIGHT.has(w) || (isFiller(w) && !PREPS.has(w) && w !== 'и') || isHow(w) ? 'light' : /^\d/.test(w) ? 'num' : PREPS.has(w) ? 'prep' : ''
+    const kind = SPAN.test(w) ? 'time' : times.some((t) => at >= t.from && at < t.to) ? 'time' : LIGHT.has(w) || (isFiller(w) && !PREPS.has(w) && w !== 'и') || isHow(w) ? 'light' : /^\d/.test(w) || NUMBER.test(w) ? 'num' : PREPS.has(w) ? 'prep' : ''
     return { w, raw: m[0], kind, cut }
   })
   for (let i = 1; i < out.length; i++) {
     // «нет ли штрафов» — про штрафы; «5 экземпляров», «пять штук» — сколько, а не что
     if (out[i].w === 'ли' && /^(?:нет|есть)$/.test(out[i - 1].w)) out[i - 1].kind = 'light'
+    // «с 8 мартом», «8 марта»: когда
+    if (MONTH.test(out[i].w) && !nounAt([out[i].w], 0)) out[i].kind = 'time'
     if (COUNT.test(out[i].w) && (out[i - 1].kind === 'num' || KEEP.has(out[i - 1].w) || out[i + 1]?.kind === 'num')) out[i].kind = 'num'
   }
   return out
 }
 /** «планка минуту», «погулять часик», «стоматолог втр»: сколько и когда, а не что */
-const SPAN = /^(?:минут|минуту|минуты|минутку|минутки|минуток|полминуты|часик|часок|часика|полчаса|полчасика|секунд|секунды|пн|вт|ср|чт|пт|сб|вс|втр|срд|чтв|птн|суб|вск|пон)$/
+const SPAN = /^(?:час|часа|часов|часам|минут|минуту|минуты|минутку|минутки|минуток|полминуты|часик|часок|часика|полчаса|полчасика|секунд|секунды|пн|вт|ср|чт|пт|сб|вс|втр|срд|чтв|птн|суб|вск|пон)$/
+const NUMBER = /^(?:одиннадцат|двенадцат|тринадцат|четырнадцат|пятнадцат|шестнадцат|семнадцат|восемнадцат|девятнадцат|двадцат|тридцат|сорок|пятьдесят|шестьдесят|семьдесят|восемьдесят|девяносто|сто$|ста$|двести|триста|десяток|десятка|полтора|полторы|дюжин)[а-я]{0,4}$/
+const MONTH = /^(?:январ|феврал|март|апрел|июн|июл|август|сентябр|октябр|ноябр|декабр)[а-я]{0,3}$|^ма[йяюе]$/
 const RUBLES = /^(?:р|руб|рублей|рубля|тыс|тысяч|тысячи|тыщ|тыщи|косарь|косаря|косарей|к|долларов|баксов|евро)$/
 const isMoney = (toks: readonly Tok[], ws: readonly string[], i: number) =>
   /^\d+(?:к|тыс|тыщ|р|руб|рублей)$/.test(ws[i]) || (/^\d{2,}$/.test(ws[i]) && RUBLES.test(ws[i + 1] ?? '')) || (/^\d{3,}$/.test(ws[i]) && (i + 1 === ws.length || toks[i + 1].kind === 'prep' || toks[i + 1].cut || toks[i + 1].kind === 'time'))
@@ -253,20 +416,41 @@ const MASKS: Record<string, string> = { '0': 'о', '@': 'а', '3': 'з', '6': '�
 const unmask = (text: string) =>
   text.replace(/[\p{L}\p{N}@]+/gu, (w) => (/[а-яё]/i.test(w) && /[a-z\d@]/i.test(w) && !/^\d+[а-яё]+$/i.test(w) && !/[а-яё]\d+$/i.test(w) ? w.replace(/[a-zA-Z036@]/g, (c) => MASKS[c] ?? c) : w))
 
-/** что стоит рядом с действием: предмет с предлогом или без; незнакомое слово на месте предмета — found: null */
-type Group = { prep: string | null; found: Found | null; from: number; to: number; odd: boolean; part?: boolean; of?: boolean }
+/**
+ * что стоит рядом с действием: предмет с предлогом или без; незнакомое слово на месте предмета — found: null. word — само слово, adj —
+ * прилагательные при нём, odd — среди них есть незнакомое, kin — «чьё» сразу за словом («фильтр пылесоса»: пылесос)
+ */
+type Group = { raw?: string; prep: string | null; found: Found | null; from: number; to: number; odd: boolean; word: string; adj: string[]; kin: Group[]; gen?: boolean; cap?: boolean; part?: boolean; of?: boolean; topic?: boolean }
+const SAME_PREP: Readonly<Record<string, string>> = { во: 'в', ко: 'к', со: 'с', об: 'о', обо: 'о', изо: 'из', надо: 'над', подо: 'под', передо: 'перед' }
+/** предлог подробности; без предлога — «д» (кому), «т» (чем), «р» (чьё), пусто — сам предмет действия */
+const prepOf = (x: Group): string => {
+  if (x.prep) return SAME_PREP[x.prep] ?? x.prep
+  if (x.gen) return 'р'
+  if (!x.found) return looksObject(x.word) ? '' : /(?:[ое]м|[аяы]ми|ью|[иы]м)$/.test(x.word) ? 'т' : DATIVE_LIKE.test(x.word) ? 'д' : ''
+  const { mask } = x.found
+  if (mask && !(mask & ~((1 << 5) | (1 << 11)))) return 'д'
+  if (toWhom(x.found)) return 'д'
+  return mask & OBJECT ? '' : mask & DATIVE_ONLY && x.found.nouns.some(isAlive) ? 'д' : mask & INSTRUMENTAL ? 'т' : mask & DATIVE_ONLY ? 'д' : ''
+}
+/** «младшей», «крёстной»: форма дательного совпала с родительным, а именительного и винительного нет — кому */
+const toWhom = (f: Found) => !!(f.mask & DATIVE_ONLY) && !(f.mask & 0b001001001001) && f.nouns.some(isAlive)
+const NAMED = /^(?:папк|раздел|чат|групп|канал|файл|приложени|програм|кафе|сайт|клуб|деревн|посел|улиц)/
 function groupsIn(toks: readonly Tok[], ws: readonly string[], from: number, to: number): Group[] {
   const out: Group[] = []
   let prep: string | null = null
-  let odd = false
+  let adj: string[] = []
   let start = from
+  const push = (g: Pick<Group, 'found' | 'from' | 'to' | 'word'> & Partial<Group>) => {
+    out.push({ prep, adj, odd: adj.some((w) => !isPlainAdj(w)), kin: [], cap: /^\p{Lu}\p{Ll}/u.test(toks[g.to - 1].raw) && g.to > 1, ...g })
+    prep = null
+    adj = []
+  }
   for (let i = from; i < to; ) {
     const t = toks[i]
     // «отдать Серёге 3к», «скинуть сестре 3000»: число без предмета — деньги
     if (t.kind === 'num' && isMoney(toks, ws, i)) {
       const money = nounAt(['деньги'], 0)
-      if (money) out.push({ prep, found: { ...money, mask: STRICT, to: i + 1 }, from: i, to: i + 1, odd: false })
-      prep = null
+      if (money) push({ found: { ...money, mask: STRICT, to: i + 1 }, from: i, to: i + 1, word: t.w })
       i++
       continue
     }
@@ -274,11 +458,12 @@ function groupsIn(toks: readonly Tok[], ws: readonly string[], from: number, to:
       i++
       continue
     }
-    const found = nounAt(ws, i) ?? mendNoun(ws, i)
+    const like = !t.kind && adjAt(toks, ws, i, to)
+    const found = like ? null : (nounAt(ws, i) ?? mendNoun(ws, i))
     if (t.kind === 'prep' && !(found && found.to > i + 1)) {
       prep = t.w
       start = i
-      odd = false
+      adj = []
       i++
       continue
     }
@@ -288,50 +473,89 @@ function groupsIn(toks: readonly Tok[], ws: readonly string[], from: number, to:
       while (j < to && isAdj(ws[j]) && !nounAt(ws, j)) j++
       const next = j < to ? nounAt(ws, j) : null
       if (next && next.mask & ((1 << 1) | (1 << 7)) && !(found && found.to > i + 1)) {
-        out.push({ prep, found: next, from: i, to: next.to, odd: false, part: true })
-        prep = null
+        push({ found: next, from: i, to: next.to, word: ws[j], part: true })
         i = next.to
         continue
       }
     }
+    const last = out[out.length - 1]
+    // «сохранить фото в папке Дипломы», «в чате Соседи»: за таким словом стоит название
+    if (!prep && last?.prep && last.to === i && !t.cut && NAMED.test(last.word) && (!found || found.mask & 0b1000001) && out.some((g) => !g.prep && g.found)) {
+      last.to = found ? Math.min(found.to, to) : i + 1
+      i = last.to
+      continue
+    }
     if (found) {
       // «на складе офиса», «ручка двери»: родительный сразу за словом — чьё оно, а не с чем делают
-      const last = out[out.length - 1]
-      if (!prep && last && last.to === i && !toks[i].cut && !(found.mask & ~((1 << 1) | (1 << 7))) && (last.prep || !last.found || last.found.mask & (OBJECT | INSTRUMENTAL))) {
+      // у живого винительный — это родительный: «машину брата» — чью; «записать на стрижку сына» — кого
+      const owns = last && !last.prep && last.found && !last.found.nouns.some(isAlive) && found.nouns.some(isAlive) ? (1 << 3) | (1 << 9) : 0
+      const text = last?.found?.nouns.every((n) => n.classes.some((c) => TEXTUAL.has(c))) ? (1 << 3) | (1 << 6) | (1 << 9) : 0
+      const both = !!last?.found && isFood(last.found) && isFood(found) && (last.found.mask & ((1 << 1) | (1 << 7))) !== 0
+      if (!prep && !both && last && last.to === i - adj.length && !toks[last.to].cut && found.mask & ((1 << 1) | (1 << 7)) && !(found.mask & ~((1 << 1) | (1 << 7) | owns | text)) && (last.prep || !last.found || last.found.mask & (OBJECT | INSTRUMENTAL))) {
+        last.kin.push({ prep: null, gen: true, found, from: i, to: Math.min(found.to, to), odd: adj.some((w) => !isPlainAdj(w)), word: t.w, adj, kin: [] })
         last.to = Math.min(found.to, to)
+        adj = []
         i = found.to
         continue
       }
-      out.push({ prep, found, from: prep ? start : i, to: Math.min(found.to, to), odd })
-      prep = null
-      odd = false
+      push({ found, from: prep ? start : i, to: Math.min(found.to, to), word: t.w })
       i = found.to
       continue
     }
     // «досудебную претензию», «валютную выручку»: слова нет в словаре, но по окончанию и месту это «какая»
-    if (isAdj(t.w) || (ADJ.test(t.w) && t.w.length > 5 && !lemmas(t.w).size && i + 1 < to && !toks[i + 1].cut && nounAt(ws, i + 1))) {
-      if (!SAME.test(t.w)) odd = true
+    if (like || isAdj(t.w) || (ADJ.test(t.w) && t.w.length > 5 && !lemmas(t.w).size && i + 1 < to && !toks[i + 1].cut && !!nounAt(ws, i + 1) && (!/[ое]й$/.test(t.w) || !(nounAt(ws, i + 1)!.mask & 0b1001)))) {
+      // «лоток кошачий», «люстру новую»: слово раньше своего «какой»
+      const alone = i + 1 >= to || toks[i + 1].cut || (toks[i + 1].kind !== '' && toks[i + 1].kind !== 'light') || ws[i + 1] === 'и' || isStory(ws[i + 1])
+      if (alone && !adj.length && last && last.to === i && !t.cut && last.found && !last.kin.length) {
+        const own = nounAt([t.w, ...ws.slice(last.found.to - (last.found.nouns[0]?.words.length ?? 1), last.found.to)], 0)
+        if (own && own.to > 1) last.found = { ...own, to: i + 1 }
+        else {
+          last.adj.push(t.w)
+          last.odd ||= !isPlainAdj(t.w)
+        }
+        last.to = i + 1
+        i++
+        continue
+      }
+      if (like) {
+        adj.push(t.w)
+        i++
+        continue
+      }
+      // «отнести вкусненькое», «выпить успокоительное»: «какой» без предмета — само слово и есть предмет, и мы его не знаем
+      if (alone && !isPlainAdj(t.w)) push({ found: null, from: prep ? start : i, to: i + 1, word: t.w })
+      else adj.push(t.w)
       i++
       continue
     }
-    out.push({ prep, found: null, from: i, to: i + 1, odd })
-    prep = null
-    odd = false
+    // «табель посещаемости», «парсер цен»: слова нет в словаре, но стоит оно сразу за предметом и в родительном
+    if (!prep && last && last.to === i - adj.length && !toks[last.to].cut && (last.found || last.prep) && /(?:ы|и|а|я|ов|ев|ей|ний|ого|его)$/.test(t.w) && [...lemmas(t.w)].some((l) => l !== t.w) && !isStory(t.w)) {
+      last.kin.push({ prep: null, gen: true, found: null, from: i, to: i + 1, odd: false, word: t.w, adj, kin: [] })
+      last.to = i + 1
+      adj = []
+      i++
+      continue
+    }
+    push({ found: null, from: prep ? start : i, to: i + 1, word: t.w })
     i++
   }
+  for (const g of out) g.raw = toks.slice(g.from, g.to).filter((t) => t.kind !== 'time').map((t) => t.raw).join(' ')
   return out
 }
 
 /** именительный, винительный или родительный: то, с чем делают. «Маме» и «тряпкой» — кому и чем */
+const isFood = (f: Found) => f.nouns.every((n) => n.classes.some((c) => FOOD.has(c)))
+/** «слова песни», «тема урока», «план статьи»: за этими словами родительный — о чём они */
+const TEXTUAL = set('наизусть инфа код рабдок план контент файлы')
 const OBJECT = 0b001011001011
 /** винительный и родительный: точно предмет действия */
 const STRICT = 0b001010001010
 const DATIVE_ONLY = 0b000100000100
 const INSTRUMENTAL = 0b010000010000
-const HOW = set(`изнутри снаружи внутри сверху снизу вручную вовремя заранее скопом наизусть насухо онлайн назад обратно домой вперед впервые вокруг рядом мимо насовсем навсегда нахуй нафиг наконец-то вдвоем втроем
-  вчетвером побыстрее поскорей почаще потише получше никак кое-как как-нибудь чего-нибудь кого-нибудь куда-нибудь там-то вдруг вслух взаймы напрокат насквозь наугад впрок впритык вдоль поперек набело начисто дотла вдребезги чето чо шо хз ли ли-бо че`)
+const HOW = set(`повыше пониже побольше поменьше подальше поближе подешевле подороже получше похуже подлиннее покороче потеплее попроще поуже пошире изнутри снаружи внутри сверху снизу вручную вовремя заранее скопом наизусть насухо онлайн назад обратно домой вперед впервые вокруг рядом мимо насовсем навсегда нахуй нафиг наконец-то вдвоем втроем
+  вчетвером побыстрее поскорей почаще потише получше никак кое-как как-нибудь чего-нибудь кого-нибудь куда-нибудь там-то вдруг вслух взаймы напрокат насквозь наугад впрок впритык вдоль поперек набело начисто дотла вдребезги натощак всухую вживую заживо понемногу потихоньку помаленьку по-быстрому по-тихому по-человечески по-хорошему по-новой чето чо шо хз ли ли-бо че`)
 /** «аккуратно», «отдельно», «изнутри» — как, а не что */
-const isHow = (w: string) => HOW.has(w) || (/[^аеиоу]о$/.test(w) && w.length > 5 && !nounAt([w], 0) && (lemmas(w.slice(0, -1) + 'ый').size > 0 || lemmas(w.slice(0, -1) + 'ий').size > 0))
+const isHow = (w: string) => HOW.has(w) || (/^по[а-я]{3,}(?:ее|ей|ше|же|че|ле)$/.test(w) && lemmas(w.slice(2)).size > 0 && !nounAt([w], 0)) || (/[^аеиоу]о$/.test(w) && w.length > 4 && !nounAt([w], 0) && (lemmas(w.slice(0, -1) + 'ый').size > 0 || lemmas(w.slice(0, -1) + 'ой').size > 0 || lemmas(w.slice(0, -1) + 'ий').size > 0))
 /** незнакомое слово похоже на предмет действия, а не на «кому» и «чем» */
 function looksObject(w: string): boolean {
   if (/^\d/.test(w) || w.length < 2 || /(?:ть|ти|чь)(?:ся|сь)?$/.test(w) || isHow(w)) return false
@@ -342,13 +566,23 @@ function looksObject(w: string): boolean {
   if (/[ую]$/.test(w)) return !base.length || base.some((l) => /[ая]$/.test(l))
   return true
 }
+const INFINITIVE = /(?:ть|ти|чь)(?:ся|сь)?$/
+/** «лежит», «истекает», «хожу», «обещала»: рассказ о деле, а не его часть */
+const isStory = (w: string) => !INFINITIVE.test(w) && !nounAt([w], 0) && !isAdj(w) && !PREPS.has(w) && w.length > 2 && (isPast(w) || IRREGULAR.test(w) || isShort(w) || /[еиуюая]тся$/.test(w) || BROKEN.test(w) || WORKS.test(w) || [...lemmas(w)].some((l) => INFINITIVE.test(l)))
+/** «оброс», «засох», «принёс»: прошедшее без «л» */
+const IRREGULAR = /^(?:об|о|за|вы|от|под|пере|при|у|про|с|на|по|до|раз|рас|из|ис|вз)*(?:рос|нес|вез|лез|мерз|сох|мок|кис|тух|дох|пух|гиб|чез|слеп|вык|дрог|тек|жег|лег|мог|пек|сек)(?:л[аио])?$/
+/** «экран разбит», «дома накурено», «ножка сломана»: краткое причастие — рассказ, почему */
+const SHORT_PAST = /(?:[аяеё]н|[аияеоу]т|ован|еван)[аоы]?$/
+const isShort = (w: string) => SHORT_PAST.test(w) && w.length > 5 && !nounAt([w], 0) && [...lemmas(w)].some((l) => /(?:нный|тый)$/.test(l) || INFINITIVE.test(l)) && !lemmas(w).has(w)
 const isGerund = (w: string) => /(?:ав|ив|ев|ыв|вши|вшись|ясь)$/.test(w) && !lemmas(w).size
 const DATIVE_LIKE = /(?:е|у|ю|ам|ям|ому|ему|ой|ей)$/
 /** остаются в словах человека, хотя плана не меняют: сколько и какой */
 const KEEP = set('один одна одно одну два две три четыре пять шесть семь восемь девять десять пару несколько много нового новую новый новое новые новых весь вся всю все всех')
+/** предмет словами человека и где он стоит во фразе: [from, to) */
+type Said = { text: string; from: number; to: number }
 /** предмет словами человека, как написан: «Протереть старый комод», «Собрать соль и реагенты» */
-function spoken(toks: readonly Tok[], ws: readonly string[], from: number, to: number): string | null {
-  const out: string[] = []
+function spokenAt(toks: readonly Tok[], ws: readonly string[], from: number, to: number): Said | null {
+  const out: { raw: string; i: number; noun?: Found; adj?: true }[] = []
   let head = false
   let solid = 0
   for (let i = from; i < to; i++) {
@@ -361,13 +595,13 @@ function spoken(toks: readonly Tok[], ws: readonly string[], from: number, to: n
     }
     if (t.kind === 'time' || t.kind === 'light') {
       if (t.kind === 'time' && out.length) break
-      if (KEEP.has(t.w)) out.push(t.raw)
+      if (KEEP.has(t.w)) out.push({ raw: t.raw, i })
       continue
     }
     if (t.w === 'и') {
       const next = i + 1 < to ? nounAt(ws, i + 1) : null
       if (head && i + 1 < to && (next ? next.mask & OBJECT : looksObject(ws[i + 1])) && !toks[i + 1].kind) {
-        out.push(t.raw)
+        out.push({ raw: t.raw, i })
         continue
       }
       break
@@ -387,24 +621,45 @@ function spoken(toks: readonly Tok[], ws: readonly string[], from: number, to: n
       }
       if (head && !object) break
       // за предметом — только чей он: «стенки аквариума», «кубик Рубика»
-      if (head && toks[i - 1].w !== 'и' && !(noun ? noun.mask & STRICT : [...lemmas(t.w)].some((l) => l !== t.w) || /^\p{Lu}/u.test(t.raw))) break
+      const own = !head || toks[i - 1].w === 'и'
+      if (!own && !(noun ? noun.mask & STRICT : [...lemmas(t.w)].some((l) => l !== t.w) || /^\p{Lu}/u.test(t.raw))) break
       head = true
       const end = noun ? Math.min(noun.to, to) : i + 1
-      for (; i < end; i++) out.push(toks[i].raw)
-      i--
+      out.push({ raw: toks.slice(i, end).map((x) => x.raw).join(' '), i, noun: own ? (noun ?? undefined) : undefined })
+      i = end - 1
       solid = out.length
       continue
     }
-    out.push(t.raw)
+    out.push({ raw: t.raw, i, adj: t.kind === 'num' ? undefined : true })
   }
   // «кусты скошенной травой»: прилагательное без своего слова — уже не предмет
   out.length = solid
-  if (!head || out.length > 6 || out.some((w) => /\d\p{L}|\p{L}\d/u.test(w) && !/^\d+\p{L}{1,2}$/u.test(w))) return null
-  const text = out.join(' ')
+  if (!head || out.length > 6 || out.some(({ raw: w }) => /\d\p{L}|\p{L}\d/u.test(w) && !/^\d+\p{L}{1,2}$/u.test(w))) return null
+  const last = out[out.length - 1]
+  const said = { from: out[0].i, to: Math.max(last.noun?.to ?? 0, last.i + last.raw.split(' ').length) }
+  const text = asObject(out, ws)
   // «Очки протереть»: заглавная была началом фразы, а не именем
-  return /^\p{Lu}[^\p{Lu}]*$/u.test(out[0]) && toks[0].raw === out[0] ? text.charAt(0).toLowerCase() + text.slice(1) : text === text.toUpperCase() && text.length > 5 ? text.toLowerCase() : text
+  return { ...said, text: /^\p{Lu}[^\p{Lu}]*$/u.test(out[0].raw) && out[0].i === 0 ? text.charAt(0).toLowerCase() + text.slice(1) : text === text.toUpperCase() && text.length > 5 ? text.toLowerCase() : text }
 }
-const LIVING = new Set(['собака', 'кошка', 'грызун', 'кролик', 'птица', 'рыбки', 'рептилия', 'скот', 'ребёнок', 'родные', 'друг', 'коллега', 'имя', 'врач', 'ветеринар', 'специалист', 'попутчик', 'вредители'])
+/** «азбука», «скринов» → «азбуку», «скрины»: в шаге предмет стоит после действия. «5 писем» и «купить молока» — как сказано */
+function asObject(out: readonly { raw: string; i: number; noun?: Found; adj?: true }[], ws: readonly string[]): string {
+  const counted = out.some((w) => /^\d/.test(w.raw) || KEEP.has(plain(w.raw)))
+  const words = out.map((w) => w.raw)
+  out.forEach((w, k) => {
+    const mask = w.noun?.mask ?? (/^[а-яё]+[ая]$/.test(w.raw) && !w.adj && k === out.findIndex((x) => !x.adj) && lemmas(ws[w.i]).has(ws[w.i]) ? 1 : 0)
+    if (!mask || mask & ((1 << 3) | (1 << 9)) || counted) return
+    const many = !(mask & 0x3f)
+    const noun = w.noun?.nouns[0]
+    if (noun && mask & 0b10 && noun.classes.some((c) => PART_OF.has(c))) return
+    const form = noun ? formOf(noun, many ? 9 : 3) : w.raw.replace(/а$/, 'у').replace(/я$/, 'ю')
+    if (!form || (noun && noun.words.length !== w.raw.split(' ').length)) return
+    words[k] = form
+    for (let j = k - 1; j >= 0 && out[j].adj; j--)
+      words[j] = many ? words[j].replace(/ых$/, 'ые').replace(/их$/, 'ие') : words[j].replace(/ая$/, 'ую').replace(/яя$/, 'юю')
+  })
+  return words.join(' ')
+}
+const LIVING = new Set(['собака', 'зверь', 'кошка', 'грызун', 'кролик', 'птица', 'рыбки', 'рептилия', 'скот', 'ребёнок', 'родные', 'друг', 'коллега', 'имя', 'врач', 'ветеринар', 'специалист', 'попутчик', 'вредители'])
 const isAlive = (n: Noun) => n.classes.some((c) => LIVING.has(c))
 
 /** падежи по порядку: какой форме верить, если слово читается несколькими */
@@ -418,9 +673,10 @@ const pluralOf = (g: Group): boolean => {
   const mask = g.found!.mask
   if (g.of) return !(mask & (1 << 1))
   // «купить хлеба», «пачку масла»: часть чего-то, а не несколько
-  if (mask & (1 << 1) && (g.part || (!g.prep && g.found!.nouns.some((n) => n.classes.some((c) => PART_OF.has(c)) && !/^яйц/.test(n.name))))) return false
+  if (mask & (1 << 1) && (g.part || (!g.prep && g.found!.nouns.some((n) => MASS.test(n.name) || (n.classes.some((c) => PART_OF.has(c)) && !/^яйц/.test(n.name)))))) return false
   return ((ORDER[g.prep ?? ''] ?? ORDER['']).find((f) => mask & (1 << f)) ?? (mask & 0x3f ? 0 : 6)) > 5
 }
+const MASS = /^(?:картошк|морков|свекл|свёкл|капуст|редиск|клубник|малин|смородин|петрушк|черник|голубик|брусник|клюкв|земляник|кукуруз|фасол|зелен)/
 const PART_OF = new Set(['продукт', 'мясо', 'алкоголь', 'корм', 'химия', 'суп', 'каша'])
 
 // ───────────────────────────── вставка слов ─────────────────────────────
@@ -434,7 +690,7 @@ const NAMES = /(?<![\p{L}-])(?:москв|питер|турци|египет|е�
 /** как слово стоит в плане: имена и сокращения — как их пишут */
 function shown(text: string, noun: Noun): string {
   const t = noun.classes.includes('имя') ? text.charAt(0).toUpperCase() + text.slice(1) : text
-  return t.replace(UPPER, (m) => m.toUpperCase()).replace(NAMES, (m) => m.charAt(0).toUpperCase() + m.slice(1))
+  return t.replace(/ на зиму$/, '').replace(UPPER, (m) => m.toUpperCase()).replace(NAMES, (m) => m.charAt(0).toUpperCase() + m.slice(1))
 }
 /** «на почту», «в банк», «к терапевту»: на — у этих слов */
 const ON = /^(?:детская площадка|площадка|веранда|горка|соревнования|прогулка|подготовка|подготовительн|факультатив|электив|мойка|автомойка|биржа|техосмотр|сто$|то$|азс$|авторынок|барахолка|парковка|почта|рынок|ярмарка|каток|пляж|стадион|дача|дачу|выставка|концерт|экскурсия|рыбалка|охота|море|озеро|река|речка|набережная|фестиваль|матч|спектакль|балет|опера|стендап|пикник|шашлыки|батуты|аттракционы|кладбище|могила|могилка|йога|тренировка|пробежка|футбол|волейбол|баскетбол|теннис|бокс|танцы|пилатес|растяжка|стретчинг|кроссфит|фитнес|лыжи|плавание|курсы|секция|урок|работа|вокзал|служба|квест|хоккей|коньки|ролики|самбо|айкидо|карате|дзюдо|бадминтон|зумба|фермерский рынок|заправка|могила|маникюр|педикюр|стрижка|массаж|мастер-класс|день рождения|свадьба|вечеринка|корпоратив|праздник|участок|конный спорт|верховая езда|аквааэробика|скалодром|ипподром|склад)/
@@ -452,23 +708,31 @@ function whereTo(noun: Noun, plural: boolean, group: Group): string {
   return `${prep === 'в' && noun.name.startsWith('двор') ? 'во' : prep} ${form(3)}`
 }
 
-function fill(steps: string, noun: Noun, plural: boolean, group: Group, also: readonly { noun: Noun; plural: boolean; group: Group }[] = []): { steps: string[]; minutes: number[] } | null {
+type Shown = { noun: Noun; plural: boolean; group: Group }
+/** words — предмет словами человека для {слова}; second — слово рядом, которого ждала строка («+»), для {2и} {2р} {2д} {2в} {2т} {2п} */
+function fill(steps: string, noun: Noun, plural: boolean, group: Group, also: readonly Shown[] = [], words: string | null = null, second?: Shown): { steps: string[]; minutes: number[]; name: string } | null {
   const all = [{ noun, plural, group }, ...also]
   const g = also.length || plural || noun.gender === 'p' ? 3 : noun.gender === 'f' ? 1 : noun.gender === 'n' ? 2 : 0
   let whole = true
   const put = (name: string): string => {
     if (name.includes('|')) return name.split('|')[g] ?? ''
     if (name in PRONOUN) return PRONOUN[name][g]
-    const own = all.map((x) => {
+    if (name === 'слова') return words?.replace(/ на зиму$/, '') ?? put('в')
+    if (name.startsWith('2') && !second) {
+      whole = false
+      return ''
+    }
+    const own = (name.startsWith('2') ? [second!] : all).map((x) => {
       const many = x.plural || x.noun.gender === 'p'
       if (name === 'куда') return whereTo(x.noun, many, x.group)
-      const f = formOf(x.noun, CASE[name] + (many ? 6 : 0))
+      const f = formOf(x.noun, CASE[name.replace('2', '')] + (many ? 6 : 0))
       if (f === null) whole = false
       return shown(f ?? '', x.noun)
     })
     return own.length < 2 ? own[0] : `${own.slice(0, -1).join(', ')} и ${own[own.length - 1]}`
   }
-  const out = { steps: [] as string[], minutes: [] as number[] }
+  const out = { steps: [] as string[], minutes: [] as number[], name: put('в') }
+  whole = true
   for (const s of steps.split(';')) {
     const m = s.trim().match(/^(.*?) (\d+)$/)
     if (!m) return null
@@ -519,13 +783,17 @@ function near(a: string, b: string): boolean {
 let verbList: Map<string, string[]> | undefined
 /** «помытся», «пасадить», «забранировать» — действие с одной ошибкой; настоящее слово не трогаем */
 function mendVerb(w: string): string | null {
+  return mendVerbs(w)[0] ?? null
+}
+function mendVerbs(w: string): string[] {
   const { byWord } = actions()
   // «зделать», «здать» — самая частая ошибка
   const sz = /^з[бвгджзклмнпрстфхцчшщ]/.test(w) ? 'с' + w.slice(1) : /^с[бгджз]/.test(w) ? 'з' + w.slice(1) : null
-  if (sz && byWord.has(sz)) return sz
+  const whole = sz && w.length > 5 ? [`за${w.slice(1)}`, `со${w.slice(1)}`].filter((v) => v[0] === w[0] && byWord.has(v)) : []
+  if (sz && byWord.has(sz)) return [...whole, sz]
   const soft = /тся$/.test(w) ? w.replace(/тся$/, 'ться') : /[аияеуы]т$/.test(w) ? w + 'ь' : null
-  if (soft && byWord.has(soft)) return soft
-  if (w.length < 6 || !/(?:т|ть|ти|чь|тся|ться|тьс|тс)$/.test(w) || lemmas(w).size) return null
+  if (soft && byWord.has(soft)) return [soft]
+  if (w.length < 6 || !/(?:т|ть|ти|чь|тся|ться|тьс|тс)$/.test(w) || lemmas(w).size) return []
   if (!verbList) {
     verbList = new Map()
     for (const v of byWord.keys()) {
@@ -535,7 +803,7 @@ function mendVerb(w: string): string | null {
     }
   }
   const hits = (verbList.get(w[0]) ?? []).filter((v) => near(v, w))
-  return hits.length === 1 ? hits[0] : null
+  return hits.length === 1 ? hits : []
 }
 /** предмет с одной ошибкой: «сабаку», «холодилник». Слово, которое есть в русском словаре, — не ошибка */
 const mended = new Map<string, Found | null>()
@@ -581,8 +849,7 @@ function actsAt(ws: readonly string[], i: number): Verb[] {
   const w = ws[i]
   let verbs = byWord.has(w) ? [w, ...(forms.get(w) ?? [])] : (forms.get(w) ?? (SHORT[w] ? [SHORT[w]] : []))
   if (!verbs.length) {
-    const right = mendVerb(w)
-    if (right) verbs = [right]
+    verbs = mendVerbs(w)
   }
   for (const v of verbs) {
     for (const act of byWord.get(v) ?? []) {
@@ -601,21 +868,172 @@ function actsAt(ws: readonly string[], i: number): Verb[] {
   return out.filter((v) => v.to - v.from === long)
 }
 
-function planFor(act: Act, groups: readonly Group[], first: number, ws: readonly string[]): Composed | null {
+// ── подробности: каждое смысловое слово фразы должно быть учтено планом
+type Detail = { preps: string[]; sel: Sel; when?: Sel }
+/** слово без знака, которое не класс предметов («тц», «кашпо», «авито»), — само слово фразы */
+function detailSel(text: string): Sel {
+  const sel = select(text)
+  const known = new Set(NOUN_CLASSES.split(' '))
+  for (const c of sel.classes)
+    if (!known.has(c)) {
+      sel.classes.delete(c)
+      sel.stems.push(plain(c))
+    }
+  return sel
+}
+let details: { all: Detail[]; of: Map<string, Detail[]>; kind: Map<string, string> } | undefined
+function detailTable() {
+  if (details) return details
+  const kind = new Map<string, string>()
+  for (const line of (KINDS + KINDS_NEW).trim().split('\n')) for (const head of line.slice(line.indexOf(':') + 1).split(',')) if (!kind.has(plain(head.trim()))) kind.set(plain(head.trim()), line.slice(0, line.indexOf(':')))
+  const all: Detail[] = []
+  const of = new Map<string, Detail[]>()
+  for (const line of (DETAILS + DETAILS_NEW).trim().split('\n')) {
+    const [who, preps, what, when] = line.split(/\s*\|\s*/)
+    const d: Detail = { preps: preps.trim() ? preps.split(' ') : [''], sel: detailSel(what), when: when ? select(when) : undefined }
+    if (who === 'всё') all.push(d)
+    else for (const k of who.split(', ')) of.set(k, [...(of.get(k) ?? []), d])
+  }
+  return (details = { all, of, kind })
+}
+const kindOf = (head: string) => detailTable().kind.get(head) ?? ''
+/** подробность, с которой план остаётся верным: кому, с кем, для чего, где — по роду действия (frame-details.ts) */
+function fits(head: string, x: Group, object: Noun | null, next = false): boolean {
+  const { all, of } = detailTable()
+  if (/^\d/.test(x.word) || NEUTRAL.test(x.word) || (!x.prep && !x.found && IDLE.test(x.word))) return true
+  const p = prepOf(x) || (x.found?.nouns.some(isAlive) || (!x.found && x.cap) ? 'кого' : '')
+  // «изолентой», «машинкой»: и «кому», и «чем» — слова в словаре нет, верим обоим
+  const orWith = p === 'д' && !x.found && /[ое]й$/.test(x.word)
+  /** слова нет ни у нас, ни в словаре русского языка (город, марка, кличка) — или написано с заглавной */
+  const strange = !x.found && (!!x.cap || !lemmas(x.word).size || p === 'д')
+  const mask = x.found?.mask ?? 0
+  // «под раковиной», «над плитой» — где: творительный, а не предложный
+  const where = /^(?:под|над|за|перед|между)$/.test(p)
+    ? x.found ? !!(mask & INSTRUMENTAL) : /(?:[ое][мй]|[аяы]ми|ью|[иы]м)$/.test(x.word)
+    : x.found ? !!(mask & ((1 << 5) | (1 << 11))) : /(?:е|и|у|ю|ах|ях|ом|ем|ой|ей|ых|их)$/.test(x.word)
+  const to = !x.found || !!(mask & ((1 << 3) | (1 << 9)))
+  for (const d of [...all, ...(of.get(kindOf(head)) ?? []), ...(of.get(head) ?? [])]) {
+    if (!d.preps.some((q) => q === p || (orWith && q === 'т') || (q === `${p}5` && where) || (q === `${p}3` && to))) continue
+    if (d.when && !(object && suits(d.when, object))) continue
+    if (d.sel.any === '*' || (d.sel.any === '?' && strange) || x.found?.nouns.some((n) => suits(d.sel, n)) || d.sel.stems.some((s) => x.word.startsWith(s))) return true
+  }
+  // «колонку Алису», «кошку Мурку»: имя сразу за предметом
+  if (next && !x.prep && (strange || x.found?.nouns.some((n) => n.classes.includes('имя')))) return true
+  // «на Садовой», «по Ленинградской»: улица
+  if (/^(?:на|по|в|с)$/.test(p) && !x.found && /(?:ской|цкой|ском|овой|евой|ной)$/.test(x.word) && isAdj(x.word)) return true
+  // «для Ашота», «с Гюльчатай»: имя, которого нет в словаре
+  return !x.found && !!x.cap && /^(?:для|с|у|к|д|от|за|вместо|про|о|р)$/.test(p)
+}
+/** прилагательное при самом предмете: в покупке и в документе оно уточняет, в остальных делах незнакомое меняет дело */
+function plainFor(head: string, w: string, object: Noun | null): boolean {
+  if (isPlainAdj(w)) return true
+  if (ANIMALS.test(w)) return kindOf(head) !== 'купля'
+  return !(object && RISKY.has(object.name)) && !SHIFT.test(w)
+}
+/** после этих слов рассказ не важен: лежит, ждёт, надоело */
+const IDLE = /^(?:леж|сто[ия]|вис|жд|истека|заканчив|законч|кончи|конча|обеща|прос(?:ил|ит|ят)|надоел|хож|ход|хоте|забы|забыв|приед|приез|прид|прихо|прид|попрос|есть$|буд|был|стал|скоп|накоп|зарос|загряз|гряз|запыл)/
+const NEUTRAL = /^(?:очеред|срок|дедлайн|день|вечер|утр|ноч|раз$|пор[аы]|то$|черт|блин|пиздец|капец|жест|жесть|треш|кошмар|ужас|список|лол$|кек$|ип$|ооо$|ао$|№)/
+/** деталь, а не целая вещь: чья она и где стоит — меняет, как с ней быть («фильтр» пылесоса, кофемашины и аквариума) */
+const PART = set(`фильтр решётка стекло дверца крышка ручка полка лампочка замок кнопка шланг панель колесо колёса ножка ножки уплотнитель клапан прокладка сетка ремень петля петли корпус контейнер поддон насадка щётка
+  датчик плата разъём кабель провод провода уголок край швы шов`)
+/** «в ателье», «в прачечной», «в канве», «по-корейски», «в горшок»: с ними дело делают иначе (frame-details.ts, CHANGES) */
+function changes(head: string, x: Group): boolean {
+  const p = prepOf(x)
+  if (p === 'по' && kindOf(head) === 'кухня' && /[сц]ки$/.test(x.word)) return true
+  for (const d of changeTable()) {
+    if (!d.who.has(kindOf(head)) && !d.who.has(head)) continue
+    if (!d.preps.includes(p)) continue
+    if (x.found?.nouns.some((n) => suits(d.sel, n)) || d.sel.stems.some((s) => x.word.startsWith(s))) return true
+  }
+  return false
+}
+let changeList: { who: Set<string>; preps: string[]; sel: Sel }[] | undefined
+const changeTable = () =>
+  (changeList ??= CHANGES.trim().split('\n').map((line) => {
+    const [who, preps, what] = line.split(/\s*\|\s*/)
+    return { who: new Set(who.split(', ')), preps: preps.split(' '), sel: detailSel(what) }
+  }))
+/** подробность, которой нет в списках, но дело с ней то же: «паутину в углах», «суп с имбирём», «посылку курьером». Предмет без предлога — не подробность, а ещё одно дело */
+function mild(head: string, x: Group, object: Noun | null, sure = false): boolean {
+  const p = prepOf(x)
+  if (!p || changes(head, x)) return false
+  const kind = kindOf(head)
+  const thing = kind === 'уход' || kind === 'ремонт'
+  if (object && (RISKY.has(object.name) || (thing && !sure && PART.has(object.name)))) return false
+  if (x.found?.nouns.some(isAlive) && x.found.nouns.some((n) => n.classes.some((c) => PETS.has(c) || c === 'зверь'))) return p !== 'д' && p !== 'р' && p !== 'у'
+  if (p === 'р') return !!x.found || (!thing && lemmas(x.word).size > 0)
+  if (p === 'т') return !thing || !x.found
+  return true
+}
+/** слово фразы, которого план не учёл; всё учтено — null. shown — предметы плана, seen — слова человека, стоящие в шагах */
+function unsaid(head: string, object: Noun | null, groups: readonly Group[], shown: readonly Group[], seen: Said | null, more: Group[] = []): string | null {
+  let prev: Group | undefined
+  let fine = false
+  /** строка с «+» уже знает, чья это деталь */
+  const sure = shown.length > 1
+  for (const g of groups) {
+    const own = shown.includes(g)
+    if (g.topic && !own) continue
+    const inside = !!seen && g.from >= seen.from && g.to <= seen.to
+    // «до приезда из роддома», «на собрание жильцов»: слово при том, что уже учтено
+    const tied: boolean = fine && !own && !!prev?.prep && prev.to === g.from && (g.prep ? !!prev.found?.nouns.some((n) => n.classes.includes('событие') || n.classes.includes('поездка')) || /^(?:приезд|отъезд|выход|приход|возвращен)/.test(prev.word) : !!g.found && !!(g.found.mask & ((1 << 1) | (1 << 7))))
+    if (!own && !inside && changes(head, g)) return `${g.prep ?? ''} ${g.word}`.trim()
+    fine = inside || own || tied || fits(head, g, object, shown.includes(prev!) || (!!seen && !!prev && prev.to === seen.to))
+    if (!fine) {
+      if (!mild(head, g, object, sure)) return `${g.prep ?? ''} ${g.word}`.trim()
+      fine = true
+      more.push(g)
+    }
+    prev = g
+    if (!own || inside) continue
+    if (!g.part) for (const w of g.adj) if (!plainFor(head, w, object)) return w
+    for (const k of g.kin) if (!shown.includes(k) && !fits(head, k, object) && !mild(head, k, object, sure)) return k.word
+  }
+  return null
+}
+
+const manyOf = (x: Group, n: Noun) => !(!(pluralOf(x) && n.words.some((w) => !w.ends || w.ends[6] !== '-')) && n.words.every((w) => !w.ends || w.ends[0] !== '-'))
+/** все слова рядом с предметом, среди них и «чьё»: «уши спаниеля» — спаниель */
+const around = (groups: readonly Group[], g: Group): Group[] => [...groups.filter((x) => x !== g), ...groups.flatMap((x) => x.kin)]
+function planFor(act: Act, groups: readonly Group[], first: number, ws: readonly string[], by: By | null = null, words: Said | null = null, extra: readonly Group[] = []): Composed | null {
   const g = groups[first]
-  const noun = pick(act.block, g)
-  if (!noun) return null
-  const many = (x: Group, n: Noun) => !(!(pluralOf(x) && n.words.some((w) => !w.ends || w.ends[6] !== '-')) && n.words.every((w) => !w.ends || w.ends[0] !== '-'))
-  const also: { noun: Noun; plural: boolean; group: Group }[] = []
+  const near = around(extra.length ? [...extra, ...groups] : groups, g)
+  const noun = pick(act.block, g, near, by)
+  if (!noun || forbidden(act, noun.noun)) return null
+  const also: Shown[] = []
   for (let i = first + 1; i < groups.length && also.length < 5; i++) {
     const x = groups[i]
-    const p = (!x.prep || x.prep === g.prep) && x.found && cases(x) & cases(g) && (ws[x.from - 1] === 'и' || (!g.prep && x.from === groups[i - 1].to && x.found.mask & OBJECT)) ? pick(act.block, x) : null
-    if (!p || p.row !== noun.row || p.noun === noun.noun) break
-    also.push({ noun: p.noun, plural: many(x, p.noun), group: x })
+    const p = (!x.prep || x.prep === g.prep) && x.found && (cases(x) & cases(g) || (isFood(x.found) && isFood(g.found!))) && (ws[x.from - 1] === 'и' || (!g.prep && x.from === groups[i - 1].to && x.found.mask & OBJECT)) ? sameRow(act.block, noun.row, x) : null
+    if (!p || p === noun.noun) break
+    also.push({ noun: p, plural: manyOf(x, p), group: x })
   }
-  const filled = fill(noun.row.steps!, noun.noun, many(g, noun.noun), g, also)
+  const side = noun.by
+  const said = noun.row.steps!.includes('{слова}') ? words : null
+  const more: Group[] = []
+  const lost = unsaid(act.block.head, noun.noun, [...extra, ...groups], [g, ...also.map((x) => x.group), ...(side ? [side] : [])], said, more)
+  if (lost) return no(`не учтено: ${lost}`)
+  const second = side && noun.second ? { noun: noun.second, plural: manyOf(side, noun.second), group: side } : undefined
+  const full = fill(noun.row.steps!, noun.noun, manyOf(g, noun.noun), g, also, said?.text, second)
+  const filled = full && { steps: g.prep ? full.steps : addTo(full.steps, act.block, said ? said.text : full.name, more.filter((x) => groups.includes(x) && x.from >= g.from)), minutes: full.minutes }
+  if (filled) via.push(`${noun.row.head} | ${noun.row.who}`)
   const verb = act.words.join(' ')
-  return filled && { ...filled, verb, noun: noun.noun.name, core: coresOf(act, groups, g, ws, noun.noun) }
+  // строка с «+» написана ровно для этих двух слов — точнее готового плана про одно из них
+  return filled && { ...filled, verb, noun: noun.noun.name, core: side ? undefined : coresOf(act, groups, g, ws, noun.noun) }
+}
+/** «Наклеить звёздочки» → «Наклеить звёздочки на потолок в детской»: где, куда, чем — словами человека, в том шаге, где само дело */
+function addTo(steps: string[], block: Block, name: string, more: readonly Group[]): string[] {
+  const own = more.filter((x) => x.raw && !steps.some((s) => plain(s).includes(plain(x.found ? x.word.slice(0, -1) : x.word)))).slice(0, 2)
+  const text = own.map((x) => x.raw!).join(' ')
+  if (!text || text.length > 40 || !name) return steps
+  const at = steps.findIndex((s) => {
+    const verb = plain(s.split(' ')[0])
+    return s.toLowerCase().includes(` ${name.toLowerCase()}`) && !!actions().byWord.get(verb)?.some((a) => a.block === block || a.block.head === block.head)
+  })
+  if (at < 0 || steps[at].length + text.length > 90) return steps
+  const s = steps[at]
+  const end = s.toLowerCase().indexOf(` ${name.toLowerCase()}`) + 1 + name.length
+  if (/^[а-яё]/i.test(s.slice(end))) return steps
+  return steps.map((x, i) => (i === at ? `${s.slice(0, end)} ${text}${s.slice(end)}` : x))
 }
 const SLANG = /^(?:забабахать|замутить|сварганить|состряпать|запилить|накатать|настрочить|накидать|набросать|забацать|сбацать|намутить|сообразить)$/
 /** где это: дома, на кухне, в магазине — дело то же. «В фаре», «в мойке», «с балкона» — уже другое */
@@ -646,13 +1064,15 @@ function coresOf(act: Act, groups: readonly Group[], g: Group | null, ws: readon
   if (g && noun && main.length === 1 && g.to === g.found!.to && !(g.prep && !act.words.includes(g.prep))) all.push(...verbs.map((v) => `${v} ${noun.name}`))
   return [...new Set(all)]
 }
-function pick(block: Block, g: Group): { row: Row; noun: Noun } | null {
-  let best: { row: Row; noun: Noun; at: number } | null = null
+/** второй предмет годится в ту же строку: «купить молоко и хлеб» */
+const sameRow = (block: Block, row: Row, x: Group): Noun | null => x.found?.nouns.find((n) => suits(row, n) && !banned(block.head, n)) ?? null
+function pick(block: Block, g: Group, near: readonly Group[] = [], by: By | null = null): Fit | null {
+  let best: (Fit & { at: number }) | null = null
   // одно слово — несколько предметов («карта», «брови»): какой подходит действию, скажет рамка, стоящая выше
   for (const noun of g.found!.nouns) {
-    const got = frameFor(block, noun)
+    const got = frameFor(block, noun, near, by)
     if (!got) continue
-    const at = rowsOf(block).findIndex((r) => !r.not.has(noun.name) && (r.words.has(noun.name) || noun.classes.some((c) => r.classes.has(c))))
+    const at = rowsOf(block).indexOf(got.row)
     if (!best || at < best.at) best = { ...got, at }
   }
   return best
@@ -660,6 +1080,8 @@ function pick(block: Block, g: Group): { row: Row; noun: Noun } | null {
 
 /** почему конструктор промолчал — для проверок и доводки (research/27-breakdown/batch13) */
 let miss = ''
+/** какая строка рамок дала план: «помыть | собака» — для проверок и таблицы действий (research/27-breakdown/batch13/tools) */
+let via: string[] = []
 const no = (why: string) => {
   miss = why
   return null
@@ -670,7 +1092,7 @@ const PAST_OR_THEY = /(?:л|ла|ло|ли)(?:ся|сь)?$|[еиаяую]т(?:с
 const told = (w: string) =>
   !actions().byWord.has(w) && PAST_OR_THEY.test(w) && !mendVerb(w) && !(actions().forms.get(w) ?? []).some((v) => v === `${w}ть` || v === `${w.slice(0, -1)}оть`) // «удали», «прополи» — просьба, а не рассказ
 /** за этими действиями второе — зачем звонить или о чём просить: дело одно */
-const TALK = new Set(['позвонить', 'написать', 'поговорить', 'встретиться', 'ответить', 'сообщить', 'напомнить', 'обзвонить', 'согласовать', 'договориться', 'вызвать', 'пригласить'])
+const TALK = new Set(['попросить', 'уговорить', 'позвонить', 'написать', 'поговорить', 'встретиться', 'ответить', 'сообщить', 'напомнить', 'обзвонить', 'согласовать', 'договориться', 'вызвать', 'пригласить'])
 const ASK = set(`спросить узнать уточнить выяснить сказать попросить рассказать обсудить договориться признаться поздравить извиниться напомнить предупредить сообщить проверить отменить перенести вернуть попрощаться поблагодарить
   отпроситься пожаловаться записаться согласовать решить показать предложить`)
 /** «научиться плавать», «попросить маму купить хлеб»: второе действие — часть первого */
@@ -691,8 +1113,12 @@ export function composed(task: string): Composed | null {
   if (task.length > 140 || /[?]/.test(task)) return no('длинно или вопрос')
   const colon = task.match(/^[^:\d]{2,24}:\s+(.+)$/u)
   if (colon) return composed(colon[1])
+  // «на предмет косяков» — «насчёт»; «перед тем как», «до того как» — дальше только когда
+  const said = task.replace(/(?<=\s)на предмет(?=\s)/giu, 'насчет').replace(/(?<=\s)(?:перед тем|до того|после того|вместо того|прежде чем)(?=\s|$).*$/iu, '')
+  if (said !== task && said.trim()) return composed(said)
   const toks = tokens(task)
   if (!toks.length || toks.length > 18) return no('пусто или длинно')
+  whole = task
   const plan = read(toks)
   if (plan) return plan
   const why = miss
@@ -762,12 +1188,16 @@ function read(all: readonly Tok[]): Composed | null {
   const words = all.map((t) => t.w)
   // «не забыть позвонить Рите»: дело — позвонить
   const keep = words.findIndex((w, i) => w === 'не' && /^забы(?:ть|вать|вай|вайте)$|^забудь(?:те)?$/.test(words[i + 1] ?? ''))
+  if (keep > 0 && all.length === keep + 2) return read(all.slice(0, keep))
   if (keep >= 0 && all.length > keep + 2) return read([...all.slice(0, keep), { ...all[keep + 2], cut: false }, ...all.slice(keep + 3)])
   const answer = asks(words, all) ?? avoids(words, all)
   if (answer) return answer
+  // «ответить на приглашение, придём или нет»: о чём решать, а не второе дело
+  const or = toks.findIndex((t, i) => i > 1 && t.w === 'или' && /^(?:нет|не)$/.test(words[i + 1] ?? ''))
+  if (or > 0) toks = toks.slice(0, or - 1)
   // причина и условие — не дело: «помыть кошку, а то пахнет», «позвонить маме, пока не забыла»
   const first = toks.findIndex((t) => !t.kind && actsAt([t.w], 0).length > 0)
-  const cut = toks.findIndex((t, i) => i > 0 && i > first && CLAUSE.has(t.w) && t.kind !== 'time')
+  const cut = toks.findIndex((t, i) => i > 0 && i > first && t.kind !== 'time' && (CLAUSE.has(t.w) || (t.w === 'есть' && i > first + 1 && i + 1 < toks.length) || (/^(?:есть|можно|нет|нужно|надо|будет|работает)$/.test(t.w) && words[i + 1] === 'ли')))
   if (cut > 0) toks = toks.slice(0, cut)
   if (!toks.length) return no('пусто')
   const ws = toks.map((t) => t.w)
@@ -787,6 +1217,8 @@ function read(all: readonly Tok[]): Composed | null {
   if (strong.length > 1 && strong.some((vs) => !told(ws[vs[0].from]))) strong = strong.filter((vs) => !told(ws[vs[0].from]))
   const word = (vs: readonly Verb[]) => infinitive(ws[vs[0].from])
   // «пойти купить», «успеть сдать»: дело — последний глагол. «Сходить к врачу и купить лекарства» — два дела
+  // «попросить маму купить хлеб»: делает не сам человек, его дело — попросить
+  if (strong.length > 1 && /^(?:попросить|напомнить|уговорить|упросить)$/.test(verbOf(ws, strong[0])) && groupsIn(toks, ws, strong[0][0].to, strong[1][0].from).some((g) => g.found?.nouns.some(isAlive) || (!g.found && (g.cap || DATIVE_LIKE.test(g.word))))) return purpose(toks, ws, strong)
   while (strong.length > 1 && LEADS.has(word(strong[0])) && !toks.slice(strong[0][0].to, strong[1][0].from).some((t) => t.w === 'и' || t.cut)) strong = strong.slice(1)
   if (strong.length) {
     const lost = ws.slice(0, strong[0][0].from).find((w, i) => !toks[i].kind && w.length > 5 && /(?:ать|ять|ить|еть|уть)(?:ся|сь)?$/.test(w) && !LEADS.has(w) && !actsAt(ws, i).length && !nounAt(ws, i))
@@ -795,12 +1227,23 @@ function read(all: readonly Tok[]): Composed | null {
       // первое дело незнакомо, второе — да: первое идёт шагом, словами человека
       const said = toks.slice(0, seam).map((x) => x.raw).join(' ')
       const rest = seam <= 6 ? read(toks.slice(ws[seam] === 'и' ? seam + 1 : seam).map((x, i) => (i ? x : { ...x, cut: false }))) : null
-      return rest ? { ...rest, say: undefined, core: undefined, steps: [said.charAt(0).toUpperCase() + said.slice(1), ...rest.steps], minutes: [10, ...rest.minutes] } : no(`глагол: ${lost}`)
+      if (!rest) return no(`глагол: ${lost}`)
+      const own = { step: said.charAt(0).toUpperCase() + said.slice(1), minutes: 10, does: [], what: [] }
+      // «заселиться в общагу, взять справку от врача»: справка — раньше
+      return { ...withRest(rest, BEFORE.has(verbOf(ws, strong[0])) ? { before: [], after: [own] } : { before: [own], after: [] }), say: undefined, core: undefined }
     }
+  }
+  // «проверить макеты и забрифовать дизайнера»: второе дело незнакомо — своим шагом в конце, словами человека
+  const tail = strong.length ? toks.findIndex((t, i) => i > strong[strong.length - 1][0].to && !t.kind && (words[i - 1] === 'и' || t.cut) && /(?:[аяиеуо]ть|[зс]ти|чь)(?:ся|сь)?$/.test(t.w) && t.w.length > 5 && !actsAt(ws, i).length && !nounAt(ws, i) && !LEADS.has(t.w)) : -1
+  if (tail > 0 && toks.length - tail <= 6) {
+    const said = toks.slice(tail).map((x) => x.raw).join(' ')
+    const main = read(toks.slice(0, words[tail - 1] === 'и' ? tail - 1 : tail))
+    const own = { step: said.charAt(0).toUpperCase() + said.slice(1), minutes: 10, does: [], what: [] }
+    return main && { ...withRest(main, { before: [], after: [own] }), say: undefined, core: undefined }
   }
   if (strong.length > 1) {
     const head = strong[0][0].act.block.head
-    if (TAKES.has(word(strong[0])) || (TALK.has(head) && ws[strong[0][0].to] !== 'от' && strong.slice(1).every((vs) => ASK.has(verbOf(ws, vs))))) {
+    if (TAKES.has(word(strong[0])) && !WHY[head]) {
       const only = single(toks.slice(0, strong[1][0].from), ws.slice(0, strong[1][0].from), strong[0], TAKES.has(word(strong[0])))
       return only && { ...only, say: undefined }
     }
@@ -824,38 +1267,118 @@ function single(toks: readonly Tok[], ws: readonly string[], verbs: readonly Ver
   if (at > 0 && ws[at - 1] === 'не' && !/^забы/.test(ws[at])) return no('отрицание')
   if (ws[at + 1] === 'не' && /^(?:надо|нужно|буду|хочу|стоит|могу)$/.test(ws[at + 2] ?? '')) return no('отрицание')
   if (told(ws[at]) && !ws.includes('бы') && !ws.includes('б')) return no(`уже было: ${ws[at]}`)
-  return withVerb(toks, ws, verbs, alone)
+  const plan = withVerb(toks, ws, verbs, alone)
+  if (plan || verbs[0].to - at < 2) return plan
+  // «подать заявление в загс», «внести платёж по ипотеке»: у длинного действия строки нет — разбираем короткое
+  const why = miss
+  const short = actsAt([ws[at]], 0).map((v) => ({ ...v, from: at, to: at + 1 }))
+  return (short.length ? withVerb(toks, ws, short, alone) : null) ?? no(why)
 }
 
-/** два дела в одной фразе: план первого, а второе — шагом, словами человека («Купить комод и собрать самому») */
+/** без этого первое дело не начать: «установить унитаз, позвонить сантехнику», «заселиться в общагу, взять справку» */
+const BEFORE = set('позвонить сходить съездить зайти заехать узнать уточнить выяснить спросить найти записаться договориться решить выбрать измерить замерить взять купить заказать вызвать')
+/** сначала высушить, потом сложить; а после стирки сушат в конце */
+const DRY = set('просушить высушить посушить')
+/** за этими делами остальное идёт по порядку, как сказано: «сходить в банк и купить хлеб» */
+const ERRAND = set('купля речь идти дать')
+const WASH = set('помыть почистить постирать оттереть протереть')
+const stemOf = (w: string) => w.slice(0, Math.max(4, w.length - 3))
+/** два дела в одной фразе: план первого, а остальные — шагами, словами человека («Купить комод и собрать самому») */
 function both(toks: readonly Tok[], ws: readonly string[], strong: readonly (readonly Verb[])[]): Composed | null {
   if (strong.length > 3) return no('много действий')
-  const [a, b] = strong
-  let at = b[0].from
-  for (let i = b[0].from; i > a[0].to; i--) {
-    if (ws[i] === 'и' || toks[i].cut) {
-      at = i
-      break
+  const a = strong[0]
+  const head = a[0].act.block.head
+  /** где начинается дело k и стоит ли перед ним «и» или знак; «палатку сложить, спальники просушить» — предмет бывает и до действия */
+  const seam = (k: number): { at: number; joined: boolean } => {
+    const verb = strong[k][0]
+    for (let i = verb.from; i >= strong[k - 1][0].to; i--) {
+      if (ws[i] !== 'и' && !toks[i].cut) continue
+      const own = groupsIn(toks, ws, verb.to, k + 1 < strong.length ? strong[k + 1][0].from : toks.length).some((g) => !g.prep)
+      const between = groupsIn(toks, ws, ws[i] === 'и' ? i + 1 : i, verb.from).length > 0
+      return own && between ? { at: verb.from, joined: false } : { at: i, joined: true }
     }
+    return { at: verb.from, joined: false }
   }
-  const left = single(toks.slice(0, at), ws.slice(0, at), a)
+  const seams = strong.map((_, k) => (k ? seam(k) : { at: 0, joined: true }))
+  const why = !seams[1].joined && (TALK.has(head) || CARRY.has(a[0].act.words[0]))
+  // «отписаться от провайдера и вернуть роутер»: два дела, а не просьба
+  if (why || (TALK.has(head) && ws[a[0].to] !== 'от' && strong.slice(1).every((vs) => ASK.has(verbOf(ws, vs))))) return purpose(toks, ws, strong)
+  const b = strong[1]
+  // «замочить и отмыть соковыжималку»: замачивают, чтобы отмыть, — план мытья
+  if (head === 'замочить' && b[0].from - a[0].to <= 1 && WASH.has(b[0].act.block.head)) return read([...toks.slice(0, a[0].from), ...toks.slice(b[0].from)])
+  const left = single(toks.slice(0, seams[1].at), ws.slice(0, seams[1].at), a)
   // «постирать и погладить рубашку»: предмет один на двоих
   const shared = left ?? (b[0].from - a[0].to <= 1 ? single([...toks.slice(0, a[0].to), ...toks.slice(b[0].to)], [...ws.slice(0, a[0].to), ...ws.slice(b[0].to)], a) : null)
-  if (!shared) return no(`два действия: ${strong.map((v) => ws[v[0].from]).join('+')}: ${miss}`)
-  const rest = { steps: [] as string[], minutes: [] as number[] }
-  for (let k = 1; k < strong.length; k++) {
-    const from = strong[k][0].from
-    let to = k + 1 < strong.length ? strong[k + 1][0].from : toks.length
-    for (let i = from + 1; i < to; i++) if (toks[i].cut) to = i
-    while (to > from + 1 && (ws[to - 1] === 'и' || toks[to - 1].kind === 'light' || toks[to - 1].kind === 'prep' || CLAUSE.has(ws[to - 1]))) to--
-    if (to - from > 8) return no('второе дело длинное')
-    const verb = strong[k][0].act.words.join(' ')
-    const after = toks.slice(strong[k][0].to, to).map((t) => t.raw)
-    const own = single(toks.slice(from, to), ws.slice(from, to), strong[k].map((v) => ({ ...v, from: 0, to: v.to - from })))
-    rest.steps.push([verb.charAt(0).toUpperCase() + verb.slice(1), ...after].join(' '))
-    rest.minutes.push(own ? own.minutes.reduce((n, m) => n + m, 0) : 10)
+  if (!shared) {
+    // «снять крючки и заделать дырки»: первого дела рамки не знают — оно идёт первым шагом, словами человека, а план — второго
+    const why = miss
+    const from = seams[1].at + (ws[seams[1].at] === 'и' ? 1 : 0)
+    const first = toks.slice(0, seams[1].at)
+    const main = seams[1].joined && first.length > 1 && first.length <= 6 && !told(ws[a[0].from]) && !first.some((t) => t.w === 'не' || t.cut) && groupsIn(toks, ws, 0, seams[1].at).some((g) => !g.prep) ? read(toks.slice(from).map((t, i) => (i ? t : { ...t, cut: false }))) : null
+    if (!main) return no(`два действия: ${strong.map((v) => ws[v[0].from]).join('+')}: ${why}`)
+    const said = [a[0].act.words.join(' '), ...first.slice(0, a[0].from).filter((t) => t.kind !== 'light').map((t) => t.raw), ...first.slice(a[0].to).map((t) => t.raw)].join(' ')
+    return { ...withRest(main, { before: [{ step: said.charAt(0).toUpperCase() + said.slice(1), minutes: 10, does: [], what: [] }], after: [] }), say: undefined, core: undefined }
   }
-  return { ...shared, say: undefined, steps: [...shared.steps, ...rest.steps], minutes: [...shared.minutes, ...rest.minutes], rest }
+  const before: Own[] = []
+  const after: Own[] = []
+  for (let k = 1; k < strong.length; k++) {
+    const verb = strong[k][0]
+    const from = seams[k].at + (ws[seams[k].at] === 'и' ? 1 : 0)
+    let to = k + 1 < strong.length ? seams[k + 1].at : toks.length
+    for (let i = verb.from + 1; i < to; i++) if (toks[i].cut) to = i
+    while (to > verb.from + 1 && (ws[to - 1] === 'и' || toks[to - 1].kind === 'light' || toks[to - 1].kind === 'prep' || CLAUSE.has(ws[to - 1]))) to--
+    if (to - from > 8) return no('второе дело длинное')
+    const does = verb.act.words.join(' ')
+    const raws = [...toks.slice(from, verb.from).filter((t) => t.kind !== 'light'), ...toks.slice(verb.to, to)].map((t) => t.raw)
+    const own = single(toks.slice(from, to), ws.slice(from, to), strong[k].map((v) => ({ ...v, from: v.from - from, to: v.to - from })))
+    const names = strong[k].flatMap((v) => [...actions().byWord].filter(([, list]) => list.some((x) => x.block === v.act.block)).map(([w]) => w))
+    const what = groupsIn(toks, ws, from, to).filter((g) => !g.prep && g.found && !(g.from < verb.to && g.to > verb.from)).map((g) => stemOf(g.word))
+    const step = { step: [does.charAt(0).toUpperCase() + does.slice(1), ...raws].join(' '), minutes: own ? own.minutes.reduce((n, m) => n + m, 0) : 10, does: names, what }
+    const word = verb.act.words[0]
+    const first = (BEFORE.has(word) && !ERRAND.has(kindOf(head))) || (DRY.has(word) && /^(?:сложить|убрать|упаковать)$/.test(head))
+    ;(first ? before : after).push(step)
+  }
+  const rest = { before, after }
+  const all = withRest(shared, rest)
+  // второе уже есть в плане первого («разморозить и вымыть морозилку»): план рамки подходит обоим, готовый — только первому
+  const whole = all.steps.length < shared.steps.length + before.length + after.length
+  return { ...all, say: undefined, rest, ...(whole ? { core: undefined } : {}) }
+}
+const OFFICE = set('организация магазин пвз школа недвижимость связь столик ночлег услуга')
+/** зачем звонок, письмо или визит — шагом: «позвонить в ветклинику спросить про счёт», «отнести часы поменять батарейку» */
+const WHY: Readonly<Record<string, string>> = {
+  позвонить: 'Найти номер {чей} и открыть его на экране 1; Записать одной строкой, зачем звонок: {зачем} 1; Позвонить и начать с этого 5; Записать ответ и о чём договорились 2',
+  попросить: 'Выбрать момент без спешки 1; Сказать или написать одной фразой: {зачем} 2; Назвать, к какому сроку 1; Принять любой ответ и сказать спасибо 1',
+  напомнить: 'Открыть переписку 1; Написать коротко: {зачем} 1; Отправить сейчас, пока помнишь 1; Проверить ответ вечером 1',
+  написать: 'Открыть переписку или почту 1; Написать одной фразой: {зачем} 2; Перечитать один раз и отправить 1; Записать ответ, когда придёт 2',
+}
+function purpose(toks: readonly Tok[], ws: readonly string[], strong: readonly (readonly Verb[])[]): Composed | null {
+  const [a, b] = strong
+  const head = a[0].act.block.head
+  const groups = groupsIn(toks, ws, a[0].to, b[0].from)
+  const talks = TALK.has(head)
+  const who = groups.find((g) => (talks ? g.found?.nouns.some((n) => isAlive(n) || n.classes.some((c) => OFFICE.has(c))) || (!g.found && (!!g.prep || !!g.cap || DATIVE_LIKE.test(g.word))) : true))
+  // «написать заявление и отправить» — это бумага, а не разговор
+  if (!who) return talks && head !== 'написать' && !groups.length ? no('кому: не сказано') : no('зачем: не разобрать')
+  let from = talks ? who.to : b[0].from
+  while (from < b[0].from && (ws[from] === 'и' || toks[from].kind === 'light')) from++
+  const said = toks.slice(from).filter((t, i, all) => !(i === all.length - 1 && t.kind === 'light'))
+  if (said.length > 10) return no('зачем: длинно')
+  const text = said.map((t, i) => (i && t.cut ? ', ' : i ? ' ' : '') + t.raw).join('').replace(/^\p{Lu}(?=\p{Ll})/u, (c) => c.toLowerCase())
+  const own = WHY[head === 'ответить' || head === 'сообщить' ? 'написать' : head === 'уговорить' ? 'попросить' : head]
+  const noun = who.found?.nouns[0]
+  const chei = noun ? shown(formOf(noun, manyOf(who, noun) ? 7 : 1) ?? '', noun) : ''
+  const verb = a[0].act.words.join(' ')
+  if (own) {
+    const list = own.split('; ').map((x) => x.match(/^(.*) (\d+)$/)!)
+    via.push(`${head} | зачем`)
+    return { steps: list.map((m) => m[1].replace(/ \{чей\}/, chei && ` ${chei}`).replace('{зачем}', text)), minutes: list.map((m) => Number(m[2])), verb, noun: noun?.name ?? '' }
+  }
+  const only = single(toks.slice(0, from), ws.slice(0, from), a)
+  if (!only) return null
+  // «Записать, что нужно сделать» уже стоит первым шагом — вместо него
+  const skip = /^Записать(?:,| )/.test(only.steps[0]) ? 1 : 0
+  return { ...only, say: undefined, core: undefined, steps: [`Записать одной строкой, что нужно: ${text}`, ...only.steps.slice(skip)], minutes: [1, ...only.minutes.slice(skip)] }
 }
 
 /** «купить давление», «помыть отношение»: рукой берут вещь, а не понятие */
@@ -869,23 +1392,48 @@ function straight(act: Act, toks: readonly Tok[], g: Group, from: number): strin
   return [...act.words, g.prep && !act.words.includes(g.prep) ? g.prep : '', ...own].filter(Boolean).join(' ')
 }
 
-/** строка «*» под слова человека или «-», если предмета нет */
-function anyPlan(act: Act, words: string | null, living: boolean, core?: string[]): Composed | null {
-  const row = (words && anyRow(act.block, '*')) || (words ? undefined : anyRow(act.block, '-'))
-  if (!row?.steps) return null
-  const says = row.steps.includes('{слова}')
+/**
+ * строка «*» («?» — под слово, которого нет в словаре) под слова человека или «-», если предмета нет. groups — всё, что стоит рядом с действием:
+ * чего план не учёл — тому плана нет
+ */
+function anyPlan(act: Act, words: Said | null, known: boolean, living: boolean, groups: readonly Group[], core?: string[]): Composed | null {
+  const row = words ? (anyRow(act.block, known ? '*' : '?', groups)) : anyRow(act.block, '-', groups)
+  if (!row?.steps || (known && groups.some((g) => !g.prep && g.found && g.found.mask & OBJECT && g.found.nouns.every((n) => forbidden(act, n))))) return null
+  const says = /\{(?:слова|в)\}/.test(row.steps)
   // «свести баланс стенда»: предмет уже внутри действия, второй в шаги не вставить
   const last = act.words[act.words.length - 1]
   if (says && (!words || living || act.preps.length || (act.words.length > 1 && !PREPS.has(last) && nounAt([last], 0) !== null))) return null
+  const by = row.near && beside(row.near, groups)?.by
+  const more: Group[] = []
+  const lost = unsaid(act.block.head, null, groups, by ? [by] : [], words, more)
+  if (lost) return no(`не учтено: ${lost}`)
   const steps: string[] = []
   const minutes: number[] = []
+  via.push(`${row.head} | ${row.who}`)
   for (const s of row.steps.split(';')) {
     const m = s.trim().match(/^(.*?) (\d+)$/)!
-    const text = m[1].replaceAll('{слова}', words ?? '')
+    // слова человека стоят в винительном, как и {в}
+    const text = m[1].replace(/\{(?:слова|в)\}/g, words?.text ?? '')
+    if (text.includes('{')) return null
     steps.push(text.charAt(0).toUpperCase() + text.slice(1))
     minutes.push(Number(m[2]))
   }
-  return { steps, minutes, verb: act.words.join(' '), noun: words ?? '', core }
+  return { steps: words ? addTo(steps, act.block, words.text, more.filter((x) => x.from >= words.from)) : steps, minutes, verb: act.words.join(' '), noun: words?.text ?? '', core }
+}
+
+/** слова до действия, которые дело не меняют: о ком и где («кухня: помыть пол»), из какой темы («алгебра, решить номер 5»), в чём («авито отправить телефон») */
+const TOPIC = new Set([...LIVING, 'помещение', 'рабместо', 'недвижимость', 'место', 'предмет', 'приложение', 'аккаунт', 'связь'])
+/** у этих действий слова до них — тема: «перевод на бюджет написать заявление» */
+const ABOUT = set('бумага речь учёба')
+function besides(toks: readonly Tok[], ws: readonly string[], from: number, to: number, head = ''): Group[] {
+  // «старый лопнул», «мать просила», «шатается»: рассказ, почему
+  for (let i = from; i < to; i++) if (CLAUSE.has(ws[i]) || (!toks[i].kind && isStory(ws[i]))) return []
+  const groups = groupsIn(toks, ws, from, to)
+  // «вытяжку, фильтр жёлтый уже»: утверждение, а не ещё один предмет
+  const first = groups[0]
+  if (from > 0 && first && !first.prep && first.found && first.found.mask & 0b1000001 && (first.adj.length > 0 || groups.length > 1 || toks.slice(first.to, to).some((t) => !t.kind))) return []
+  for (const g of groups) if ((from === 0 && (ABOUT.has(kindOf(head)) || head === 'собрать')) || LEADS.has(g.word) || (from === 0 && ((!g.found && !lemmas(g.word).size) || NAMES.test(g.word))) || g.found?.nouns.some((n) => n.classes.some((c) => TOPIC.has(c)))) g.topic = true
+  return groups
 }
 
 function withVerb(toks: readonly Tok[], ws: readonly string[], said: readonly Verb[], alone: boolean): Composed | null {
@@ -895,7 +1443,21 @@ function withVerb(toks: readonly Tok[], ws: readonly string[], said: readonly Ve
   let end = ws.length
   const holds = (gs: readonly Group[]) => gs.some((g) => g.found && !g.prep && g.found.mask & OBJECT)
   const was = holds(groupsIn(toks, ws, 0, from))
-  for (let i = to; i < end; i++) if (toks[i].cut && (was || (i > to && holds(groupsIn(toks, ws, to, i))))) end = i
+  const some = (gs: readonly Group[]) => holds(gs) || gs.some((g) => g.prep && verbs.some((v) => v.act.preps.includes(g.prep!)))
+  /** действие, которому предмет не нужен: «подстричься», «погулять» */
+  const lone = /(?:ся|сь)$/.test(ws[from]) || verbs.some((v) => !!anyRow(v.act.block, '-', []))
+  for (let i = to; i < end; i++) {
+    const story = !toks[i].kind && isStory(ws[i])
+    if (!(toks[i].cut || story) || !(was || (i > to && (lone || some(groupsIn(toks, ws, to, i)))))) continue
+    end = i
+    // «отнести телефон в ремонт экран разбит», «пожаловаться зарплату не платят»: о ком рассказ — тоже рассказ
+    if (toks[i].cut) continue
+    let last = i
+    while (last > to && toks[last - 1].kind === 'light') last--
+    const gs = groupsIn(toks, ws, to, last)
+    const about = gs[gs.length - 1]
+    if (about && !about.prep && about.to === last && (was || lone || some(gs.slice(0, -1)))) end = about.from - about.adj.length
+  }
   // «купить молоко, хлеб и яйца»: за знаком — ещё предметы того же рода, а не пояснение
   const kin = (a: Group, b: Group) => !!a.found && !!b.found && a.found.nouns.some((n) => b.found!.nouns.some((m) => n.classes.some((c) => m.classes.includes(c))))
   const listed = end < ws.length && !was ? groupsIn(toks, ws, to, end).find((g) => g.found && !g.prep && g.found.mask & OBJECT) : undefined
@@ -903,16 +1465,26 @@ function withVerb(toks: readonly Tok[], ws: readonly string[], said: readonly Ve
     let stop = end + 1
     while (stop < ws.length && !toks[stop].cut) stop++
     const more = groupsIn(toks, ws, end, stop)
-    if (!more.length || more.length > 2 || !more.every((g) => !g.prep && !g.odd && g.found && g.found.mask & OBJECT && kin(g, listed))) break
+    const things = more.slice(0, more.some((g) => g.prep) ? more.findIndex((g) => g.prep) : more.length)
+    const buys = kindOf(verbs[0].act.block.head) === 'купля'
+    if (!things.length || things.length > 3 || ws.slice(end, stop).some((w, i) => !toks[end + i].kind && isStory(w))) break
+    if (!things.every((g) => !g.odd && (g.found ? g.found.mask & STRICT && (buys || kin(g, listed) || verbs.some((v) => !!pick(v.act.block, g))) : buys && looksObject(g.word)))) break
     end = stop
   }
   const after = groupsIn(toks, ws, to, end)
-  const near = after.some((g) => g.found && (g.prep ? verbs.some((v) => v.act.preps.includes(g.prep!)) : g.found.mask & STRICT || (from === 0 && g.found.mask & OBJECT)))
+  const near = after.some((g) => !g.found && !g.prep && g.from === to && looksObject(g.word)) || after.some((g) => g.found && (g.prep ? verbs.some((v) => v.act.preps.includes(g.prep!)) : g.found.mask & STRICT || (from === 0 && g.found.mask & OBJECT)))
   // «словарные слова учить», «окна помыть»: предмет раньше действия
   const comma = toks.slice(0, from).findLastIndex((x) => x.cut)
   const close = near || comma < 1 ? [] : groupsIn(toks, ws, comma, from)
-  const before = near ? [] : holds(close) ? close : groupsIn(toks, ws, 0, from)
+  // «ящик не задвигается, посмотреть»: предмет назван до рассказа о нём
+  const tale = toks.findIndex((x, i) => i < from && !x.kind && isStory(ws[i]))
+  const named = tale > 0 ? groupsIn(toks, ws, 0, tale) : []
+  const before = near ? [] : holds(close) ? close : holds(named) ? named : groupsIn(toks, ws, 0, from)
   const groups = [...before, ...after]
+  // стоит в стороне от действия, но сказано: план должен учесть и это
+  const head = verbs[0].act.block.head
+  const extra = [...(near ? besides(toks, ws, 0, from, head) : holds(close) && comma > 0 ? besides(toks, ws, 0, comma, head) : []), ...(MENDING.has(head) ? [] : besides(toks, ws, end, ws.length).map((g) => ({ ...g, topic: true })))]
+  const words = spokenAt(toks, ws, to, end) ?? spokenAt(toks, ws, 0, from)
   // «квиз в четверг — собрать команду», «розетка искрит, вызвать электрика»: слова до действия — о чём дело, прямыми словами его не заменить
   const lead = (g: Group) => toks.slice(0, from).some((t, i) => !t.kind && t.w !== 'и' && !(i >= g.from && i < g.to))
   let why = groups.length ? '' : `без предмета: ${ws.slice(from, to).join(' ')}`
@@ -930,18 +1502,22 @@ function withVerb(toks: readonly Tok[], ws: readonly string[], said: readonly Ve
     const gives = verbs.some((v) => v.act.block.head === 'отдать')
     // «отдать сноуборд на заточку», «сдать куртку в ремонт» — мастерская, а не чужие руки
     const fix = verbs.some((v) => CARRY.has(v.act.words[0])) && ws.some((w, i) => i > 0 && FIXING.test(w) && /^(?:в|на)$/.test(ws[i - 1]))
+    const wash = verbs.some((v) => CARRY.has(v.act.words[0])) && ws.some((w, i) => i > 0 && WASHING.test(w) && /^(?:в|на)$/.test(ws[i - 1])) && groups.some((g) => !g.prep && (g.found ? g.found.nouns.some((n) => n.classes.some((c) => CLOTH.has(c))) : looksObject(g.word)))
     // «отдать соседу дрель» — кому, уже решено
-    const hand = gives && !fix && !/^(?:по|пере)?дар/.test(ws[from]) && groups.some((g) => !g.prep && forWhom(g, ws)) && groups.some((g) => g.found && !g.prep && g.found.mask & OBJECT && !g.found.nouns.some((n) => isAlive(n) || n.name === 'дела' || n.classes.some((c) => OWED.has(c))))
-    const special = fix ? 'отдать в ремонт' : hand ? 'отдать лично' : null
+    // «отдать зонт, который забыли у нас» — хозяину, а не в добрые руки
+    const lost = gives && toks.length > 1 && LOST.test(whole)
+    const hand = lost || gives && !fix && !/^(?:по|пере)?дар/.test(ws[from]) && groups.some((g) => !g.prep && forWhom(g, ws)) && groups.some((g) => g.found && !g.prep && g.found.mask & OBJECT && !g.found.nouns.some((n) => isAlive(n) || n.name === 'дела' || n.classes.some((c) => OWED.has(c))))
+    const special = wash ? 'отдать в химчистку' : fix ? 'отдать в ремонт' : hand ? 'отдать лично' : null
     if (special) {
-      const words = spoken(toks, ws, to, end) ?? spoken(toks, ws, 0, from)
-      const act = actions().byWord.get('отдать')!.find((a) => a.words.join(' ') === special)
-      const plan = act && words ? anyPlan(act, words, false, coresOf(verbs[0].act, groups, null, ws)) : null
-      if (plan) return plan
+      const act = actions().byWord.get('отдать')!.find((a) => a.block.head === special)!
+      const at = groups.findIndex((g) => g.found && !g.prep && g.found.mask & OBJECT && !forWhom(g, ws))
+      const plan = (at < 0 ? null : planFor(act, groups, at, ws, null, words, extra)) ?? (words ? anyPlan({ ...act, words: ['отдать'] }, words, groups.some((g) => !g.prep && g.found && g.found.mask & OBJECT), false, [...extra, ...groups]) : null)
+      if (plan) return { ...plan, core: coresOf(verbs[0].act, groups, null, ws) }
     }
     // «записать клиентку на мелирование»: записывает мастер, а не идёт сам
     if (/^запи(?:сать|шу|ши|шем|шите)$/.test(ws[from]) && groups.some((g) => g.prep && g.found?.nouns.some((n) => n.classes.some((c) => SIGN_UP.has(c)))) && groups.some((g) => !g.prep && !(g.found && g.found.nouns.some((n) => n.classes.some((c) => MINE.has(c)))))) return no(`кого записать: ${ws.slice(to).join(' ')}`)
-    for (const v of verbs) {
+    // строка с соседним словом важнее строки с классом, а та — строки с группой, в каком бы файле они ни стояли
+    for (const [v, by] of BY.flatMap((w) => verbs.map((x) => [x, w] as const))) {
       let { act } = v
       const at = objectOf(act, groups, to, ws)
       if (at < 0) {
@@ -950,30 +1526,49 @@ function withVerb(toks: readonly Tok[], ws: readonly string[], said: readonly Ve
         continue
       }
       if (doubtful(groups, at)) return no(`неясно: ${ws.slice(groups[at].from, groups[at].to).join(' ')}`)
-      // «обработать руки и стол»: второй предмет другого рода — своим шагом в конце
-      const next = groups[at + 1]
-      if (next && alsoThing(groups[at], next, ws, act) && pick(act.block, groups[at])?.row !== pick(act.block, next)?.row) {
-        const one = groups.filter((x) => x !== next)
-        const plan = planFor(act, one, at, ws)
-        if (!plan) continue
-        const own = planFor(act, [{ ...next, prep: groups[at].prep }], 0, ws)
-        const said = [act.words.join(' '), ...toks.slice(next.from, next.to).map((x) => x.raw)].join(' ')
-        const rest = { steps: [said.charAt(0).toUpperCase() + said.slice(1)], minutes: [own ? own.minutes.reduce((n, m) => n + m, 0) : 10] }
-        return { ...plan, steps: [...plan.steps, ...rest.steps], minutes: [...plan.minutes, ...rest.minutes], rest }
+      // «химия уравнения решить», «загс подать заявление»: первое слово — о чём, второе — что
+      if (!near && ABOUT.has(kindOf(act.block.head))) for (const g of groups.slice(0, at)) if (!g.prep && g.found && g.found.mask & 0b1000001) g.topic = true
+      // «обработать руки и стол», «тетради в клетку и обложки»: остальные предметы, которых строка не возьмёт, — своими шагами в конце
+      const mine = pick(act.block, groups[at], around(groups, groups[at]), by)
+      const rest: Own[] = []
+      const own: Group[] = []
+      if (mine)
+        for (let i = at + 1; i < groups.length; i++) {
+          const x = groups[i]
+          if (x.prep !== null && !(x.prep === groups[at].prep && ws[x.from - 1] === 'и')) continue
+          const comma = toks[x.from].cut || toks[x.from - x.adj.length]?.cut
+          if (!(ws[x.from - 1] === 'и' || ws[x.from - x.adj.length - 1] === 'и' || comma)) continue
+          if (x === mine.by || forWhom(x, ws) || (x.found ? !(cases(x) & cases(groups[at])) : !looksObject(x.word) || isStory(x.word))) continue
+          // тот же ряд и та же строка — войдёт в шаги вместе с первым
+          if (groups[i - 1].to >= x.from - x.adj.length - 1 && !own.length && sameRow(act.block, mine.row, x)) continue
+          const plan = x.found ? planFor(act, [{ ...x, prep: groups[at].prep }], 0, ws) : null
+          if (!plan && !(kindOf(act.block.head) === 'купля' || ws[x.from - 1] === 'и' || ws[x.from - x.adj.length - 1] === 'и')) continue
+          own.push(x)
+          const text = [act.words.join(' '), ...(groups[at].prep && !x.prep && !act.words.includes(groups[at].prep!) ? [groups[at].prep!] : []), ...toks.slice(x.from, x.to).filter((t) => t.kind !== 'time').map((t) => t.raw)].join(' ')
+          rest.push({ step: text.charAt(0).toUpperCase() + text.slice(1), minutes: plan ? plan.minutes.reduce((n, m) => n + m, 0) : 5, does: [], what: [] })
+        }
+      if (rest.length) {
+        const one = groups.filter((x) => !own.includes(x))
+        const plan = planFor(act, one, one.indexOf(groups[at]), ws, by, words && { ...words, text: toks.slice(groups[at].from, groups[at].to).map((x) => x.raw).join(' ') }, extra)
+        if (!plan) {
+          why = miss
+          continue
+        }
+        return { ...withRest(plan, { before: [], after: rest }), rest: { before: [], after: rest } }
       }
       const is = (classes: ReadonlySet<string>) => groups[at].found!.nouns.some((n) => n.classes.some((c) => classes.has(c)))
-      // «сходить за хлебом» — купить, «сходить за посылкой» — забрать
-      if (act.words[act.words.length - 1] === 'за' && is(SHOP)) act = actions().byWord.get('купить')![0]
-      const plan = planFor(act, groups, at, ws)
+      // «сходить за хлебом» — купить, «сходить за посылкой» — забрать, «сходить за грибами» — собрать
+      if (act.words[act.words.length - 1] === 'за' && is(SHOP)) act = actions().byWord.get(groups[at].found!.nouns.some((n) => WILD.test(n.name)) ? 'собрать' : 'купить')![0]
+      const plan = planFor(act, groups, at, ws, by, words, extra)
       if (plan) return groups.length === 1 && !lead(groups[at]) ? { ...plan, say: straight(act, toks, groups[at], groups[at].from >= to ? to : 0) } : plan
-      why = `рамка: ${act.words.join(' ')} + ${groups[at].found!.nouns.map((n) => n.classes.join('/')).join('|')}`
+      why = miss.startsWith('не учтено') ? miss : `рамка: ${act.words.join(' ')} + ${groups[at].found!.nouns.map((n) => n.classes.join('/')).join('|')}`
     }
   }
   // класса нет — действие само по себе: предмет словами человека
   // «подстричься», «пожаловаться» предмета в винительном не берут
   const closed = /(?:ся|сь)$/.test(ws[from]) && !verbs.some((v) => PREPS.has(v.act.words[v.act.words.length - 1]))
-  const own = closed ? null : (spoken(toks, ws, to, end) ?? spoken(toks, ws, 0, from))
-  const words = own && isThing(verbs) && ABSTRACT.test(own.split(' ').slice(-1)[0].toLowerCase()) ? null : own
+  const own = closed || (words && isThing(verbs) && ABSTRACT.test(words.text.split(' ').slice(-1)[0].toLowerCase())) ? null : words
+  const known = groups.some((g) => !g.prep && g.found && g.found.mask & OBJECT)
   const living = groups.some((g) => !g.prep && g.found?.nouns.some(isAlive) && g.found.mask & OBJECT)
   const direct = !closed && groups.some((g) => !g.prep)
   // «засолить шкаф», «распечатать суп»: слова знакомые, а пара — нет
@@ -981,8 +1576,11 @@ function withVerb(toks: readonly Tok[], ws: readonly string[], said: readonly Ve
   if ((food.includes(false) && SALT.test(ws[from])) || (food.includes(true) && ON_PAPER.test(ws[from]))) return no('несовместимо')
   for (const { act } of verbs) {
     const core = coresOf(act, groups, null, ws)
-    const plan = anyPlan(act, words ?? (act.preps.length && groups.some((g) => g.prep && act.preps.includes(g.prep)) ? 'это' : null), living, core) ?? (!direct || alone ? anyPlan(act, null, false, core) : null)
-    if (plan) return words && groups.length === 1 && !groups[0].prep && !lead(groups[0]) ? { ...plan, say: `${act.words.join(' ')} ${words}` } : plan
+    const all = [...extra, ...groups]
+    const taken = act.preps.length ? groups.find((g) => g.prep && act.preps.includes(g.prep)) : undefined
+    const plan = anyPlan(act, own ?? (taken ? { text: 'это', from: taken.from, to: taken.to } : null), known || !!taken?.found, living, all, core) ?? (!direct || alone ? anyPlan(act, null, false, false, all, core) : null)
+    if (plan) return own && groups.length === 1 && !groups[0].prep && !lead(groups[0]) ? { ...plan, say: `${act.words.join(' ')} ${own.text}` } : plan
+    if (miss.startsWith('не учтено')) why = miss
   }
   return no(why || 'нет рамки')
 }
@@ -997,21 +1595,34 @@ function insteadOf(ws: readonly string[], from: number, to: number): string | nu
   const after = (prep: RegExp, what: RegExp) => ws.some((w, i) => i > 0 && what.test(w) && (prep.test(ws[i - 1]) || prep.test(ws[i - 2] ?? '')))
   const verb = ws.slice(from, to).join(' ')
   if (/^(?:посмотреть|глянуть|поглядеть|проверить|осмотреть|чекнуть|взглянуть)$/.test(verb) && ws.some((w, i) => BROKEN.test(w) || (ws[i - 1] === 'не' && WORKS.test(w)))) return 'починить'
+  if (/^(?:пройтись|пройти|пробежаться)$/.test(verb)) {
+    if (ws.some((w) => /^(?:швабр|ерш|тряпк|щетк|губк|салфетк)/.test(w))) return 'помыть'
+    if (ws.some((w) => /^пылесос/.test(w))) return 'пропылесосить'
+  }
   if (/^(?:поставить|ставить|воткнуть|кинуть)$/.test(verb) && after(/^на$/, /^зарядку$/)) return 'зарядить'
+  if (/^(?:посадить|сажать|высадить|посажу)$/.test(verb) && ws.some((w) => /^рассад/.test(w)) && ws.some((w) => /^(?:январ|феврал|март|апрел)/.test(w))) return 'посеять на рассаду'
   if (/^(?:занести|заносить|забить|записать|добавить|вбить)$/.test(verb) && after(/^(?:в|во)$/, /^(?:каталог|таблиц[уы]|баз[уы]|реестр|журнал|эксель|excel|1с|црм|срм|crm)$/)) return 'внести'
   return null
 }
 const BROKEN = /^(?:барахл|глючит|скрип(?:ит|ят)|стуч(?:ит|ат)|сломал|сломан|заедает|заедают|заклинил|искрит|подтекает|протекает|течет|дребезжит|отвалил|шатается|шатаются|болтается|глохнет|троит|дымит|воняет|отошл[аои]|треснул)/
 const WORKS = /^(?:работает|включается|выключается|задвигается|выдвигается|открывается|закрывается|греет|крутится|заводится|заряжается|морозит|сливает|горит|печатает|ловит|держит|крутит|отжимает|набирает|показывает)$/
+const LOST = /(?:^|[^а-яё])(?:забыл[аи]?|забыто[ей]|забытый|забытую|оставил[аи]?|чужо[йе]|чужую|чужие|хозяину|хозяйке|владельцу)(?=[^а-яё]|$)/i
+/** вся фраза, вместе с тем, что отрезано как причина: «…который забыли у нас» */
+let whole = ''
+const MENDING = new Set(['починить', 'подтянуть', 'подклеить', 'вызвать', 'прочистить', 'отдать в ремонт'])
 const OWED = set('долг деньги платёж показания')
+const CLOTH = set('одежда верхняя деликат текстиль постель ковёр обувь мягмеб аксессуар сумка')
 const SIGN_UP = set('процедура врач ветеринар школа курс спорт обследование')
 const MINE = set('ребёнок родные собака кошка грызун кролик птица имя друг')
 const CARRY = set('отдать сдать отнести отвезти вернуть нести везти отдавать сдавать')
-const FIXING = /^(?:ремонт|починку|заточку|чистку|проявку|реставрацию|настройку|перетяжку|переделку|диагностику|полировку|перешив|замену)$/
+const FIXING = /^(?:ремонт|починку|заточку|чистку|проявку|реставрацию|настройку|перетяжку|переделку|диагностику|полировку|перешив|замену|покраску|перекраску|сварку|шиномонтаж|мастерскую|ателье|сервис|автосервис|сервисный)$/
+/** «отдать спецовку в стирку»: прачечная или химчистка */
+const WASHING = /^(?:стирку|глажку|химчистку|чистку|прачечную)$/
+const WILD = /^(?:гриб|ягод|черник|брусник|клюкв|земляник|морошк|опят|лисичк|хворост)/
 const SHOP = set('продукт овощ фрукт мясо корм химия хозтовар алкоголь лекарство канцтовар косметика выпечка')
 /** какой из предметов — тот, с которым делают: без предлога (не «кому» и не «чем») или с предлогом, который ставит действие */
 /** «Светке», «маме» — кому, а не что */
-const forWhom = (g: Group, ws: readonly string[]) => (g.found ? !(g.found.mask & OBJECT) && !!(g.found.mask & DATIVE_ONLY) && g.found.nouns.some(isAlive) : DATIVE_LIKE.test(ws[g.from]) && !looksObject(ws[g.from]))
+const forWhom = (g: Group, ws: readonly string[]) => (g.found ? toWhom(g.found) || (!(g.found.mask & OBJECT) && !!(g.found.mask & DATIVE_ONLY) && g.found.nouns.some(isAlive)) : DATIVE_LIKE.test(ws[g.from]) && !looksObject(ws[g.from]))
 function objectOf(act: Act, groups: readonly Group[], to: number, ws: readonly string[]): number {
   // «сходить за лекарствами для соседа»: предмет — слово сразу за «за»
   if (act.words.length > 1 && PREPS.has(act.words[act.words.length - 1])) return groups.findIndex((g) => g.found && !g.prep && ws1(g, to))
@@ -1019,11 +1630,15 @@ function objectOf(act: Act, groups: readonly Group[], to: number, ws: readonly s
     const at = groups.findIndex((g) => g.prep && act.preps.includes(g.prep))
     // «написать маме в телеграм»: сначала тот, кому, — без предлога
     if (at >= 0 && !(act.both && groups.slice(0, at).some((g) => !g.prep))) return groups[at].found ? at : -1
-    if (!act.both) return -1
+    // «гастроскопия подготовиться», «дискретка разобраться»: предмет назван первым, без предлога
+    const first = at < 0 ? groups.findIndex((g) => !g.prep && g.to <= to - act.words.length && g.found && g.found.mask & 0b1000001) : -1
+    if (first >= 0) return first
+    // «ответить Стасу»: у таких действий человек стоит в дательном и без предлога
+    if (!act.both && !WHO.has(act.words[0])) return -1
   }
   const direct = groups.map((g, i) => [g, i] as const).filter(([g]) => !g.prep)
   // «насыпать курам зерна»: чья еда — важнее, чем сама еда
-  if (FEED.has(act.words[0])) {
+  if (FEED.has(act.words[0]) && direct.every(([g]) => !g.found || !(g.found.mask & OBJECT) || g.found.nouns.some((n) => n.classes.some((c) => FOOD.has(c) || c === 'корм')))) {
     const fed = direct.find(([g]) => g.found?.nouns.some((n) => n.classes.some((c) => PETS.has(c))))
     if (fed) return fed[1]
   }
@@ -1046,7 +1661,7 @@ function objectOf(act: Act, groups: readonly Group[], to: number, ws: readonly s
 const ws1 = (g: Group, to: number) => g.from <= to + 1 && g.to > to
 /** действие, у которого предмет стоит в дательном: кому */
 const WHO = set(`позвонить написать помочь ответить сказать напомнить признаться рассказать объяснить сообщить насыпать дать налить показать отказать научиться посвятить доложить показаться
-  подсыпать намекнуть пообещать отчитаться отписаться отзвониться`)
+  подсыпать намекнуть пообещать отчитаться отписаться отзвониться поныть поплакаться`)
 const FEED = set('насыпать дать налить подсыпать сыпать')
 const PETS = set('собака кошка грызун кролик птица рыбки рептилия скот')
 const WITH_WHAT = set('заняться заниматься пользоваться управлять поделиться обменяться гордиться увлечься намазаться помазаться накормить')
@@ -1101,9 +1716,14 @@ function withoutVerb(toks: readonly Tok[], ws: readonly string[]): Composed | nu
     const noun = work.found!.nouns.find((n) => n.classes.some((c) => STUDY_WORK.has(c) || STUDY.has(c)))!
     for (const v of noun.classes.some((c) => STUDY_WORK.has(c)) ? USUAL.filter(([c]) => noun.classes.includes(c)).map(([, x]) => x) : ['заняться']) {
       for (const { act: a } of actsAt([v], 0)) {
-        const got = frameFor(a.block, noun)
-        const filled = got && fill(got.row.steps!, noun, pluralOf(work), work)
-        if (filled) return { ...filled, verb: v, noun: noun.name }
+        const got = frameFor(a.block, noun, groups)
+        // предмет («физика») сам по себе — тема, остальное план учесть обязан
+        const lost = unsaid(a.block.head, noun, groups.filter((x) => x === work || !is(x, STUDY)), [work], null)
+        const filled = got && !lost && fill(got.row.steps!, noun, pluralOf(work), work)
+        if (filled) {
+          via.push(`${got.row.head} | ${got.row.who}`)
+          return { ...filled, verb: v, noun: noun.name }
+        }
       }
     }
   }
@@ -1113,23 +1733,30 @@ function withoutVerb(toks: readonly Tok[], ws: readonly string[]): Composed | nu
   const way = g.prep === 'к' || g.prep === 'ко' || g.prep === 'в' || g.prep === 'во' || g.prep === 'на' ? ['сходить'] : g.prep === 'за' ? (g.found.nouns.some((n) => n.classes.some((c) => SHOP.has(c))) ? ['купить'] : ['забрать', 'купить']) : g.prep ? [] : null
   const hasTime = toks.some((t) => t.kind === 'time')
   for (const noun of g.found.nouns) {
-    const usually = USUAL.filter(([c]) => noun.classes.includes(c)).map(([, v]) => v)
+    const own = USUAL_WORD[noun.name]
+    const usually = own ? [own] : USUAL.filter(([c]) => noun.classes.includes(c)).map(([, v]) => v)
     // «хлеб», «яйца» одним словом — список покупок, а не готовка
     const usual = way ?? (groups.length === 1 && noun.classes.includes('продукт') ? ['купить', ...usually] : usually)
     for (const v of usual) {
       const does = hasTime && v === 'записаться' ? 'сходить' : v
       for (const { act: a } of actsAt([does], 0)) {
-        const got = frameFor(a.block, noun)
+        const got = frameFor(a.block, noun, groups)
         if (!got) continue
-        const plural = pluralOf(g)
-        const filled = fill(got.row.steps!, noun, plural, g)
-        if (filled) return { ...filled, verb: does, noun: noun.name }
+        const lost = unsaid(a.block.head, noun, groups, [g, ...(got.by ? [got.by] : [])], null)
+        if (lost) return no(`не учтено: ${lost}`)
+        const filled = fill(got.row.steps!, noun, pluralOf(g), g)
+        if (filled) {
+          via.push(`${got.row.head} | ${got.row.who}`)
+          return { ...filled, verb: does, noun: noun.name }
+        }
       }
     }
   }
   return no(`без глагола, класс: ${g.found.nouns.map((n) => n.classes.join('/')).join('|')}`)
 }
 
+/** слово, у которого обычное дело не то, что у его класса: «гости в 7» — встретить, «инвентаризация в магазине» — провести */
+const USUAL_WORD: Readonly<Record<string, string>> = { гости: 'встретить', инвентаризация: 'провести', переучёт: 'провести', согласие: 'оформить', 'согласие на поездку ребёнка': 'оформить', доверенность: 'оформить', цветы: 'купить', ветпаспорт: 'оформить' }
 const GONE = /^(?:нет|нету|кончил(?:ся|ась|ось|ись)|закончил(?:ся|ась|ось|ись)|заканчива(?:ется|ются)|кончается|кончаются)$/
 const STUDY = set('предмет навык')
 const STUDY_WORK = set('работа_письм задание конспект экзамен наизусть рабдок')
@@ -1155,9 +1782,19 @@ export function bareAction(task: string): string[] | null {
 }
 
 export const INSIDE = {
-  dictionary, actions, rowsOf, frameFor, formOf, fill, whereTo, isAlive, nounAt,
+  dictionary, actions, rowsOf, frameFor, formOf, fill, whereTo, isAlive, nounAt, select, suits, groupNamed, banned, kindOf,
+  /** слова фразы, как их понял конструктор */
+  groups(task: string): Group[] {
+    const toks = tokens(task)
+    return groupsIn(toks, toks.map((t) => t.w), 0, toks.length)
+  },
   why(task: string): string {
     miss = ''
     return composed(task) ? '' : miss
+  },
+  /** строки рамок, из которых сложен план; пусто — плана нет */
+  via(task: string): string[] {
+    via = []
+    return composed(task) ? via : []
   },
 }

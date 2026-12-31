@@ -11,8 +11,11 @@ WANT = [{'impr', 'sing', 'excl'}, {'impr', 'plur', 'excl'}, {'indc', '1per', 'si
         {'past', 'masc'}, {'past', 'femn'}, {'past', 'neut'}, {'past', 'plur'}]
 SKIP = {'мой', 'три', 'стой', 'дай', 'нет', 'есть', 'буду', 'стать', 'клей', 'дели', 'тем', 'пока', 'мои', 'домой', 'ушей', 'полей', 'дам', 'дали'}
 verbs = {}
-for name in ('frames-home.ts', 'frames-life.ts', 'frames-any.ts', 'frames-more.ts'):
+for name in ('frames-home.ts', 'frames-life.ts', 'frames-any.ts', 'frames-more.ts', 'frames-new.ts'):
     for line in open(os.path.join(LIB, name), encoding='utf-8'):
+        # SAME_ACTS: «позвонить: отзвониться, …»
+        if name == 'frames-new.ts' and re.match(r'[а-яё ]+: [а-яё, ]+$', line.strip()):
+            line = '= ' + line.strip().replace(': ', ', ')
         if line.startswith('= '):
             for s in re.sub(r'\([^)]*\)', '', line[2:]).split(','):
                 w = s.split()

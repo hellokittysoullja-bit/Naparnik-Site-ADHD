@@ -16,13 +16,14 @@ const dice = (seed: number) => () => ((seed = (seed * 48271) % 2147483647) - 1) 
 describe('рамки: сторож опечаток', () => {
   it('класс, ссылка, минуты, место вставки и знаки — в каждой строке каждой рамки', () => {
     const classes = new Set(NOUN_CLASSES.split(' '))
-    const places = new Set('и р д в т п он его ему им него нему ним нём куда слова'.split(' '))
+    const places = new Set('и р д в т п он его ему им него нему ним нём куда слова 2и 2р 2д 2в 2т 2п'.split(' '))
     const bad: string[] = []
     let rows = 0
     for (const b of blocks)
       for (const r of INSIDE.rowsOf(b)) {
         rows++
-        for (const c of r.classes) if (!classes.has(c)) bad.push(`${b.head}: нет класса «${c}»`)
+        for (const c of [...r.classes, ...r.out, ...(r.near?.classes ?? [])]) if (!classes.has(c)) bad.push(`${b.head}: нет класса «${c}»`)
+        if (/\{2/.test(r.steps ?? '') && !r.near) bad.push(`${b.head}: второе слово без «+»: ${r.who}`)
         if (r.go) {
           if (!heads.has(r.go)) bad.push(`${b.head}: нет действия «${r.go}»`)
           continue
@@ -44,7 +45,7 @@ describe('рамки: сторож опечаток', () => {
     const lostVerbs = [...heads.keys()].map((h) => h.split(' ')[0]).filter((v) => /(?:ть|ти|чь)(?:ся|сь)?$/.test(v) && !verbs.has(v))
     // сленг, которого нет в словаре форм: понимается как написан
     expect([...new Set(lostVerbs)].filter((v) => !['запостить', 'постить', 'зарегать'].includes(v))).toEqual([])
-    const lines = readFileSync('research/27-breakdown/batch13/nouns.txt', 'utf8').split('\n').filter((l) => /^[а-яё_]+: /.test(l))
+    const lines = ['nouns.txt', 'nouns-rows.txt'].flatMap((f) => readFileSync(`research/27-breakdown/batch13/${f}`, 'utf8').split('\n')).filter((l) => /^[а-яё_]+: /.test(l))
     const said = lines.flatMap((l) => l.slice(l.indexOf(': ') + 2).split(', ').map((w) => plain(w.trim()))).filter((w) => /^[а-я0-9a-z -]+$/.test(w))
     expect(said.length).toBeGreaterThan(5000)
     const known = (w: string) => INSIDE.nounAt(w.split(' '), 0)?.to === w.split(' ').length
