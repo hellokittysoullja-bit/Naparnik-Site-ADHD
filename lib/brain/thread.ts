@@ -5,6 +5,7 @@ import { clauses, fitOf, trusted } from './fit'
 import type { Heard } from './heard'
 import { keysOf, type Keys } from './keys'
 import type { Cities } from './play'
+import type { Hot } from './after'
 import type { Ask, Kind } from './types'
 import type { Draft } from './write'
 
@@ -37,6 +38,8 @@ export type Thread = {
   /** фраза, с которой началась тема: «в гараже бардак» — по ней узнаются подсказки внутри дела */
   about: string
   draft: Draft | null
+  /** только что случилась беда, боль или поломка: следующие слова — о ней (after.ts) */
+  hot: Hot | null
   /** о чём писали текст: «набросай», «покороче» */
   topic: string
   game: Cities | null
@@ -54,7 +57,7 @@ export type Thread = {
   said: Record<string, number>
   turn: number
 }
-export const fresh = (): Thread => ({ deal: null, at: 0, shelf: [], list: [], offer: null, card: null, cardAt: 0, pointed: -9, tried: 0, theme: null, hint: null, did: false, since: 0, about: '', draft: null, topic: '', guess: null, game: null, lastCat: '', lastKind: null, lastKey: null, prev: '', told: [], said: {}, turn: 0 })
+export const fresh = (): Thread => ({ deal: null, at: 0, shelf: [], list: [], offer: null, card: null, cardAt: 0, pointed: -9, tried: 0, theme: null, hint: null, did: false, since: 0, about: '', draft: null, hot: null, topic: '', guess: null, game: null, lastCat: '', lastKind: null, lastKey: null, prev: '', told: [], said: {}, turn: 0 })
 
 export type Talk = {
   t: Thread

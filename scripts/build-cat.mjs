@@ -410,7 +410,8 @@ function buildInside(root, errors) {
   for (const f of files) {
     const file = `content/cat/vnutri/${f}`
     let has = null
-    const close = () => has && !has.has('слова') && errors.push(`${file}: у «${has.name}» нет строки «слова:»`)
+    // «после fever» узнаётся не по словам, а по тому, что случилось минуту назад
+    const close = () => has && !has.has('слова') && !has.name.startsWith('после ') && errors.push(`${file}: у «${has.name}» нет строки «слова:»`)
     for (const [n, raw] of fs.readFileSync(path.join(dir, f), 'utf8').replace(/\r\n/g, '\n').split('\n').entries()) {
       const line = raw.trim()
       const at = `${file}:${n + 1}`

@@ -111,6 +111,8 @@ function aboutKinds(k: Talk): { kind: Kind; weight: number }[] {
   const theme = t.card?.id.split('-')[0] ?? t.theme
   const out: { kind: Kind; weight: number }[] = []
   for (const kind of book()) {
+    // «после беды» читают только тогда, когда она случилась (after.ts)
+    if (kind.name.startsWith('после ')) continue
     // общее — только если у самого дела своего ответа нет; вид дела, названный мимоходом, — тоже
     if (kind.name === 'любое') out.push({ kind, weight: -1.5 })
     // «написать реферат» — это реферат, а не письмо: предмет важнее глагола
@@ -125,14 +127,14 @@ const asWord = (raw: string): Word => ({ raw, stem: same(stem(raw)), soft: false
 
 const used = (k: Talk, kind: string, row: number) => `in-${kind}-${row}` in k.t.said
 
-function best(k: Talk, spare: number, again = false): Pick | null {
+function best(k: Talk, spare: number, again = false, among = aboutKinds(k)): Pick | null {
   const { h, t } = k
   if (!h.list.length || h.list.length > 16) return null
   const slots = slotsOf(h)
   const own = new Set(gist(`${t.deal ? `${t.deal.title} ${stepAt(t.deal, t.at).text}` : ''} ${t.about}`))
   const rest = heavy(h.list)
   let out: Pick | null = null
-  for (const { kind, weight } of aboutKinds(k)) {
+  for (const { kind, weight } of among) {
     // вид дела назван только в самой фразе: это слово и слова строки — разные, иначе «готово, уф» станет ужином
     const alone = weight <= -2
     rowsOf(kind).forEach((row, i) => {
@@ -167,6 +169,25 @@ export function inside(k: Talk, spare: number, bare = true, least = 0): Reply | 
   const text = (again ? 'Ответ прежний. ' : '') + hit.text.replace('{шаг}', step || 'самое маленькое').replace(/\{(\/?[^{}]+)\}/gu, '$1')
   if (named) t.pointed = t.turn
   return { text: text + (named || again ? '' : pointer(k, text)), kind: 'step', key }
+}
+
+const named = (names: readonly string[]) => names.flatMap((name, i) => book().filter((x) => x.name === name).map((kind) => ({ kind, weight: -i * 0.4 })))
+
+/** Ответ со страниц «после …»: что случилось, уже известно, поэтому лишнее слово-другое простительно */
+export function fromBook(k: Talk, names: readonly string[], repeat = true): { text: string; key: string } | null {
+  const among = named(names)
+  const hit = best(k, 2, false, among) ?? (repeat ? best(k, 2, true, among) : null)
+  if (!hit || !hit.groups) return null
+  const key = `in-${hit.kind}-${hit.row}`
+  const again = key in k.t.said
+  k.t.said[key] = 1
+  return { text: (again ? 'Скажу *то же самое*: ' : '') + (again ? hit.text.replace(/\*/g, '') : hit.text), key }
+}
+
+/** «не знаю» этих страниц, которого ещё не было */
+export function idleOf(k: Talk, names: readonly string[]): string | null {
+  const lines = named(names).flatMap((x) => x.kind.dunno)
+  return lines.find((x) => isNew(k, x)) ?? lines[0] ?? null
 }
 
 /** Ничего не подошло: кто знает ответ в делах этого вида */

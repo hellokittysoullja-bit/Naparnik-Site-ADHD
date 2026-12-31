@@ -1,10 +1,12 @@
 import { mentionsMedical } from '@/lib/ai/guards/output'
 import { careOf, moodIn, mournsIn } from '@/lib/care'
+import { careByKey } from '@/lib/care-lines'
 import { gravely, type ScriptedReply } from '@/lib/scripted-companion'
 import { helpNow } from '@/lib/talk'
-import { urgentPlan } from '@/lib/urgent'
+import { urgentPlan, type UrgentPlan } from '@/lib/urgent'
 import { readable } from '@/lib/verb-plans'
 import { timeIn } from '@/lib/when'
+import { after, careHot, careSaid, mournKey, onlyStiff, SORE, stay, struck, takeUrgent, tooSoon } from './after'
 import { capital } from './capitals'
 import { calendar, oneHour } from './calendar'
 import { count } from './count'
@@ -81,6 +83,8 @@ function missed(k: Talk, grave: ScriptedReply): boolean {
   if (LOST_WORK.test(p)) return true
   // «утонула в рилсах» — залипла, а не беда
   if (/утону\p{L}*\s+в\s+(?:рилс|тикток|лент|ютуб|шортс|телефон|сериал|инст|игр|соцсет|мем)/u.test(p)) return true
+  // спина не болит, а затекла: тут встать и пройтись, а не лежать с грелкой
+  if (onlyStiff(p) && /(?<!\p{L})(?:спин|шея|шею|шее|плеч|поясниц)/u.test(p)) return true
   if (LAG.test(p) && !/ноут|комп|стираль|машин/u.test(p)) return true
   // «завалил экзамен, всё зря»: это неудача, а не утрата, и для неё есть свой ответ
   if (mournsIn(said) && !DEATH.test(p) && FAIL.test(p)) return true
@@ -181,6 +185,9 @@ export function step(t: Thread, saidRaw: string, ask: Ask, live = false): Reply 
     const again = answer(talk(t, ask, rest, plain(rest), pick, seed, live), bot)
     if (again.key !== 'lost' && again.key !== 'listen') out = again
   }
+  // речь ещё о беде или боли, а ответ — обычный совет от одного слова или «не понял»: остаться рядом честнее
+  if (tooSoon(now, out)) out = stay(now) ?? out
+  if (out.key && SORE.test(out.key)) t.hot = { kind: 'body', key: out.key.slice(4), at: t.turn }
   // слово в слово то же, что минуту назад, живой собеседник не говорит
   if (live && out.kind !== 'care' && out.kind !== 'urgent' && cap(out.text) === cap(t.lastCat)) {
     out = another(now) ?? { ...out, text: pick('same', ['Ответ у меня *тот же*, честно. Если я не о том, скажи иначе, хоть двумя словами.', 'Тут я бы *повторил* то же самое. Что изменилось с прошлой минуты?']), key: 'same' }
@@ -255,16 +262,26 @@ const BYE_ALONE = /^(?:(?:ну|ладно|все|всё|ок|окей)[\s,]+)*(?
 function answer(k: Talk, bot: boolean | 'here'): Reply {
   const { t, ask, said, p, pick } = k
   // беда, срочное, горе, лекарства, «напомни»: раньше любой нити и любого совпадения слов
-  const care = careOf(said)
-  if (care) return { text: care.line, kind: 'care', care: care.key }
+  const care = careOf(said) ?? (struck(p) ? careByKey('harm') : null)
+  if (care) {
+    careHot(t, care.key)
+    return { text: care.line, kind: 'care', care: care.key }
+  }
   // угроза, разбитая на две реплики («не хочу» / «жить»)
   const split = k.live ? helpNow(said, ask.turns.findLast((x) => x.who === 'user')?.text) : null
-  if (split) return { text: split.line, kind: 'care', care: split.key }
+  if (split) {
+    careHot(t, split.key)
+    return { text: split.line, kind: 'care', care: split.key }
+  }
+  // «боль сильная», «не буду звонить»: слова о том, что только что случилось
+  const still = after(k)
+  if (still) return still
   const name = named(k)
   if (name) return name
   // точный вопрос к знаниям — раньше слов-команд: «напомни теорему Пифагора» не просьба позвать, «кто первый космонавт» не болтовня
   const exact = exactly(k)
-  const grave = gravely(said, bot, urgentPlan)
+  let now: UrgentPlan | null = null
+  const grave = gravely(said, bot, (x) => (now = urgentPlan(x)))
   if (grave && !grave.startStep && !grave.remind && mournsIn(said) && !missed(k, grave)) {
     // «уволили, надо резюме, а руки опускаются»: сначала посочувствовать, потом показать самый маленький вход
     const need = k.deals().filter((d) => d.from !== 'general')
@@ -273,7 +290,11 @@ function answer(k: Talk, bot: boolean | 'here'): Reply {
       return { text: `Мне жаль, это правда *тяжело*. Если есть хоть капля сил, вот самое маленькое: ${stepWords(stepAt(need[0]).text)}. Не сейчас, так позже, я подожду.`, kind: 'deal', ...startCard(need[0]) }
     }
   }
-  if (grave && !missed(k, grave) && !(exact && grave.remind && !timeIn(said).length)) return { text: grave.text, kind: grave.remind ? 'remind' : 'urgent', ...(grave.startStep ? { startStep: grave.startStep, minutes: grave.minutes, deal: grave.deal } : {}) }
+  if (grave && !missed(k, grave) && !(exact && grave.remind && !timeIn(said).length)) {
+    if (now && grave.text.startsWith('Я рядом. Идём')) takeUrgent(k, now)
+    else if (!grave.remind && mournsIn(said)) careHot(t, mournKey(p))
+    return { text: grave.text, kind: grave.remind ? 'remind' : 'urgent', ...(grave.startStep ? { startStep: grave.startStep, minutes: grave.minutes, deal: grave.deal } : {}) }
+  }
 
   // «запомни, что…», «меня зовут…», «забудь про…»
   const kept = keep(k)
@@ -525,7 +546,10 @@ export function think(ask: Ask): Reply {
     }
     step(t, turn.text, ask)
     // кот тогда ответил иначе (нейросеть, прошлая сборка): важны его слова, а не то, что сказали бы мы
-    if (cat !== null && cat !== cap(t.lastCat)) spoke(t, cat)
+    if (cat !== null && cat !== cap(t.lastCat)) {
+      spoke(t, cat)
+      careSaid(t, cat)
+    }
     if (cache.size > 60) cache.clear()
     cache.set(key, copy(t))
   }

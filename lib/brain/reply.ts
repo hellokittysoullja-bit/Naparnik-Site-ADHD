@@ -153,7 +153,8 @@ export function takeDeal(k: Talk, found: Deal): Reply {
 /** Одно слово о деле после ответа на другое: не два раза подряд, не после вопроса и не к длинному ответу */
 export function pointer(k: Talk, text: string): string {
   const { t } = k
-  if (!t.deal || t.turn - t.pointed < 2 || /\?\s*$/.test(text) || text.length > 280) return ''
+  // посреди ожога и потопа «и обратно» не говорят: порядок действий и так перед глазами
+  if (!t.deal || t.deal.from === 'urgent' || t.turn - t.pointed < 2 || /\?\s*$/.test(text) || text.length > 280) return ''
   t.pointed = t.turn
   return ` И обратно: ${stepWords(stepAt(t.deal, t.at).text)}.`
 }
