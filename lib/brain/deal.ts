@@ -210,6 +210,8 @@ export function dealOf(piece: string, said = piece): Deal | null {
       if (!told && !fromBase(title)) return null
     }
   } else {
+    // «купил молоко», «оплатил курс»: уже сделано, а база по этим словам нашла бы план «купить» и «оплатить»
+    if (isPast(first)) return null
     // без глагола — только то, что база знает делом: «врач в 10», «курсовая», «посуда»
     const hit = exactTitle(title) || (wordList(title).length <= 4 && fromBase(title))
     if (!hit) return null
@@ -217,6 +219,8 @@ export function dealOf(piece: string, said = piece): Deal | null {
   // «цели ставлю», «ложусь и ничего»: рассказ, а не название дела
   if ([second, ...others].some((w) => /^(?:ничего|ничем|хочется|никак|никуда|нигде|сел|села|л[её]г|легла|тишина)$/u.test(w)) || (!verb && [first, second, ...others].some((w) => /(?:аю|яю|влю|плю|млю|блю|рую|ьзую)$/u.test(w)))) return null
   const plan = planFor(title)
+  // «а деньги где брать» — вопрос, даже без знака вопроса
+  if (plan?.from === 'general' && /(?<!\p{L})(?:где|куда|откуда|зачем|почему)(?!\p{L})/u.test(plain(said))) return null
   if (!plan || !plan.steps.length || (!verb && plan.from === 'general')) return null
   return { title, steps: plan.steps, from: plan.from, ...(verb ? {} : { loose: true as const }), when: time.when, at: time.at }
 }

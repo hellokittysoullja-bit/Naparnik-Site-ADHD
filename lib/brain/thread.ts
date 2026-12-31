@@ -37,13 +37,17 @@ export type Thread = {
   guess: { said: string; themes: string[] } | null
   lastCat: string
   lastKind: Kind | null
+  /** прошлая реплика человека: «15 процентов от 4000» — «а 20» */
+  prev: string
+  /** ключ прошлого ответа: «почему?» после монетки — о выборе */
+  lastKey: string | null
   /** что кот уже говорил: второй раз то же самое не скажет */
   told: string[]
   /** какие варианты уже звучали */
   said: Record<string, number>
   turn: number
 }
-export const fresh = (): Thread => ({ deal: null, at: 0, shelf: [], list: [], offer: null, card: null, tried: 0, theme: null, hint: null, did: false, since: 0, about: '', draft: null, topic: '', guess: null, game: null, lastCat: '', lastKind: null, told: [], said: {}, turn: 0 })
+export const fresh = (): Thread => ({ deal: null, at: 0, shelf: [], list: [], offer: null, card: null, tried: 0, theme: null, hint: null, did: false, since: 0, about: '', draft: null, topic: '', guess: null, game: null, lastCat: '', lastKind: null, lastKey: null, prev: '', told: [], said: {}, turn: 0 })
 
 export type Talk = {
   t: Thread

@@ -98,6 +98,9 @@ export function cardReply(k: Talk, c: Card, text?: string): Reply {
   return { text: fill(line, k.ask), kind, key: c.id, ...step }
 }
 
+/** этой строки в разговоре ещё не было */
+export const isNew = (k: Talk, line: string): boolean => !k.t.told.includes(cap(fill(line, k.ask)))
+
 /** есть ли у карточки что-то, чего кот ещё не говорил */
 export const unsaid = (k: Talk, c: Card): boolean => [...c.say, ...(c.other ?? []), c.next, c.why].some((x) => x && !k.t.told.includes(cap(fill(x, k.ask))))
 /** «почему?»: своё объяснение карточки, а нет его — объяснение темы */
