@@ -32,7 +32,7 @@ export const OUT_ANSWERS = 'lib/brain/answers.generated.ts'
 const ANSWER_KEYS = { спрашивают: 'ask', ответ: 'say', почему: 'why', другое: 'other', дальше: 'next', шаг: 'step', 'к делу': 'about', слова: 'must', 'в боте': 'bot', 'в телеграме': 'tg', источник: 'src' }
 const ANSWER_MAX = 330
 /** «раздел: приложение» в шапке файла: коту важно, про что полка (lib/brain/think.ts) */
-const ANSWER_PARTS = { приложение: 'app', разговор: 'chat', знания: 'fact', 'внутри дела': 'aside' }
+const ANSWER_PARTS = { приложение: 'app', разговор: 'chat', знания: 'fact', 'внутри дела': 'aside', тема: 'theme' }
 const STEP_WORDS = 9
 
 /**
@@ -228,8 +228,9 @@ function buildAnswers(root, errors) {
       const id = first.trim()
       const at = `${file}: ${id}`
       if (!/^[a-z0-9-]{2,40}$/.test(id)) errors.push(`${at}: имя карточки — латиница, цифры и дефис`)
-      if (seen.has(id)) errors.push(`${at}: такое имя уже есть в ${seen.get(id)}`)
-      seen.set(id, file)
+      const name = partOf === 'theme' ? `тема ${id}` : id
+      if (seen.has(name)) errors.push(`${at}: такое имя уже есть в ${seen.get(name)}`)
+      seen.set(name, file)
       const card = { id, ...(partOf ? { part: partOf } : {}), ask: [], say: [] }
       let source = ''
       for (const line of lines) {
@@ -259,7 +260,8 @@ function buildAnswers(root, errors) {
           else card[key] = clean
         }
       }
-      if (card.ask.length < 2) errors.push(`${at}: меньше двух формулировок «спрашивают»`)
+      // тема — ответ, когда понятно только, о чём речь: формулировок у неё нет, её узнают по похожим карточкам
+      if (card.part !== 'theme' && card.ask.length < 2) errors.push(`${at}: меньше двух формулировок «спрашивают»`)
       if (!card.say.length) errors.push(`${at}: нет строки «ответ»`)
       if (needSource && !source) errors.push(`${at}: нет источника (шапка файла его требует)`)
       cards.push(card)
@@ -304,7 +306,12 @@ export function buildCat(root = ROOT) {
       null,
       1,
     )}\n`
-  const answersTs = HEADER + "import type { Card } from './find'\n\n" + `export const ANSWERS: readonly Card[] = [\n${answers.map((a) => `  ${JSON.stringify(a)},\n`).join('')}]\n`
+  const themes = Object.fromEntries(answers.filter((a) => a.part === 'theme').map((a) => [a.id, a.say]))
+  const answersTs =
+    HEADER +
+    "import type { Card } from './find'\n\n" +
+    `export const ANSWERS: readonly Card[] = [\n${answers.filter((a) => a.part !== 'theme').map((a) => `  ${JSON.stringify(a)},\n`).join('')}]\n\n` +
+    `/** начало названия карточек → что сказать, когда понятна только тема */\nexport const THEMES: Readonly<Record<string, readonly string[]>> = ${JSON.stringify(themes, null, 1)}\n`
   return { errors, cards, books, answers, files: { [OUT_CARDS]: cardsTs, [OUT_PERSONA]: personaTs, [OUT_LIBRARY]: libraryTs, [OUT_ANSWERS]: answersTs } }
 }
 
