@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useFirstFrameReady } from "@/lib/first-frame";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { motion, useReducedMotion } from "motion/react";
+import { motion, useReducedMotion } from "@/components/moving";
 import { Button } from "@/components/ui/button";
 import { ArrowRight, CalendarCheck, Play, Sparkles } from "lucide-react";
 import { CompanionChat } from "@/components/companion-chat";

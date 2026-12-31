@@ -101,7 +101,7 @@ export function NoteDeco({ steps, follow = false, room }: { steps: number; /** Ñ
       <span className="note-loop -bottom-[7px] -left-[7px] -scale-y-100">{loop}</span>
       <span className="note-loop -bottom-[7px] -right-[7px] -scale-100">{loop}</span>
       <span className="note-seal -right-[18px] -top-[20px]">
-        <span className="note-seal-star" />
+        <span className="note-seal-box"><span className="note-seal-star" /></span>
         <span className="relative">Ã—{steps}</span>
       </span>
       <span style={{ top: 46 + shift }} className="note-paw right-[14px] rotate-[14deg]" />

@@ -6,7 +6,7 @@ import { useFirstFrameReady } from '@/lib/first-frame'
 import { clearFocusPlan, readFocusPlan, saveFocusPlan, type FocusPlan } from '@/lib/focus-plan'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
+import { AnimatePresence, motion, useReducedMotion } from '@/components/moving'
 import { Button } from '@/components/ui/button'
 import { MascotDoll as MascotSvg } from '@/components/mascot-doll'
 import { EmphasisText } from '@/components/emphasis-text'
@@ -16,6 +16,7 @@ import { ChevronLeft, Eye, EyeOff, Image as ImageIcon, LayoutList, NotebookPen, 
 import { SoundChip, type SoundChoice } from '@/components/sound-chip'
 import { CALM_CAT, FocusCalm } from '@/components/focus-calm'
 import { FLIGHT_MS, FocusCat, FocusCatStage, useFocusCat } from '@/components/focus-cat'
+import { RingArc } from '@/components/focus-ring'
 import { CareHelp } from '@/components/care-help'
 import { FocusDay, preloadScene, RingBackdrop, ScenePicker, SessionAnswers, OutlinedTime } from '@/components/focus-day'
 import { dayScene, GARLAND, readFocusScene, saveFocusScene, sceneSrc, type FocusSceneKey } from '@/lib/focus-scenes'
@@ -2368,7 +2369,7 @@ function FocusScreens() {
                     className={`w-full rounded-xl border px-2 py-3 text-sm font-semibold transition-colors ${
                       minutes === d
                         ? 'border-primary bg-primary text-primary-foreground'
-                        : 'glass text-muted-foreground transition-[filter] duration-150 hover:text-foreground hover:brightness-125'
+                        : 'glass glass-solid text-muted-foreground transition-[filter] duration-150 hover:text-foreground hover:brightness-125'
                     }`}
                   >
                     {d} мин
@@ -2463,7 +2464,6 @@ function FocusScreens() {
 
   if (phase === 'starting' || phase === 'running') {
     const starting = phase === 'starting'
-    const C = 2 * Math.PI * 72
     return (
       <>
         <RingBackdrop bg={ring} starting={starting} />
@@ -2514,24 +2514,7 @@ function FocusScreens() {
             <svg className="sui pointer-events-none absolute -left-4 -top-4 size-[calc(100%+2rem)]" viewBox="0 0 156 156" aria-hidden="true">
               <circle cx="78" cy="78" r="72" fill="none" stroke="color-mix(in oklab, var(--foreground) 14%, transparent)" strokeWidth="6.5" />
             </svg>
-            {!timeUp && <svg className="sui focus-ring-arc pointer-events-none absolute -left-4 -top-4 size-[calc(100%+2rem)]" viewBox="0 0 156 156" aria-hidden="true">
-              <circle
-                cx="78"
-                cy="78"
-                r="72"
-                fill="none"
-                stroke="var(--primary)"
-                strokeWidth="6.5"
-                strokeLinecap="round"
-                style={{
-                  strokeDasharray: `${C * (1 - progress)} ${C}`,
-                  strokeDashoffset: -C * progress,
-                  transform: 'rotate(-90deg)',
-                  transformOrigin: '78px 78px',
-                  transition: reducedMotion ? 'none' : 'stroke-dashoffset 1s linear, stroke-dasharray 1s linear',
-                }}
-              />
-            </svg>}
+            {!timeUp && <RingArc progress={progress} total={total} still={!!reducedMotion} />}
             {!timeUp && !waiting && progress < 0.995 && (
               <div
                 className="sui focus-ring-head"

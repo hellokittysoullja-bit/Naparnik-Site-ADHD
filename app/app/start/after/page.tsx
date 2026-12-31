@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import { Moving } from '@/components/moving'
 import { AfterFirst } from '@/components/onboarding/after-first'
 
 export const metadata: Metadata = {
@@ -7,5 +8,9 @@ export const metadata: Metadata = {
 }
 
 export default function AfterFirstPage() {
-  return <AfterFirst />
+  return (
+    <Moving>
+      <AfterFirst />
+    </Moving>
+  )
 }

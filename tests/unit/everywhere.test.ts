@@ -18,6 +18,19 @@ const screens = [...walk('components'), ...walk('app').filter((f) => !f.startsWi
 const client = [...screens, ...walk('hooks'), ...walk('lib').filter((f) => !/^lib\/(?:(?:ai|tg|vault)\/|pocket-base\.worker)/.test(f))]
 const having = (files: string[], rule: RegExp) => files.filter((f) => rule.test(code(f))).sort()
 
+/** кто кого тянет за собой: пути от экрана до каждого файла */
+const file = (from: string, to: string) => {
+  const base = to.startsWith('@/') ? to.slice(2) : to.startsWith('.') ? join(from, '..', to) : ''
+  return base && ['', '.ts', '.tsx', '/index.ts'].map((x) => base + x).find((p) => /\.tsx?$/.test(p) && existsSync(join(root, p)))
+}
+/** что файл тянет сразу: import и export … from; типы и import() не в счёт */
+const next = (f: string) => [...code(f).matchAll(/^(?:import|export)\s+(?!type\b)(?:[^'"`;]*?\sfrom\s+)?['"]([^'"]+)['"]/gm)].map((m) => file(f, m[1])).filter((p): p is string => Boolean(p))
+const reach = (from: string[]) => {
+  const way = new Map(from.map((f) => [f, f]))
+  for (const [f, path] of way) for (const to of next(f)) if (!way.has(to)) way.set(to, `${path} → ${to}`)
+  return way
+}
+
 /** поля со своими словами: ползунки, время, файлы и галочки словами не бывают */
 const FIELD = /<(?:input|textarea)(?=[\s>])(?:(?!\/>|<\/textarea>)[\s\S])*?(?:\/>|<\/textarea>)/g
 const written = screens.filter((f) => (code(f).match(FIELD) ?? []).some((m) => !/type="(?:range|time|date|file|checkbox|radio|hidden)"/.test(m))).sort()
@@ -64,19 +77,8 @@ describe('одно правило — одно место в коде', () => {
   it('правила понимания слов не едут в первой загрузке экрана: их берут через lib/words.ts и lazyCode', () => {
     // правила растут с каждым найденным случаем: в общем пакете каждый новый открывал бы Фокус и «Дела» позже
     const HEAVY = ['care', 'care-rules', 'dump', 'lines', 'hangs', 'has-deal', 'remind-ask', 'scripted-companion', 'urgent', 'verb-plans', 'simple-plan', 'talk', 'words-full', 'ai/guards/said', 'ai/guards/life', 'ai/guards/mend', 'ai/guards/input'].map((f) => `lib/${f}.ts`)
-    const file = (from: string, to: string) => {
-      const base = to.startsWith('@/') ? to.slice(2) : to.startsWith('.') ? join(from, '..', to) : ''
-      return base && ['', '.ts', '.tsx', '/index.ts'].map((x) => base + x).find((p) => /\.tsx?$/.test(p) && existsSync(join(root, p)))
-    }
-    /** что файл тянет сразу: import и export … from; типы и import() не в счёт */
-    const next = (f: string) => [...code(f).matchAll(/^(?:import|export)\s+(?!type\b)(?:[^'"`;]*?\sfrom\s+)?['"]([^'"]+)['"]/gm)].map((m) => file(f, m[1])).filter((p): p is string => Boolean(p))
-    const reach = (from: string[]) => {
-      const way = new Map(from.map((f) => [f, f]))
-      for (const [f, path] of way) for (const to of next(f)) if (!way.has(to)) way.set(to, `${path} → ${to}`)
-      return way
-    }
     // переписка сама решает, что коту можно запомнить (lib/ai/memory/write-guard.ts), и проверка ввода ей нужна сразу
-    const chat = (f: string) => /companion-chat|home-screen|app\/chat/.test(f)
+    const chat = (f: string) => /companion-chat|chat-row|home-screen|app\/chat/.test(f)
     const rest = reach(screens.filter((f) => !chat(f)))
     const talk = reach(screens.filter(chat))
     expect(rest.size).toBeGreaterThan(150)
@@ -86,6 +88,20 @@ describe('одно правило — одно место в коде', () => {
     // память, фон и меню — на каждой странице, даже на лендинге и в документах: правил дела там нет
     const everywhere = reach(['components/app-backdrop.tsx', 'components/app-nav.tsx', 'components/app-scroll.tsx', 'components/mascot-doll.tsx', 'components/ui/button.tsx'])
     expect(['break-task', 'deals', 'when'].map((f) => everywhere.get(`lib/${f}.ts`)).filter(Boolean)).toEqual([])
+  })
+  it('анимации экранов — облегчённые (components/moving.tsx), и страница с ними стоит внутри <Moving>: без него они замерли бы на первом кадре', () => {
+    // полный motion нужен только лендингу: там реплика перелетает из ответа
+    expect(having(client, /import\s*\{[^}]*\bmotion\b[^}]*\}\s*from\s*['"]motion\/react['"]/)).toEqual(['components/landing/hero.tsx'])
+    const pages = walk('app').filter((f) => f.endsWith('page.tsx'))
+    const moving = pages.filter((p) => [...reach([p]).keys()].some((f) => /import\s*\{[^}]*\bmotion\b[^}]*\}\s*from\s*['"]@\/components\/moving['"]/.test(code(f))))
+    expect(moving.length).toBeGreaterThan(5)
+    expect(moving.filter((p) => !/<Moving>/.test(code(p)))).toEqual([])
+  })
+  it('библиотека нейросети и схемы (zod) остаются на сервере: на телефон едут свой клиент переписки и свои проверки', () => {
+    // 57 КБ на экран переписки (31.12): разговор ведёт lib/chat-client.ts, вызовы инструментов читает lib/ai/tools/device.ts
+    const phone = reach(client)
+    expect(phone.size).toBeGreaterThan(200)
+    expect([...phone].filter(([f]) => /^import\s+(?!type\b)(?:[^'"`;]*?\sfrom\s+)?['"](?:ai|zod|@ai-sdk\/[\w-]+)(?:\/[^'"]*)?['"]/m.test(code(f))).map(([, path]) => path)).toEqual([])
   })
   it('разбить дело просит только askBreak: у него срок ответа, помощь в беде и простой план без сети', () => {
     expect(having(client, /['"`]\/api\/breakdown['"`]/)).toEqual(['lib/break-client.ts'])

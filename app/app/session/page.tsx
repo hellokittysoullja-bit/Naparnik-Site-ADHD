@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import { Suspense } from 'react'
 import { FocusSession } from '@/components/focus-session'
 import { FocusScene } from '@/components/focus-scene'
+import { Moving } from '@/components/moving'
 import { preloadCatPoster } from '@/lib/font-preload'
 
 export const metadata: Metadata = {
@@ -15,7 +16,9 @@ export default function SessionPage() {
     <main className="session-main app-page-enter flex min-h-dvh flex-col pb-[calc(4.5rem+var(--sab))]">
       <FocusScene />
       <Suspense fallback={null}>
-        <FocusSession />
+        <Moving>
+          <FocusSession />
+        </Moving>
       </Suspense>
     </main>
   )

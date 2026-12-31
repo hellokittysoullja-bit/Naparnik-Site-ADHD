@@ -8,7 +8,7 @@
  * ноль расхождений между страницей «Мир» и моментом награды.
  */
 
-import type { CSSProperties, ReactNode } from 'react'
+import { Fragment, type CSSProperties, type ReactNode } from 'react'
 import { poolElementByKey } from '@/lib/island-elements'
 import type { IslandFindEntry } from '@/lib/memory'
 
@@ -18,19 +18,57 @@ export const ISLAND_COLORS = {
   groundDark: 'var(--color-accent)',
   green: 'var(--color-primary)',
   soft: 'var(--color-muted-foreground)',
-  warm: 'oklch(0.75 0.15 65)',
+  warm: 'var(--island-warm, oklch(0.75 0.15 65))',
 } as const
 
 const c = ISLAND_COLORS
 
 /**
- * Мерцание и покачивание — CSS-анимации (.sv-pulse, .sv-sway в globals.css), а не SMIL <animate>: SMIL браузер
- * считает в главном потоке и на каждом шаге перерисовывает весь SVG вместе со стилями (Мир в покое, CPU ×6: 2,5 с
- * работы из 5 с). Значения и ритм те же, что были у SMIL: «a;b;a» за dur, линейно (15.11).
+ * Те же рисунки в других красках — подменой переменных цвета, а не CSS-фильтром: фильтр браузер считает заново на
+ * каждом кадре, где под ним что-то качается (31.12). Гряда общего фона — цвета после brightness(0.4) saturate(0.6),
+ * ещё не построенное на острове — после saturate(0); значения сняты с экрана, картинка та же.
  */
-const pulse = (lo: number, hi: number, dur: string): CSSProperties => ({ '--lo': lo, '--hi': hi, '--d': dur }) as CSSProperties
-const sway = (deg: number, x: number, y: number, dur: string): CSSProperties =>
-  ({ '--a': `${deg}deg`, '--d': dur, transformOrigin: `${x}px ${y}px` }) as CSSProperties
+export const RIDGE_TINT = {
+  '--color-primary': 'rgb(71 90 43)',
+  '--color-accent': 'rgb(18 19 17)',
+  '--color-muted-foreground': 'rgb(61 61 59)',
+  '--color-card': 'rgb(9 10 9)',
+  '--island-warm': 'rgb(83 62 38)',
+} as CSSProperties
+export const GHOST_TINT = {
+  '--color-primary': 'rgb(206 206 206)',
+  '--color-accent': 'rgb(46 46 46)',
+  '--color-muted-foreground': 'rgb(152 152 152)',
+  '--color-card': 'rgb(24 24 24)',
+  '--island-warm': 'rgb(162 162 162)',
+} as CSSProperties
+
+/** Прямоугольник в единицах рисунка: x, y, ширина, высота */
+export type Box = readonly [x: number, y: number, w: number, h: number]
+
+/**
+ * ЖИВАЯ ДЕТАЛЬ рисунка: крона на ветру, пламя, ореол фонаря, звезда. Каждая стоит отдельным маленьким <svg> поверх
+ * неподвижной картинки (components/live-piece.tsx), и двигает его видеокарта. Пока детали качались внутри общего SVG,
+ * движок Safari на каждом кадре заново рисовал весь рисунок — остров с сотнями находок, гряду с фильтром: Мир лагал тем
+ * сильнее, чем дольше человек с нами (31.12). Ритм и значения те же, что были у SMIL «a;b;a» (15.11).
+ */
+export type LivePart = {
+  key: string
+  /** где деталь на рисунке — с запасом на сглаживание */
+  box: Box
+  className: 'sv-pulse' | 'sv-sway' | 'sv-glow'
+  vars: CSSProperties
+  /** непрозрачность до начала мерцания и без движения; по умолчанию 1 */
+  rest?: number
+  /** точка поворота и роста, если нужна */
+  origin?: readonly [x: number, y: number]
+  node: ReactNode
+}
+
+/** Мерцание «lo;hi;lo» за dur секунд с задержкой begin */
+export const pulseVars = (lo: number, hi: number, dur: number, begin = 0) =>
+  ({ '--lo': lo, '--hi': hi, '--d': `${dur}s`, '--b': `${begin}s` }) as CSSProperties
+const swayVars = (deg: number, dur: string) => ({ '--a': `${deg}deg`, '--d': dur }) as CSSProperties
 
 // ---------- Ориентиры (старты 1–10) ----------
 
@@ -40,82 +78,179 @@ export const landmarkKeys = [
   'lantern', 'tree2', 'flag', 'dock', 'moon',
 ] as const
 
-/**
- * Сырые узлы ориентиров (всегда «раскрытые»). Обёртку призрачности
- * (opacity/saturate для ещё не открытых) накладывает страница «Мир».
- */
-export const landmarkNodes: ReactNode[] = [
+/** Ориентир: неподвижный рисунок и его живые детали (стоят поверх). Между собой ориентиры не пересекаются. */
+export type Landmark = { still: ReactNode; live: LivePart[] }
+
+export const landmarkParts: Landmark[] = [
   // 0 — Первый росток
-  <>
-    <path d="M196 150 q0 -14 0 -20" stroke={c.green} strokeWidth="2.5" fill="none" strokeLinecap="round" />
-    <path d="M196 136 q-8 -4 -10 -12 q10 0 10 12" fill={c.green} />
-    <path d="M196 140 q8 -4 10 -12 q-10 0 -10 12" fill={c.green} />
-  </>,
+  {
+    still: (
+      <>
+        <path d="M196 150 q0 -14 0 -20" stroke={c.green} strokeWidth="2.5" fill="none" strokeLinecap="round" />
+        <path d="M196 136 q-8 -4 -10 -12 q10 0 10 12" fill={c.green} />
+        <path d="M196 140 q8 -4 10 -12 q-10 0 -10 12" fill={c.green} />
+      </>
+    ),
+    live: [],
+  },
   // 1 — Дерево (лёгкое покачивание кроны от корня — тот же принцип
   // «дыхания», что уже у костра и фонаря, просто через поворот, не opacity)
-  <g className="sv-sway" style={sway(1.2, 121, 146, '5s')}>
-    <rect x="118" y="118" width="6" height="28" rx="3" fill={c.groundDark} />
-    <circle cx="121" cy="108" r="20" fill={c.green} opacity="0.9" />
-    <circle cx="108" cy="118" r="12" fill={c.green} opacity="0.75" />
-    <circle cx="134" cy="116" r="13" fill={c.green} opacity="0.8" />
-  </g>,
+  {
+    still: null,
+    live: [
+      {
+        key: 'tree',
+        box: [94, 86, 56, 62],
+        className: 'sv-sway',
+        vars: swayVars(1.2, '5s'),
+        origin: [121, 146],
+        node: (
+          <>
+            <rect x="118" y="118" width="6" height="28" rx="3" fill={c.groundDark} />
+            <circle cx="121" cy="108" r="20" fill={c.green} opacity="0.9" />
+            <circle cx="108" cy="118" r="12" fill={c.green} opacity="0.75" />
+            <circle cx="134" cy="116" r="13" fill={c.green} opacity="0.8" />
+          </>
+        ),
+      },
+    ],
+  },
   // 2 — Костёр
-  <>
-    <line x1="238" y1="148" x2="252" y2="140" stroke={c.groundDark} strokeWidth="4" strokeLinecap="round" />
-    <line x1="252" y1="148" x2="238" y2="140" stroke={c.groundDark} strokeWidth="4" strokeLinecap="round" />
-    {/* ореол: радиус 15 → 19 → 15 — тот же круг r=18 масштабом от центра (без анимации — прежние 18) */}
-    <circle
-      cx="245"
-      cy="134"
-      r="18"
-      fill={c.warm}
-      opacity="0.12"
-      className="sv-glow"
-      style={{ ...pulse(0.07, 0.18, '2.4s'), '--s0': 15 / 18, '--s1': 19 / 18, transformOrigin: '245px 134px' } as CSSProperties}
-    />
-    <path d="M245 138 q-6 -8 0 -16 q2 6 5 8 q3 -4 2 -8 q7 8 -1 16 q-3 2 -6 0z" fill={c.warm} className="sv-pulse" style={pulse(1, 0.75, '1.6s')} />
-  </>,
+  {
+    still: (
+      <>
+        <line x1="238" y1="148" x2="252" y2="140" stroke={c.groundDark} strokeWidth="4" strokeLinecap="round" />
+        <line x1="252" y1="148" x2="238" y2="140" stroke={c.groundDark} strokeWidth="4" strokeLinecap="round" />
+      </>
+    ),
+    live: [
+      // ореол: радиус 15 → 19 → 15 — тот же круг r=18 масштабом от центра
+      {
+        key: 'glow',
+        box: [226, 115, 38, 38],
+        className: 'sv-glow',
+        vars: { ...pulseVars(0.07, 0.18, 2.4), '--s0': 15 / 18, '--s1': 19 / 18 } as CSSProperties,
+        rest: 0.12,
+        origin: [245, 134],
+        node: <circle cx="245" cy="134" r="18" fill={c.warm} />,
+      },
+      {
+        key: 'flame',
+        box: [237, 120, 18, 22],
+        className: 'sv-pulse',
+        vars: pulseVars(1, 0.75, 1.6),
+        node: <path d="M245 138 q-6 -8 0 -16 q2 6 5 8 q3 -4 2 -8 q7 8 -1 16 q-3 2 -6 0z" fill={c.warm} />,
+      },
+    ],
+  },
   // 3 — Домик
-  <>
-    <rect x="152" y="96" width="34" height="26" rx="3" fill={c.groundDark} />
-    <path d="M148 98 L169 80 L190 98 Z" fill={c.green} opacity="0.85" />
-    <rect x="164" y="106" width="10" height="16" rx="2" fill={c.warm} opacity="0.9" />
-  </>,
+  {
+    still: (
+      <>
+        <rect x="152" y="96" width="34" height="26" rx="3" fill={c.groundDark} />
+        <path d="M148 98 L169 80 L190 98 Z" fill={c.green} opacity="0.85" />
+        <rect x="164" y="106" width="10" height="16" rx="2" fill={c.warm} opacity="0.9" />
+      </>
+    ),
+    live: [],
+  },
   // 4 — Грядки
-  <>
-    <ellipse cx="92" cy="152" rx="16" ry="5" fill={c.groundDark} />
-    <path d="M84 150 v-7 M92 150 v-9 M100 150 v-7" stroke={c.green} strokeWidth="2.5" strokeLinecap="round" />
-  </>,
+  {
+    still: (
+      <>
+        <ellipse cx="92" cy="152" rx="16" ry="5" fill={c.groundDark} />
+        <path d="M84 150 v-7 M92 150 v-9 M100 150 v-7" stroke={c.green} strokeWidth="2.5" strokeLinecap="round" />
+      </>
+    ),
+    live: [],
+  },
   // 5 — Фонарь
-  <>
-    <line x1="212" y1="152" x2="212" y2="118" stroke={c.soft} strokeWidth="2.5" strokeLinecap="round" />
-    <circle cx="212" cy="112" r="6" fill={c.warm} />
-    <circle cx="212" cy="112" r="11" fill={c.warm} opacity="0.25" className="sv-pulse" style={pulse(0.15, 0.35, '3.6s')} />
-  </>,
+  {
+    still: (
+      <>
+        <line x1="212" y1="152" x2="212" y2="118" stroke={c.soft} strokeWidth="2.5" strokeLinecap="round" />
+        <circle cx="212" cy="112" r="6" fill={c.warm} />
+      </>
+    ),
+    live: [
+      {
+        key: 'lamp',
+        box: [200, 100, 24, 24],
+        className: 'sv-pulse',
+        vars: pulseVars(0.15, 0.35, 3.6),
+        rest: 0.25,
+        node: <circle cx="212" cy="112" r="11" fill={c.warm} />,
+      },
+    ],
+  },
   // 6 — Второе дерево (свой ритм и амплитуда — не зеркало первого,
   // деревья на настоящем ветру не качаются синхронно)
-  <g className="sv-sway" style={sway(-1, 274.5, 136, '4.2s')}>
-    <rect x="272" y="112" width="5" height="24" rx="2.5" fill={c.groundDark} />
-    <circle cx="274" cy="102" r="15" fill={c.green} opacity="0.8" />
-    <circle cx="284" cy="110" r="9" fill={c.green} opacity="0.65" />
-  </g>,
+  {
+    still: null,
+    live: [
+      {
+        key: 'tree2',
+        box: [257, 85, 38, 53],
+        className: 'sv-sway',
+        vars: swayVars(-1, '4.2s'),
+        origin: [274.5, 136],
+        node: (
+          <>
+            <rect x="272" y="112" width="5" height="24" rx="2.5" fill={c.groundDark} />
+            <circle cx="274" cy="102" r="15" fill={c.green} opacity="0.8" />
+            <circle cx="284" cy="110" r="9" fill={c.green} opacity="0.65" />
+          </>
+        ),
+      },
+    ],
+  },
   // 7 — Флаг
-  <>
-    <line x1="68" y1="132" x2="68" y2="100" stroke={c.soft} strokeWidth="2.5" strokeLinecap="round" />
-    <path d="M68 100 L88 106 L68 112 Z" fill={c.green} />
-  </>,
+  {
+    still: (
+      <>
+        <line x1="68" y1="132" x2="68" y2="100" stroke={c.soft} strokeWidth="2.5" strokeLinecap="round" />
+        <path d="M68 100 L88 106 L68 112 Z" fill={c.green} />
+      </>
+    ),
+    live: [],
+  },
   // 8 — Причал
-  <>
-    <rect x="296" y="146" width="44" height="6" rx="3" fill={c.groundDark} />
-    <line x1="304" y1="152" x2="304" y2="162" stroke={c.groundDark} strokeWidth="3" strokeLinecap="round" />
-    <line x1="330" y1="152" x2="330" y2="162" stroke={c.groundDark} strokeWidth="3" strokeLinecap="round" />
-  </>,
+  {
+    still: (
+      <>
+        <rect x="296" y="146" width="44" height="6" rx="3" fill={c.groundDark} />
+        <line x1="304" y1="152" x2="304" y2="162" stroke={c.groundDark} strokeWidth="3" strokeLinecap="round" />
+        <line x1="330" y1="152" x2="330" y2="162" stroke={c.groundDark} strokeWidth="3" strokeLinecap="round" />
+      </>
+    ),
+    live: [],
+  },
   // 9 — Луна над островом
-  <>
-    <circle cx="320" cy="44" r="14" fill={c.warm} opacity="0.85" />
-    <circle cx="326" cy="40" r="12" fill="var(--color-card)" />
-  </>,
+  {
+    still: (
+      <>
+        <circle cx="320" cy="44" r="14" fill={c.warm} opacity="0.85" />
+        <circle cx="326" cy="40" r="12" fill="var(--color-card)" />
+      </>
+    ),
+    live: [],
+  },
 ]
+
+/**
+ * Ориентир одним узлом, вместе с живыми деталями внутри SVG: для мест, где он прорастает целиком или стоит недолго
+ * (новый ориентир, карточка «что вырастет»). Там, где рисунок остаётся на экране, — landmarkParts и LivePiece.
+ */
+export const landmarkNodes: ReactNode[] = landmarkParts.map(({ still, live }, i) => (
+  <Fragment key={landmarkKeys[i]}>
+    {still}
+    {live.map((p) => (
+      <g key={p.key} opacity={p.rest} className={p.className} style={p.origin ? { ...p.vars, transformOrigin: `${p.origin[0]}px ${p.origin[1]}px` } : p.vars}>
+        {p.node}
+      </g>
+    ))}
+  </Fragment>
+))
 
 /** Примерный «центр роста» каждого ориентира — для свечения предвкушения */
 export const landmarkAnchors: Array<{ x: number; y: number }> = [

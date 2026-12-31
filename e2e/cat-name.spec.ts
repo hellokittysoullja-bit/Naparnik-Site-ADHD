@@ -47,6 +47,8 @@ test('беда вместо имени — помощь, а кот остаёт�
 })
 
 test('кот просит имя в переписке, и оно сразу его', async ({ page }) => {
+  // ночью он об имени не спрашивает (экран ведёт в сон), и без своего часа тест падал бы каждую ночь
+  await page.clock.setFixedTime(new Date('2026-12-21T12:00:00'))
   await seed(page, { starts: STARTS })
   await page.goto('/app/chat')
   await page.getByLabel('Имя для напарника').fill('Барсик')

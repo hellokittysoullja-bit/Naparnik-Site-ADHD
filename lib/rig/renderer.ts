@@ -179,7 +179,9 @@ export class RigRenderer {
   /** targetPx — сторона холста в пикселях устройства: по ней подбирается детальность слоёв (0 — полная) */
   static async create(rig: RigData, baseUrl: string, canvas: HTMLCanvasElement, targetPx = 0): Promise<RigRenderer | null> {
     const images = await loadRigImages(rig, baseUrl);
-    const gl = canvas.getContext("webgl2", { premultipliedAlpha: true, alpha: true, antialias: true, preserveDrawingBuffer: false });
+    // antialias выключен (31.12): края кота — прозрачность самого рисунка, а не края геометрии, и вчетверо больший буфер
+    // видеокарты не менял ничего: разница в среднем 0,004 из 255
+    const gl = canvas.getContext("webgl2", { premultipliedAlpha: true, alpha: true, antialias: false, preserveDrawingBuffer: false });
     if (!gl || gl.isContextLost()) return null;
     const sh = (type: number, src: string) => {
       const s = gl.createShader(type)!;

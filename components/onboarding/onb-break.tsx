@@ -2,7 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { useReducedMotion } from 'motion/react'
+import { useReducedMotion } from '@/lib/reduced-motion'
 import { celebrateCat, nextBreakCount, playLogReveal, preloadReveal, wordCount } from '@/components/break-reveal/log-reveal'
 import { NoteDeco, WaitLog, WoodWords } from '@/components/break-reveal/note-parts'
 import { hapticReaction, hapticReward } from '@/lib/haptics'

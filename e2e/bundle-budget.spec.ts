@@ -64,6 +64,24 @@ for (const path of ['/', '/sdvg-test']) {
   })
 }
 
+// 31.12: экран 404 Next клал внутрь каждой страницы вместе с его кодом (небо, гряда, скрипт первого кадра) — ~25 КБ на лендинге и тесте
+for (const path of ['/', '/sdvg-test', '/app']) {
+  test(`экрана 404 нет внутри ${path}`, async ({ request }) => {
+    const { html, code } = await firstLoadScripts(request, path)
+    expect([html, ...code].filter((text) => text.includes('такой страницы не знаю'))).toHaveLength(0)
+  })
+}
+test('404: свой экран с котом и дорогой домой, код 404, поисковикам не нужен', async ({ page }) => {
+  const answer = await page.goto('/takoy-stranitsy-net')
+  expect(answer!.status()).toBe(404)
+  await expect(page.getByText('Хм, я такой страницы не знаю.')).toBeVisible()
+  await expect(page.getByRole('img', { name: 'Напарник растерян' })).toBeVisible()
+  await expect(page.locator('meta[name="robots"]').first()).toHaveAttribute('content', /noindex/)
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ru')
+  await page.getByRole('link', { name: 'Домой, к котику' }).or(page.getByRole('button', { name: 'Домой, к котику' })).click()
+  await expect(page).toHaveURL(/\/app$/)
+})
+
 // 14.11: на Доме библиотека анимаций нужна только пилюле меню, и та грузит её отдельно после загрузки страницы
 test('Дом: библиотеки анимаций нет в первом пакете кода', async ({ request }) => {
   const { code } = await firstLoadScripts(request, '/app')

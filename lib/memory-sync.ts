@@ -3,7 +3,7 @@ import type { ExtractLine, ExtractOp } from '@/lib/ai/agents/memory-extract'
 import { asksToForget, asksToForgetAll, asksToRemember, FACT_LIMITS, forgetMatches, forgetsLast, forgetTopic, type FactOp } from '@/lib/ai/memory/facts'
 import { factKey } from '@/lib/ai/memory/fact-key'
 import { toFactOp } from '@/lib/ai/memory/policy'
-import { memoryInput, TOOL_REFUSED } from '@/lib/ai/tools/catalog'
+import { readTool, TOOL_REFUSED } from '@/lib/ai/tools/device'
 import { applyMemoryOps, applySkillMemoryOps, forgetTopics, peekChatTimestamps, peekFacts, peekSkills, todayKey } from '@/lib/memory'
 import { isForgotten, peekForgotten, type Tomb } from '@/lib/forgotten'
 import { post } from '@/lib/post'
@@ -115,10 +115,10 @@ export function pendingUserTurns(messages: readonly UIMessage[]): number {
 export function toDeviceOp(op: ExtractOp, refs: readonly string[]): FactOp | null {
   // выжимка только добавляет и заменяет (удаляет только человек в разговоре)
   if (op.op !== 'add' && op.op !== 'replace') return null
-  const parsed = memoryInput.safeParse({ ...op, until: op.op === 'add' ? op.expiresOn : undefined })
-  if (!parsed.success) return null
+  const read = readTool.memory({ ...op, until: op.op === 'add' ? op.expiresOn : undefined })
+  if (!read) return null
   // источник — «сказал о себе»: «запиши» в одной реплике куска не делает явными все факты куска (аудит 12.11)
-  const r = toFactOp(parsed.data, { refs, lastUserText: '' })
+  const r = toFactOp(read, { refs, lastUserText: '' })
   return r.ok ? r.op : null
 }
 

@@ -128,6 +128,23 @@ test('двигаются только сдвиг, размер и прозрач
   expect(seen.most).toBeLessThanOrEqual(14)
 })
 
+test.describe('без сервис-воркера: он достал бы кусок сам, мимо подмены сети', () => {
+  test.use({ serviceWorkers: 'block' })
+  test('экран праздника не доехал — обычный финал без ожидания и ошибки, дело всё равно закрыто', async ({ page }) => {
+    // браузер так и не стал свободен: заранее не скачано ничего
+    await page.addInitScript(() => {
+      window.requestIdleCallback = () => 0
+    })
+    await open(page)
+    await page.route('**/_next/static/chunks/**', (route) => route.abort())
+    await done(page)
+    await expect(page.getByRole('heading', { name: 'Сделано.' })).toBeVisible({ timeout: 2000 })
+    await expect(page.getByRole('button', { name: 'Ещё одна сессия' })).toBeVisible()
+    await expect(page.getByText('споткнулся')).toHaveCount(0)
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('naparnik:deals')!)[0].steps.every((s: { done?: boolean }) => s.done))).toBe(true)
+  })
+})
+
 test.describe('«уменьшить движение»', () => {
   test.use({ contextOptions: { reducedMotion: 'reduce' } })
   test('итог сразу, без сцены', async ({ page }) => {

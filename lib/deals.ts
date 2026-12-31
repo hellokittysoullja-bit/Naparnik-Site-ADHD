@@ -63,8 +63,13 @@ function write(key: string, value: unknown): boolean {
     unsaved.set(key, raw)
     stored = false
   }
-  window.dispatchEvent(new CustomEvent(EVENT))
+  window.dispatchEvent(new CustomEvent(EVENT, { detail: { key } }))
   return stored
+}
+/** Касается ли запись экрана «Дел»: на остальные он себя не перерисовывает (31.12). События без ключа — «изменилась вся память» */
+export function touchesDeals(e?: Event): boolean {
+  const key = (e as CustomEvent<{ key?: string } | null> | undefined)?.detail?.key
+  return !key || [DEALS_KEY, THOUGHTS_KEY, CARDS_KEY, 'naparnik:starts'].includes(key)
 }
 const uid = () => Math.random().toString(36).slice(2, 10)
 /** Одно и то же дело: большие буквы, «ё», лишние пробелы, кавычки и точка в конце не в счёт. «Отчёт.» и «отчет» — одно */

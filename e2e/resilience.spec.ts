@@ -93,3 +93,26 @@ test('испорченная память и переход по табу: До�
   await expect(page.getByText('Я споткнулся')).toHaveCount(0)
   await expect(page.getByRole('textbox', { name: 'Сообщение напарнику' })).toBeVisible()
 })
+
+// 31.12: небо и кот экрана ошибки ехали с каждой страницей сайта; теперь приходят, когда он открылся, а слова и кнопка есть сразу
+test('экран ошибки: слова и кнопка сразу, небо и кот следом, вёрстка не прыгает, «Попробовать снова» возвращает экран', async ({ page }) => {
+  await page.addInitScript(() => {
+    const real = window.matchMedia.bind(window)
+    // роняем первый же эффект экрана, который спрашивает ширину
+    window.matchMedia = (query) => {
+      if (/width/.test(query) && !(window as unknown as { healed?: boolean }).healed) throw new Error('проба')
+      return real(query)
+    }
+  })
+  await page.goto('/?intro=1')
+  const words = page.getByText('Ой. Я споткнулся.')
+  await expect(words).toBeVisible()
+  const before = await words.boundingBox()
+  await expect(page.getByRole('img', { name: 'Напарник споткнулся' })).toBeVisible()
+  await expect(page.locator('main svg').first()).toBeAttached()
+  expect(await words.boundingBox()).toEqual(before)
+  await page.evaluate(() => ((window as unknown as { healed: boolean }).healed = true))
+  await page.getByRole('button', { name: 'Попробовать снова' }).click()
+  await expect(words).toHaveCount(0)
+  await expect(page.getByRole('link', { name: /Давай/ }).or(page.getByRole('button', { name: /Давай/ })).first()).toBeVisible()
+})

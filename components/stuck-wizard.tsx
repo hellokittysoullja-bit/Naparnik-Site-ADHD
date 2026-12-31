@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useFirstFrameReady } from "@/lib/first-frame";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion, useReducedMotion } from "@/components/moving";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, BatteryLow, CloudFog, Mountain, RotateCcw, ShieldAlert, Wind, type LucideIcon } from "lucide-react";
 import { MascotDoll, type MascotExpression } from "@/components/mascot-doll";

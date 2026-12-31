@@ -26,7 +26,7 @@ function DumpDeco({ count }: { count: number }) {
       <span className="note-loop -bottom-[7px] -right-[7px] -scale-100">{loop}</span>
       {count > 0 ? (
         <span className="note-seal -right-[18px] -top-[20px]">
-          <span className="note-seal-star" />
+          <span className="note-seal-box"><span className="note-seal-star" /></span>
           <span className="relative">×{count}</span>
         </span>
       ) : (
