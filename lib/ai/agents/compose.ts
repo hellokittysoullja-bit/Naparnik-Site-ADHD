@@ -492,7 +492,7 @@ const LEADS = set(`пойти сходить съездить поехать д�
   продолжить продолжать попробовать пробовать попытаться пытаться постараться собраться собираться решиться решить забыть заставить хотеть мочь смочь помочь выйти отправиться взять договориться попросить научиться
   учиться напомнить придумать планировать`)
 /** дальше — причина, условие или рассказ: дела там нет */
-const CLAUSE = set('да но хотя зато чтобы чтоб потому поэтому пока если когда который которая которое которые которую которого что как где куда зачем почему сколько иначе ибо ведь хотя но зато поскольку раз якобы словно будто а')
+const CLAUSE = set('никогда ничего никто откуда мол типа царствие да но хотя зато чтобы чтоб потому поэтому пока если когда который которая которое которые которую которого что как где куда зачем почему сколько иначе ибо ведь хотя но зато поскольку раз якобы словно будто а')
 /** слова с несколькими значениями: с незнакомым прилагательным или родительным рядом — это уже другой предмет */
 const RISKY = set('машина карта карточка права лист щетка доска плита ручка коробка замок ключ ключи крышка лента стекло батарея трубка свеча форма номер панель система кран язык пластинка блок касса печать модель сетка рама стойка')
 const ADJ = /(?:ый|ий|ой|ая|яя|ое|ее|ые|ие|ую|юю|ого|его|ому|ему|ым|им|ых|их|ыми|ими|ою|ею)$/
@@ -567,7 +567,7 @@ const SINCE = /^(?:уже|вот|цел(?:ую|ый|ое|ых)|всю|весь|�
 const MINE_SAID = /^мо(й|я|е|ё|и|ю|его|ему|им|ем|ём|ей|их|ими)$/i
 const ROOM = /^(?:класс|групп|смен[ауые]|этаж|подъезд|курс|корпус|кабинет|школ|сад|больниц|поликлиник|роддом|квартир|отделени|окн|терминал|страниц|глав|параграф|част|уровен|раздел)/
 /** «планка минуту», «погулять часик», «стоматолог втр»: сколько и когда, а не что */
-const SPAN = /^(?:час|часа|часов|часам|минут|минуту|минуты|минутку|минутки|минуток|полминуты|часик|часок|часика|полчаса|полчасика|секунд|секунды|пн|вт|ср|чт|пт|сб|вс|втр|срд|чтв|птн|суб|вск|пон)$/
+const SPAN = /^(?:мин|сек|час|часа|часов|часам|минут|минуту|минуты|минутку|минутки|минуток|полминуты|часик|часок|часика|полчаса|полчасика|секунд|секунды|пн|вт|ср|чт|пт|сб|вс|втр|срд|чтв|птн|суб|вск|пон)$/
 const NUMBER = /^(?:одиннадцат|двенадцат|тринадцат|четырнадцат|пятнадцат|шестнадцат|семнадцат|восемнадцат|девятнадцат|двадцат|тридцат|сорок|пятьдесят|шестьдесят|семьдесят|восемьдесят|девяносто|сто$|ста$|двести|триста|десяток|десятка|полтора|полторы|дюжин)[а-я]{0,4}$/
 const MONTH = /^(?:январ|феврал|март|апрел|июн|июл|август|сентябр|октябр|ноябр|декабр)[а-я]{0,3}$|^ма[йяюе]$/
 const RUBLES = /^(?:р|руб|рублей|рубля|тыс|тысяч|тысячи|тыщ|тыщи|косарь|косаря|косарей|к|долларов|баксов|евро)$/
@@ -583,7 +583,7 @@ const unmask = (text: string) =>
  * что стоит рядом с действием: предмет с предлогом или без; незнакомое слово на месте предмета — found: null. word — само слово, adj —
  * прилагательные при нём, odd — среди них есть незнакомое, kin — «чьё» сразу за словом («фильтр пылесоса»: пылесос)
  */
-type Group = { raw?: string; prep: string | null; found: Found | null; from: number; to: number; odd: boolean; word: string; adj: string[]; kin: Group[]; gen?: boolean; cap?: boolean; part?: boolean; of?: boolean; topic?: boolean }
+type Group = { raw?: string; prep: string | null; found: Found | null; from: number; to: number; odd: boolean; word: string; adj: string[]; kin: Group[]; gen?: boolean; cap?: boolean; part?: boolean; of?: boolean; topic?: boolean; counted?: 'after' | 'before' }
 const SAME_PREP: Readonly<Record<string, string>> = { во: 'в', ко: 'к', со: 'с', об: 'о', обо: 'о', изо: 'из', надо: 'над', подо: 'под', передо: 'перед' }
 /** предлог подробности; без предлога — «д» (кому), «т» (чем), «р» (чьё), пусто — сам предмет действия */
 const prepOf = (x: Group): string => {
@@ -604,7 +604,8 @@ function groupsIn(toks: readonly Tok[], ws: readonly string[], from: number, to:
   let adj: string[] = []
   let start = from
   const push = (g: Pick<Group, 'found' | 'from' | 'to' | 'word'> & Partial<Group>) => {
-    out.push({ prep, adj, odd: adj.some((w) => !isPlainAdj(w)), kin: [], cap: /^\p{Lu}\p{Ll}/u.test(toks[g.to - 1].raw) && g.to > 1, ...g })
+    const counted = toks[g.from - 1]?.kind === 'num' && !toks[g.from].cut ? 'after' : toks[g.to]?.kind === 'num' && !toks[g.to].cut ? 'before' : undefined
+    out.push({ prep, adj, odd: adj.some((w) => !isPlainAdj(w)), kin: [], counted, cap: /^\p{Lu}\p{Ll}/u.test(toks[g.to - 1].raw) && g.to > 1, ...g })
     prep = null
     adj = []
   }
@@ -1137,6 +1138,10 @@ function mild(head: string, x: Group, object: Noun | null, sure = false): boolea
   if (p === 'т') return !thing || !x.found || x.found.nouns.some((n) => n.classes.some((c) => TOOL.has(c)))
   return true
 }
+/** «страницы 45-60», «9 класс», «4 размер», «80 вкладок», «300 ярлыков»: какая по счёту и сколько их, а не что делать. В покупке и на кухне счёт ведут вещам — там это предмет */
+const UNIT = /^(?:страниц|стр$|век|класс|размер|групп|част|глав|параграф|упражнени|номер|сери[яийюе]|сезон|том[аеу]?$|урок|этап|уров|строк|лист|абзац|вариант|задани|модул|смен|этаж|подъезд|кадр|круг|подход|раз|копи|экземпляр|слайд|пункт|градус|процент|метр|километр|км$|см$|мм$|мотк|сорт)/
+const numbered = (head: string, g: Group): boolean =>
+  !!g.counted && (UNIT.test(g.word) || (g.counted === 'after' && !g.prep && !/^(?:купля|кухня|дать)$/.test(kindOf(head)) && !g.found?.nouns.some(isAlive) && /(?:ов|ев|ок|ек|ей|ий|ых|их|ь|[бвгдзклмнпрстфхцчшщ])$/.test(g.word)))
 /** слово фразы, которого план не учёл; всё учтено — null. shown — предметы плана, seen — слова человека, стоящие в шагах */
 function unsaid(head: string, object: Noun | null, groups: readonly Group[], shown: readonly Group[], seen: Said | null, more: Group[] = []): string | null {
   let prev: Group | undefined
@@ -1148,9 +1153,9 @@ function unsaid(head: string, object: Noun | null, groups: readonly Group[], sho
     if (g.topic && !own) continue
     const inside = !!seen && g.from >= seen.from && g.to <= seen.to
     // «до приезда из роддома», «на собрание жильцов»: слово при том, что уже учтено
-    const tied: boolean = fine && !own && !!prev?.prep && prev.to === g.from && (g.prep ? !!prev.found?.nouns.some((n) => n.classes.includes('событие') || n.classes.includes('поездка')) || /^(?:приезд|отъезд|выход|приход|возвращен)/.test(prev.word) : !!g.found && !!(g.found.mask & ((1 << 1) | (1 << 7))))
+    const tied: boolean = fine && !own && !!prev && (!!prev.prep || (!g.prep && !shown.includes(prev))) && prev.to === g.from && (g.prep ? !!prev.found?.nouns.some((n) => n.classes.includes('событие') || n.classes.includes('поездка')) || /^(?:приезд|отъезд|выход|приход|возвращен)/.test(prev.word) : !!g.found && !!(g.found.mask & ((1 << 1) | (1 << 7))))
     if (!own && !inside && changes(head, g)) return `${g.prep ?? ''} ${g.word}`.trim()
-    fine = inside || own || tied || fits(head, g, object, shown.includes(prev!) || (!!seen && !!prev && prev.to === seen.to))
+    fine = inside || own || tied || numbered(head, g) || fits(head, g, object, shown.includes(prev!) || (!!seen && !!prev && prev.to === seen.to))
     if (!fine) {
       if (!mild(head, g, object, sure)) return `${g.prep ?? ''} ${g.word}`.trim()
       fine = true

@@ -1,4 +1,5 @@
 import { INSIDE } from './compose'
+import { HAPPENED } from './states'
 import { lemmas } from './russian-words'
 import { isInfinitive, startsWithVerb } from '@/lib/infinitive'
 
@@ -198,6 +199,27 @@ function thingAt(said: readonly string[], ws: readonly string[], from: number, p
 }
 const UNSURE =
   /^(?:(?:я|все|еще|вообще|совсем|даже|так и|до сих пор|пока|никак|просто|реально|блин|ну|тоже) )*не (?:знаю|понимаю|представляю|соображу|придумал[аи]?|решил[аи]?|определил(?:ся|ась|ись)|(?:могу|получается) (?:решить|выбрать|придумать|понять|определиться))(?: с)? (?=(?:что|чего|кого|кому|чем|куда|где|когда|какой|какую|какая|какие|какое|каким|сколько|во что|на что|на кого|к кому|с кем|о чем|про что|в какой|в какую|на какой|на какую) [^ ])/u
+/** вещь фразы и то, что с ней случилось, → само дело */
+function ofState(ws: readonly string[], flat: string): string[] {
+  const rows = HAPPENED.filter(([state]) => state.test(flat))
+  if (!rows.length) return []
+  for (let i = 0; i < ws.length; i++) {
+    if (PASSING.has(ws[i])) continue
+    const found = INSIDE.nounAt(ws, i)
+    // «в раковине вода стоит», «дома»: вещь стоит в именительном или винительном, а «где» — нет
+    if (!found || !(found.mask & 0b1001001001) || (i > 0 && /^(?:в|во|на|под|за|у|с|со|из|от|для|после|до|к)$/.test(ws[i - 1]))) continue
+    const many = !(found.mask & 0b111111)
+    for (const [, ways] of rows)
+      for (const noun of found.nouns) {
+        const what = `${key(noun.name)} #${noun.classes.join('##')}#`
+        const way = ways.find(([thing]) => thing.test(what) || thing.test(key(noun.name)))
+        if (!way) continue
+        const form = (n: number) => INSIDE.formOf(noun, many ? n + 6 : n) ?? noun.name
+        return way.slice(1).map((deed) => (deed as string).replace('{в}', form(3)).replace('{р}', form(1)).replace('{т}', form(4)))
+      }
+  }
+  return []
+}
 const PASSING = new Set('я так и до сих пор все всё еще ещё уже опять снова никак просто реально блин ну вот вообще мы у меня нас меня наконец'.split(' '))
 const NO_DEED = /^(?:был|была|было|были|хватило|хватил|мог|могла|могли|смог|смогла|смогли|успел|успела|успели|хотел|хотела|хотели|знал|знала|понял|поняла|спал|спала|ел|ела|жил|жила|любил|любила)$/
 const DIRTY = /^(?:грязн|засран|загажен|заляпан|запачкан|немыт|пыльн|липк|жирн|сальн|вонюч|заплесневел|заросш|закопчен)/
@@ -266,6 +288,8 @@ function plainly(task: string): { deeds: string[]; sure?: string } {
     const thing = start >= 0 ? thingAt(said, ws, start, /ы[ехм]?и?$/.test(ws[dirty])) : null
     if (thing) for (const act of ['помыть', 'постирать', 'протереть', 'почистить']) join(act, thing.name)
   }
+  // «волосы отросли», «батарейка села», «кран капает на кухне»: что случилось с вещью — states.ts
+  for (const deed of ofState(ws, flat)) out.push(deed)
   const creased = /^(?:мят|помят)\p{L}+$/u
   if (ws.some((w) => creased.test(w))) {
     const thing = thingAt(said, ws, ws.findIndex((w) => !creased.test(w) && !PASSING.has(w)))
