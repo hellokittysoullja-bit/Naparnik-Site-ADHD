@@ -974,7 +974,7 @@ function mendVerbs(w: string): string[] {
   if (sz && byWord.has(sz)) return [...whole, sz]
   const soft = /тся$/.test(w) ? w.replace(/тся$/, 'ться') : /[аияеуы]т$/.test(w) ? w + 'ь' : null
   if (soft && byWord.has(soft)) return [soft]
-  if (w.length < 6 || !/(?:т|ть|ти|чь|тся|ться|тьс|тс)$/.test(w) || lemmas(w).size) return []
+  if (w.length < 6 || !/(?:т|ть|ти|чь|тся|ться|тьс|тс)$/.test(w) || AS_IS.test(w) || lemmas(w).size) return []
   if (!verbList) {
     verbList = new Map()
     for (const v of byWord.keys()) {
@@ -986,11 +986,13 @@ function mendVerbs(w: string): string[] {
   const hits = (verbList.get(w[0]) ?? []).filter((v) => near(v, w))
   return hits.length === 1 ? hits : []
 }
+/** настоящие слова, которых в словаре нет: в похожее не исправляем («мантры» — не «манты», «впарить» — не «выпарить») */
+const AS_IS = /^(?:порно|мантр|макбет|графен|челик|фигушк|квази|бубк|медиа|злить|впари|порули|додави|насра)/
 /** предмет с одной ошибкой: «сабаку», «холодилник». Слово, которое есть в русском словаре, — не ошибка */
 const mended = new Map<string, Found | null>()
 function mendNoun(ws: readonly string[], at: number): Found | null {
   const w = ws[at]
-  if (w.length < 5 || !/^[а-я]+$/.test(w) || lemmas(w).size) return null
+  if (w.length < 5 || !/^[а-я]+$/.test(w) || AS_IS.test(w) || lemmas(w).size) return null
   let hit: Found | null | undefined = mended.get(w)
   if (hit === undefined) {
     hit = null

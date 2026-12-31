@@ -236,7 +236,7 @@ const GONE = /^(?:нет|нету|кончил(?:ся|ась|ось|ись)|за
  * Дело, о котором говорят его состоянием: «опять не помыла посуду», «отчёт не сдан», «дома бардак», «закончился корм у кота».
  * Возвращает, как это дело звучит прямо; своего плана нет ни у одного варианта — фраза отвечается как раньше.
  */
-function plainly(task: string): { deeds: string[]; sure?: string } {
+function plainly(task: string): { deeds: string[]; sure?: string; happened?: string[] } {
   const said = [...task.matchAll(/[\p{L}\p{N}]+(?:-[\p{L}\p{N}]+)*/gu)].map((m) => m[0])
   const ws = said.map(key)
   const flat = ws.join(' ')
@@ -247,16 +247,20 @@ function plainly(task: string): { deeds: string[]; sure?: string } {
   const join = (...parts: readonly (string | undefined)[]) => out.push(parts.filter(Boolean).join(' '))
   // «кот просит есть», «собака просится гулять», «сын хочет поиграть»
   const asks = flat.match(/^(.+?) (?:очень |опять |уже )?(?:прос[а-я]+|хоч[а-я]+|хот[а-я]+|требу[а-я]+|голодн[а-я]+)(?: (есть|еды|еду|кушать|жрать|поесть|гулять|погулять|на улицу|играть|поиграть|пить))?$/)
-  const who = asks ? INSIDE.nounAt(ws, 0) : null
-  if (who?.nouns.some(INSIDE.isAlive) && (asks![2] || /голодн/.test(flat))) {
+  // «голодный кот» — то же, что «кот голодный»
+  const hungry = /^голодн[а-я]+$/.test(ws[0] ?? '')
+  const who = asks ? INSIDE.nounAt(ws, 0) : hungry ? INSIDE.nounAt(ws, 1) : null
+  if (who?.nouns.some(INSIDE.isAlive) && (asks?.[2] || /голодн/.test(flat))) {
     const form = (n: number) => INSIDE.formOf(who.nouns[0], who.mask & 0b111111 ? n : n + 6) ?? undefined
-    if (/гуля|улиц/.test(asks![2] ?? '')) {
+    if (/гуля|улиц/.test(asks?.[2] ?? '')) {
       join('выгулять', form(3))
       join('погулять с', form(4))
-    } else if (/игра/.test(asks![2] ?? '')) join('поиграть с', form(4))
-    else if (asks![2] === 'пить') join('налить воды', form(2))
+    } else if (/игра/.test(asks?.[2] ?? '')) join('поиграть с', form(4))
+    else if (asks?.[2] === 'пить') join('налить воды', form(2))
     else join('покормить', form(3))
   }
+  // «застрял в пробке», «опаздываю на встречу»: дорогу не ускорить, а предупредить можно
+  if (/(?:^| )(?:(?:застрял[аи]?|стою|стоим|торчу) в (?:[а-я]+ )?пробк[а-я]+|опаздываю|опоздаю|опаздываем)(?: |$)/.test(flat) && !/(?:^| )(?:не|чтобы|боюсь|вечно|всегда|постоянно) /.test(flat)) join('предупредить что опаздываю')
   // «не знаю, что надеть», «не придумала, что подарить маме», «не могу решить, куда поехать»: само дело — решить
   const open = BODY.test(flat) ? null : flat.match(UNSURE)
   if (open) for (const act of ['решить,', 'придумать,', 'выбрать,']) join(act, said.slice(open[0].split(' ').length - 1).join(' '))
@@ -300,7 +304,10 @@ function plainly(task: string): { deeds: string[]; sure?: string } {
   // «мытьё мусорного ведра, оно воняет»: действие названо, а запах — причина
   const clause = task.split(/[,;—–]|\s-\s/)[0].trim()
   if (clause && clause !== task.trim() && INSIDE.namesAct(ws[0])) out.push(clause)
-  for (const deed of ofState(ws, flat)) out.push(deed)
+  // «мытьё ведра, оно воняет»: действие названо, случившееся его только объясняет
+  const told = ws.some((w) => INSIDE.namesAct(w))
+  const happened = ofState(ws, flat)
+  out.push(...happened)
   const creased = /^(?:мят|помят)\p{L}+$/u
   if (ws.some((w) => creased.test(w))) {
     const thing = thingAt(said, ws, ws.findIndex((w) => !creased.test(w) && !PASSING.has(w)))
@@ -324,7 +331,7 @@ function plainly(task: string): { deeds: string[]; sure?: string } {
     if (thing && clean) join('постирать', thing.name)
     if (thing) join('купить', thing.name)
   }
-  return { deeds: out, sure }
+  return { deeds: out, sure, happened: told ? [] : happened }
 }
 
 export type Inside = {
@@ -336,6 +343,8 @@ export type Inside = {
   readonly core?: string
   /** действие сказано прямо: «стирка не развешана» → развешать стирку. Это дело, даже если плана у базы нет */
   readonly sure?: string
+  /** дело, которое ждёт за случившимся: «картина висит криво» → выровнять, а не купить */
+  readonly happened?: readonly string[]
   /** «боюсь собак», «у меня кот» — слова о себе, дела в них нет */
   readonly self?: true
 }
@@ -368,10 +377,12 @@ export function unwrap(task: string): Inside | null {
     now = name ?? hit.rest
   }
   let sure: string | undefined
+  const happened: string[] = []
   for (const t of new Set([now, task.trim()])) {
     const plain = plainly(t)
     for (const deed of plain.deeds) deeds.add(deed)
     sure ??= plain.sure
+    happened.push(...(plain.happened ?? []))
   }
-  return deeds.size ? { deeds: [...deeds], command, core: core ?? sure, sure } : null
+  return deeds.size ? { deeds: [...new Set([...happened, ...deeds])], command, core: core ?? sure, sure, happened } : null
 }

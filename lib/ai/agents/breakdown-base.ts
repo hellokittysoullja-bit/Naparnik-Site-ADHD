@@ -124,7 +124,7 @@ export function knownPlan(raw: string): KnownPlan | null {
   if (whole && inside.core && goesOn(inside.core)) return planAs(inside.core)
   for (const deed of inside.deeds) {
     const plan = planAs(deed)
-    if (!plan || (plan.typo && spelled(deed)) || (whole && plan.made)) continue
+    if (!plan || (plan.typo && spelled(deed)) || (whole && plan.made && !inside.happened?.includes(deed))) continue
     return { ...plan, said: inside.command ? deed : undefined, ...(inside.command ? {} : { title: ownWords(task), typo: false }) }
   }
   return whole ?? (inside.command ? planAs(task) : null)
