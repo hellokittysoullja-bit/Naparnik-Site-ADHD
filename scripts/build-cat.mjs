@@ -212,13 +212,36 @@ export function voiceProblems(text) {
 /** те же слова в другой форме или порядке коту ничего не добавляют: в исходнике пусть лежат, в телефон не едут */
 const FILLER = new Set('а ну и же вот да ли бы то вообще просто очень так уже прям прямо кот котик слушай'.split(' '))
 function freshAsks(ask) {
+  const stems = (q) => [...new Set((q.toLowerCase().match(/[\p{L}\d]+/gu) ?? []).filter((w) => !FILLER.has(w)).map((w) => w.slice(0, 5)))].sort()
   const seen = new Set()
-  return ask
-    .filter((q) => {
-      const key = (q.toLowerCase().match(/[\p{L}\d]+/gu) ?? []).filter((w) => !FILLER.has(w)).map((w) => w.slice(0, 5)).sort().join(' ')
-      return key === '' || (!seen.has(key) && seen.add(key))
-    })
-    .sort()
+  const fresh = ask.filter((q) => {
+    const key = stems(q).join(' ')
+    return key === '' || (!seen.has(key) && seen.add(key))
+  })
+  // «сколько часов сна нужно взрослому» рядом с «сколько часов сна нужно» — одно лишнее слово, а в длинной фразе и одно
+  // другое слово (где вопросов больше двух десятков — два): такую кот узнает и по соседней. Правило держит вес файла для телефона (tests/unit/pocket-base.test.ts)
+  const sets = fresh.map((q) => new Set(stems(q)))
+  const near = (a, b) => {
+    const same = [...a].filter((w) => b.has(w)).length
+    return (same === a.size && b.size - a.size <= (a.size >= 4 ? 2 : a.size === 3 ? 1 : 0)) || (a.size >= 4 && a.size === b.size && same >= a.size - 1) || (fresh.length > 23 && a.size >= 5 && same >= a.size - 2 && b.size - a.size <= 1)
+  }
+  const kept = []
+  fresh.map((_, i) => i).sort((x, y) => sets[x].size - sets[y].size || x - y).forEach((i) => {
+    if (!kept.some((j) => near(sets[j], sets[i]))) kept.push(i)
+  })
+  // «а», «ну», «слушай» в начале длинной фразы ничего не различают
+  const short = (q) => {
+    const list = q.split(' ')
+    while (list.length > 4 && FILLER.has(list[0])) list.shift()
+    return list.join(' ')
+  }
+  return [...new Set(kept.map((i) => short(fresh[i])))].sort()
+}
+
+/** остальные поля карточки; 0 — их нет */
+const more = (c) => {
+  const rest = Object.entries(c).filter(([key]) => !['id', 'part', 'ask', 'say'].includes(key))
+  return rest.length ? JSON.stringify(Object.fromEntries(rest)) : '0'
 }
 
 function buildAnswers(root, errors) {
@@ -329,8 +352,10 @@ export function buildCat(root = ROOT) {
     "import type { Card } from './find'\n\n" +
     column('ASK', (a) => freshAsks(a.ask)) +
     column('SAY', (a) => a.say) +
-    `const REST: readonly Omit<Card, 'ask' | 'say'>[] = [\n${plain.map(({ ask: _ask, say: _say, ...rest }) => `  ${JSON.stringify(rest)},\n`).join('')}]\n\n` +
-    `export const ANSWERS: readonly Card[] = REST.map((c, i) => ({ ...c, ask: ASK[i].split('|'), say: SAY[i].split('|') }))\n\n` +
+    // название и раздел тоже столбцом: «id:», «part:» на каждой из сотен карточек весили лишнее
+    `const ID = (\n${plain.map((c) => `  ${JSON.stringify(`${c.id}${c.part ? ` ${c.part}` : ''}\n`)} +\n`).join('')}  '').split('\\n')\n\n` +
+    `const MORE: readonly (Partial<Card> | 0)[] = [\n${plain.map((c) => `  ${more(c)},\n`).join('')}]\n\n` +
+    `export const ANSWERS: readonly Card[] = MORE.map((more, i) => {\n  const [id, part] = ID[i].split(' ')\n  return { id, ...(part ? { part: part as Card['part'] } : {}), ask: ASK[i].split('|'), say: SAY[i].split('|'), ...(more || {}) }\n})\n\n` +
     `/** начало названия карточек → что сказать, когда понятна только тема */\nexport const THEMES: Readonly<Record<string, readonly string[]>> = ${JSON.stringify(themes, null, 1)}\n\n` +
     `/** «почему?» к карточке, у которой своего объяснения нет */\nexport const WHY: Readonly<Record<string, string>> = ${JSON.stringify(whys, null, 1)}\n`
   return { errors, cards, books, answers, files: { [OUT_CARDS]: cardsTs, [OUT_PERSONA]: personaTs, [OUT_LIBRARY]: libraryTs, [OUT_ANSWERS]: answersTs } }
