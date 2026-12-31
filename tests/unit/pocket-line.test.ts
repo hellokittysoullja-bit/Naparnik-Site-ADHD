@@ -258,7 +258,8 @@ describe('база уже на телефоне: первым отвечает �
     await wakePocket()
     await vi.advanceTimersByTimeAsync(400)
     expect(Phone.all).toHaveLength(1)
-    expect(Phone.all[0].asked).toHaveLength(1)
+    // лёгкий вопрос и вопрос, который разворачивает опечатки, время и опасное, — по одному разу
+    expect(Phone.all[0].asked.map((a) => a.path)).toEqual(['/api/compile', '/api/estimate'])
   })
 })
 

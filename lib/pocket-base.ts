@@ -28,9 +28,10 @@ export async function pocketHere(): Promise<boolean> {
 }
 /** разбудить базу заранее: человек поставил курсор в поле и сейчас спросит */
 export async function wakePocket(): Promise<void> {
-  const path = '/api/compile'
-  if (!inPocket(path) || line || !(await pocketHere()) || line) return
-  void askPocket(path, { text: 'помыть посуду вечером' }, DEAD_MS)
+  if (!inPocket('/api/compile') || line || !(await pocketHere()) || line) return
+  // первый вопрос лёгкий: поток отозвался. Второй разворачивает остальное — опечатки, время, опасное (в 4 раза дольше первого)
+  void askPocket('/api/compile', { text: 'помыть посуду вечером' }, DEAD_MS)
+  void askPocket('/api/estimate', { task: 'отбалансировать стенд с Олегом', steps: ['Открыть чертёж'] }, DEAD_MS)
 }
 
 /** ни слова за это время — поток не завёлся, следующему вопросу нужен новый */

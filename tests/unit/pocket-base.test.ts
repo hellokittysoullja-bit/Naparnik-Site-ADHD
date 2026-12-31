@@ -12,6 +12,7 @@ import { GOBLIN_PLANS } from '@/lib/ai/agents/breakdown-goblin'
 import { TASK_ALIASES } from '@/lib/ai/agents/breakdown-aliases'
 import { breakInput, breakReply, compileReply, estimateReply, type BreakBody } from '@/lib/ai/answers'
 import type { Asked, Told } from '@/lib/pocket-base'
+import { botBreakdown } from '@/lib/tg/deps'
 import { GOLDEN } from '../fixtures/breakdown-golden'
 import { DETAILS } from '../fixtures/details'
 import { TROUBLE } from '../fixtures/trouble'
@@ -115,6 +116,22 @@ describe('файл базы для телефона', () => {
     const text = 'отчёт, записаться к врачу, ещё посуда со вчера'
     expect(phone('/api/compile', { text }).said).toEqual(await ask(compileRoute, { text }))
   })
+  it('одно дело — один ответ: сайт, телефон без сети и бот; дела, которые складывает конструктор, и вопрос «что именно»', async () => {
+    // список собранных дел (research/27-breakdown/batch13) и их другие формулировки, голые действия и опечатки в них
+    const made = readFileSync('research/27-breakdown/batch13/deeds.txt', 'utf8').split('\n').filter((l) => l && !/^(?:#| )/.test(l)).flatMap((l) => l.split('; '))
+    const other = readFileSync('research/27-breakdown/batch13/variations.txt', 'utf8').split('\n').filter((l) => l && !l.startsWith('#')).map((l) => l.split(' = ')[0])
+    const said = [...every(made, 60), ...every(other, 60), 'помыть', 'хочу купить', 'помыт хомяка', 'помыть хомяка в субботу вечером']
+    expect(said.length).toBeGreaterThan(400)
+    const apart: string[] = []
+    for (const task of said) {
+      const site = breakReply(await breakdown(breakInput({ task })))
+      const mine = phone('/api/breakdown', { task })
+      const bot = await botBreakdown(task)
+      const same = 'title' in site ? bot.title === site.title && JSON.stringify([bot.steps, bot.minutes]) === JSON.stringify([site.steps, site.minutes]) : bot.steps.length === 0 && bot.care === ('question' in site ? site.question : undefined)?.replace(/\*/g, '')
+      if (!mine.sure || JSON.stringify(mine.said) !== JSON.stringify(seen(site)) || !same) apart.push(task)
+    }
+    expect(apart).toEqual([])
+  }, 60_000)
   it('непонятный вопрос не роняет поток', () => {
     expect(phone('/api/unknown', {})).toEqual({ said: null, sure: false })
     expect(phone('/api/breakdown', {})).toEqual({ said: null, sure: false })
