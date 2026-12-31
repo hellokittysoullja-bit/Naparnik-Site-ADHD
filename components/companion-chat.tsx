@@ -42,14 +42,14 @@ import {
   type MemoryContext,
 } from '@/lib/memory'
 import { planDate } from '@/lib/when'
-import { dealFromTalk, dealIdOf, focusHref } from '@/lib/deals'
 import { loadSimplePlan } from '@/lib/simple-plan-load'
 import { askCat, askOf, isAlone, leftAlone, memoOf, wakeCat } from '@/lib/cat-line'
+import { cardMinutes, startHref, type StartCard } from '@/lib/start-card'
+import { inTelegram } from '@/lib/tg-webapp'
 import { buildSuggestions } from '@/lib/chat-chips'
 import { fitMessages } from '@/lib/chat-fit'
 import { plainText } from '@/lib/emphasis'
 import { callsIn } from '@/lib/care-lines'
-import { timerFor } from '@/lib/how-long'
 import { atTouch, lazyCode } from '@/lib/lazy-part'
 import { post, streamed } from '@/lib/post'
 import { plain, soon } from '@/lib/words'
@@ -58,7 +58,6 @@ import { archiveMessages, searchArchive } from '@/lib/chat-archive'
 import { RECALL_NONE, rawRecall } from '@/lib/ai/memory/recall-text'
 import { afterSummary, peekSummary, summaryDue, syncSummary } from '@/lib/chat-summary'
 import { botCalls, peekTgState, refreshTgState } from '@/lib/tg-link'
-import { inTelegram } from '@/lib/tg-webapp'
 import { TgRemind } from '@/components/tg-remind'
 import { enforceExplicitMemory, hiddenFromModel, pendingUserTurns, purgeForgottenChips, REVIEW_EVERY_TURNS, syncMemory } from '@/lib/memory-sync'
 import { factKey } from '@/lib/ai/memory/fact-key'
@@ -90,16 +89,6 @@ const ownWords = (m?: UIMessage) => (m?.parts ?? []).map((p) => (p.type === 'tex
 /** часть ответа, которую рисует карточка инструмента, — как если бы её прислала модель */
 const shown = (name: 'startFocus' | 'memory', input: object) =>
   ({ type: `tool-${name}`, toolCallId: `scripted-${name}-${Date.now()}`, state: 'output-available', input, output: tools.get(name)?.clientResult ?? '' }) as UIMessage['parts'][number]
-
-/** «Начинаю» под ответом кота: у дела с шагами — время шага и вход в само дело, у голого шага — ближайшее из выбора в Фокусе */
-type StartCard = { firstStep: string; minutes?: number; deal?: { title: string; steps?: { text: string; minutes?: number }[] } }
-const cardMinutes = ({ firstStep, minutes = 15, deal }: StartCard) => (deal ? timerFor(minutes, firstStep) : ([5, 15, 25, 45].find((m) => m >= minutes) ?? 45))
-function startHref(card: StartCard): string {
-  const { firstStep, deal } = card
-  const kept = deal?.steps ? dealFromTalk(deal.title, deal.steps, firstStep) : null
-  const id = kept?.id ?? (deal && dealIdOf(firstStep, { title: deal.title }))
-  return id ? focusHref(kept?.step ?? firstStep, { deal: id }) : focusHref(firstStep, { d: cardMinutes({ ...card, deal: undefined }) })
-}
 
 type CompanionChatProps = {
   mode: 'companion' | 'focus'
