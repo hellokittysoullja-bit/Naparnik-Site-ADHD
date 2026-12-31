@@ -883,7 +883,7 @@ function withoutVerb(toks: readonly Tok[], ws: readonly string[]): Composed | nu
 
 /** для проверок: все предметы и рамки как есть */
 export const INSIDE = {
-  dictionary, actions, rowsOf, frameFor, formOf, fill,
+  dictionary, actions, rowsOf, frameFor, formOf, fill, whereTo,
   why(task: string): string {
     miss = ''
     return composed(task) ? '' : miss
