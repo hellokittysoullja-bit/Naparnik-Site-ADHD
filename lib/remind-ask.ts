@@ -1,4 +1,5 @@
 import { corrected, runsIn, saysDay, saysHour, whenEnds } from './when'
+import { squash } from './stretch'
 
 /**
  * «Напомни завтра в 10 позвонить врачу» — просьба коту, а не дело (29.12, №165). Без ИИ кот писал «принял» и давал карточку
@@ -156,7 +157,8 @@ export const BUSY = [
 const BUSY_FIRST = new RegExp(`^(?:${BUSY})(?!\\p{L})\\s*[,.;!—–-]\\s*(?=\\p{L})`, 'iu')
 const BUSY_LAST = new RegExp(`\\s*[,.;!—–-]\\s*(?:а\\s+то\\s+)?(?:${BUSY})[\\s.!]*$`, 'iu')
 
-export function remindIn(text: string): RemindAsk | null {
+export function remindIn(long: string): RemindAsk | null {
+  const text = squash(long)
   const whole = text.trim().replace(BUSY_FIRST, '').replace(BUSY_LAST, '')
   // «не напоминай в 10, напомни в 12» — просьба начинается со второго
   const hush = hushIn(whole)

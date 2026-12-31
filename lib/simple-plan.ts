@@ -3,6 +3,7 @@ import { BLANK_STEPS } from '@/lib/blank-plans'
 import { nameless } from '@/lib/break-task'
 import { coresOf } from '@/lib/lines'
 import { urgentPlan } from '@/lib/urgent'
+import { squash } from '@/lib/stretch'
 import { anyPlan, finerPlan, readable, simpleKind } from '@/lib/verb-plans'
 
 export { urgentPlan }
@@ -41,7 +42,8 @@ const nearDanger = (task: string): Danger | null => {
 /** «не могу начать», «дел по горло» — тот же план, что с сетью */
 const BLANK = new Map<string, readonly (readonly [string, number])[]>(Object.entries(BLANK_STEPS).map(([title, plan]) => [title.toLowerCase(), plan]))
 
-export function simplePlan(task: string): SimplePlan | null {
+export function simplePlan(said: string): SimplePlan | null {
+  const task = squash(said)
   const same = BLANK.get(task.trim().toLowerCase())
   if (same) return { steps: same.map(([text]) => text), minutes: same.map(([, minutes]) => minutes) }
   // что-то случилось прямо сейчас — свой короткий план: первый шаг сразу, номер службы последней строкой

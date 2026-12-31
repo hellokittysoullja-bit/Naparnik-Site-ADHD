@@ -187,7 +187,7 @@ function ofParticiple(w: string): string | undefined {
 }
 /** вещь, которая начинается с этого слова, — в винительном: «посуда» → «посуду»; незнакомое слово — как есть */
 function thingAt(said: readonly string[], ws: readonly string[], from: number, plural = false): { name: string; to: number } | null {
-  if (from >= ws.length) return null
+  if (from < 0 || from >= ws.length) return null
   for (let i = from; i < ws.length && i < from + 2; i++) {
     const found = INSIDE.nounAt(ws, i)
     if (!found) continue
@@ -309,7 +309,8 @@ function plainly(task: string): { deeds: string[]; sure?: string; happened?: str
   const told = ws.some((w) => INSIDE.namesAct(w))
   const happened = ofState(ws, flat)
   out.push(...happened)
-  const creased = /^(?:мят|помят)\p{L}+$/u
+  // «мятая рубашка», а не мята
+  const creased = /^(?:по|из|с)?мят(?:ый|ая|ое|ые|ую|ого|ой|ому|ым|ых|ыми)$/u
   if (ws.some((w) => creased.test(w))) {
     const thing = thingAt(said, ws, ws.findIndex((w) => !creased.test(w) && !PASSING.has(w)))
     if (thing) join('погладить', thing.name)

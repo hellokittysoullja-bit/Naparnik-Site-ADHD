@@ -8,6 +8,7 @@ import { urgentIn } from '../../urgent'
 import { exactTitle, readyHit, readyTitle } from './breakdown-base'
 import { infinitiveOf, infinitiveOfLead } from './base-store'
 import { lemmas } from './russian-words'
+import { squash } from '@/lib/stretch'
 import { unwrap } from './unwrap'
 
 /**
@@ -605,7 +606,8 @@ function splitNeed(s: string): string[] {
 /** день и час, с которых фраза начиналась, уехали в конец: «Завтра в 9 к зубному» → «… завтра в 9» */
 const lowerFirst = (t: string) => t.charAt(0).toLowerCase() + t.slice(1)
 const YEAR_DAY = new RegExp(`\\d\\s+(?:${MONTHS.join('|')})$`, 'i')
-export function compile(text: string): string[] {
+export function compile(long: string): string[] {
+  const text = squash(long)
   const out: string[] = []
   const seen = new Set<string>()
   // спрятанные ссылки, названия, дни и часы: знак → что вернуть на место

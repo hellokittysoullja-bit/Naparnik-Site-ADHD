@@ -267,6 +267,8 @@ function maskOf(word: Word, w: string): number {
 function nounAt(ws: readonly string[], from: number): Found | null {
   const { byFirst } = dictionary()
   const w = ws[from]
+  // искали слово, а его нет (findIndex дал −1): предмета там тоже нет
+  if (w === undefined) return null
   let best: Found | null = null
   for (let cut = w.length; cut >= 0; cut--) {
     for (const noun of byFirst.get(w.slice(0, cut)) ?? []) {
@@ -774,7 +776,7 @@ const INFINITIVE = /(?:ть|ти|чь)(?:ся|сь)?$/
 /** «лежит», «истекает», «хожу», «обещала»: рассказ о деле, а не его часть */
 const isStory = (w: string) => !INFINITIVE.test(w) && !nounAt([w], 0) && !isAdj(w) && !PREPS.has(w) && w.length > 2 && (isPast(w) || IRREGULAR.test(w) || isShort(w) || /[еиуюая]тся$/.test(w) || BROKEN.test(w) || WORKS.test(w) || [...lemmas(w)].some((l) => INFINITIVE.test(l)))
 /** «оброс», «засох», «принёс»: прошедшее без «л» */
-const IRREGULAR = /^(?:об|о|за|вы|от|под|пере|при|у|про|с|на|по|до|раз|рас|из|ис|вз)*(?:рос|нес|вез|лез|мерз|сох|мок|кис|тух|дох|пух|гиб|чез|слеп|вык|дрог|тек|жег|лег|мог|пек|сек)(?:л[аио])?$/
+const IRREGULAR = /^(?:об|о|за|вы|от|под|пере|при|у|про|с|на|по|до|раз|рас|из|ис|вз){0,3}(?:рос|нес|вез|лез|мерз|сох|мок|кис|тух|дох|пух|гиб|чез|слеп|вык|дрог|тек|жег|лег|мог|пек|сек)(?:л[аио])?$/
 /** «экран разбит», «дома накурено», «ножка сломана»: краткое причастие — рассказ, почему */
 const SHORT_PAST = /(?:[аяеё]н|[аияеоу]т|ован|еван)[аоы]?$/
 const isShort = (w: string) => SHORT_PAST.test(w) && w.length > 5 && !nounAt([w], 0) && [...lemmas(w)].some((l) => /(?:нный|тый)$/.test(l) || INFINITIVE.test(l)) && !lemmas(w).has(w)
