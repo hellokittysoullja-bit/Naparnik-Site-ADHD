@@ -18,6 +18,7 @@ import { ALL_TEMPLATES } from '@/lib/templates'
 import { urgentIn, urgentPlan } from '@/lib/urgent'
 import { anyPlan, simpleKind } from '@/lib/verb-plans'
 import { goesOn } from '@/lib/resume'
+import { timeIn } from '@/lib/when'
 
 /**
  * Всё, что кот знает о деле без нейросети: база готовых планов, беда, срочное, опасное, простой план по глаголу. Отдельно от
@@ -101,6 +102,8 @@ export type KnownPlan = Ready & { title: string; typo: boolean; from: 'base' | '
 /** «сварить яйца для салата» — те же «сварить яйца»: у базы план написан ровно для этого дела. Второе дело фразы — шагом в конце */
 function corePlan(made: Composed): Ready | null {
   for (const t of made.core ?? []) {
+    // от фразы осталось одно «приготовить» или «сделать»: предмет потерян, и план базы был бы про чужое
+    if (made.bare && !t.includes(' ') && (OBJECTLESS.test(t) || askWhat(t))) continue
     const found = nameless(t) ? null : READY.known(t)?.value
     const plan = found && withExtras(found, made, t)
     if (plan) return made.rest ? withRest(plan, made.rest) : plan
@@ -144,9 +147,13 @@ function wholePlan(task: string): KnownPlan | null {
   // «доготовить суп» узнавалось как опечатка в «сготовить суп», «доклеить обои» — как «поклеить обои», и план шёл с начала (№34)
   const found = readyPlan(task)
   const hit = found && what && !goesOn(found.title) ? null : found
+  // «стоматолог в среду», «маникюр в 7»: время назначено — дело прийти, а не «найти клинику и записаться»
+  const visit = !what && !/(?:^| )запис/.test(normalize(task)) && timeIn(task).length ? composed(task) : null
+  if (visit?.booked) return { steps: visit.steps, minutes: visit.minutes, title: ownWords(task), typo: false, from: 'base', made: true }
   // база увидела опечатку, а все слова написаны верно: «помыть кота» — не «помыть кеды». «Помыть пасуду» — правда опечатка
   // начатое («дописать диплом») продолжают с места остановки — это ниже, а не рамка «написать»
-  const made = what || (hit && !hit.typo) ? null : madePlan(task)
+  // «дочитать Войну и мир» — читать с того места, где остановка: у чтения и просмотра рамка своя
+  const made = (what && !READ_ON.test(normalize(task))) || (hit && !hit.typo) ? null : madePlan(task)
   const over = made !== null && hit !== null && hit.typo && spelled(task)
   if (hit && !over && !urgentWins(task, hit.title)) return { ...hit.value, title: hit.title, typo: hit.typo, from: 'base' }
   const own = { title: ownWords(task), typo: false }
@@ -173,6 +180,8 @@ function wholePlan(task: string): KnownPlan | null {
   const rest = anyPlan(task)
   return { steps: rest.map((s) => s.text), minutes: rest.map((s) => s.minutes), ...own, from: 'base' }
 }
+const OBJECTLESS = /^(?:с?делать|(?:при)?готовить|взять|дать|решить|начать|закончить)$/
+const READ_ON = /(?:^| )(?:дочита(?:ть|ю)|досмотр(?:еть|ю)|дослуша(?:ть|ю))(?: |$)/
 const TRIP = /^(?:(?:(?:в|к) \d+(?: \d+)?|надо|нужно|пора|мне|бы|завтра|сегодня|вечером|утром|днем|сейчас|срочно|послезавтра|опять|снова) )*(?:в|во|на|к|ко) [а-я]+$/
 const SOLVE = /^(?:задач|пример|уравнени|неравенств|номер)[а-я]* (?:номер )?(?:\d+ )?(?:по|из) (?!дому|работе|дому$)[а-я]+/
 const SMALL_WORD = /^(?:в|во|на|по|к|ко|с|со|о|об|про|для|из|у|и)$/i

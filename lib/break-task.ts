@@ -51,9 +51,12 @@ const wordsOf = (text: string): string[] => text.toLowerCase().replace(/ё/g, '�
 const DEED = /^(?:(?:я|мне|хочу|хочется|можно|надо|нужно|просто|вообще|совсем|сегодня|завтра|бы) )*(?:(?:ничего не делать|не делать ничего)(?: (?:сегодня|завтра|вообще|совсем))*|(?:сделать|начать|делать|начинать) (?:делать )?(?:хоть|хотя бы) .+)$/
 /** Пустые только рядом с «дел» и «задач»: «пара дел», «есть одно дело». Сами по себе — пара в институте, еда и «на море» */
 const BESIDE = new Set(['есть', 'пара', 'пару', 'море', 'гора'])
-const blankWords = (words: readonly string[]) => words.every((w) => BLANK.has(w) || (BESIDE.has(w) && words.some((x) => /^(?:дел|задач|всего$)/.test(x))))
+/** «то» — техосмотр, а «то, что вчера не сделала» — слова без дела */
+const blankWords = (words: readonly string[]) => words.every((w, i) => BLANK.has(w) || (w === 'то' && /^(?:что|чего|чему|чем|о)$/.test(words[i + 1] ?? '')) || (BESIDE.has(w) && words.some((x) => /^(?:дел|задач|всего$)/.test(x))))
+/** «сделать то, что обещал»: какое дело, знает только человек */
+const THAT = /(^|\s)(то),?\s+(что|чего|чему|чем|о\s+ч[её]м)\s.*$/iu
 export const nameless = (text: string): boolean => {
-  const words = wordsOf(text)
+  const words = wordsOf(text.replace(THAT, '$1$2 $3'))
   return words.length > 0 && !DEED.test(words.join(' ')) && (blankWords(words) || complains(text))
 }
 /**
