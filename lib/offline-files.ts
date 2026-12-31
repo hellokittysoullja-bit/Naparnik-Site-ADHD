@@ -1,6 +1,6 @@
 import { asset } from '@/lib/asset-versions'
 import { DAY_SCENES, GARLAND, sceneSrc, WIDE } from '@/lib/focus-scenes'
-import { POCKET_URL } from '@/lib/pocket-base'
+import { POCKET_URL, wakePocket } from '@/lib/pocket-base'
 import { DOLL_LAYERS } from '@/lib/rig/doll-layers'
 import { RING_BGS, ringSrc } from '@/lib/ring-bg'
 
@@ -30,6 +30,15 @@ export function offlineFiles(): string[] {
   ]
   const days = DAY_SCENES.map((s) => sceneSrc(s.key, size))
   return [...small.map(asset), POCKET_URL, ...days.map(asset)].filter(Boolean)
+}
+
+/** Курсор в любом поле экрана — база просыпается: к «Раздробить» она уже отвечает за миллисекунды (31.12) */
+export function wakeOnTyping(): () => void {
+  const wake = (e: FocusEvent) => {
+    if ((e.target as Element | null)?.matches?.('input, textarea')) void wakePocket()
+  }
+  document.addEventListener('focusin', wake)
+  return () => document.removeEventListener('focusin', wake)
 }
 
 /**

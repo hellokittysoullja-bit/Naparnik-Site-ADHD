@@ -172,6 +172,17 @@ export function AppScroll({ children }: { children: React.ReactNode }) {
     void navigator.serviceWorker.ready.then((r) => later(async () => r.active?.postMessage({ keep, files: await files() }))).catch(() => {})
   }, [pathname])
 
+  // курсор в поле — база готовых планов на телефоне просыпается заранее: к «Раздробить» она отвечает сама (lib/pocket-base.ts)
+  useEffect(() => {
+    let off: (() => void) | undefined
+    let gone = false
+    whenIdle(() => void afterCat().then(offlineCode).then((m) => (gone ? undefined : void (off = m.wakeOnTyping()))).catch(() => {}))
+    return () => {
+      gone = true
+      off?.()
+    }
+  }, [])
+
   // клавиатура iPhone сдвигает видимую часть документа; после неё возвращаем на место — документ не прокручивается
   useEffect(() => {
     const back = () =>
