@@ -11,7 +11,10 @@ WANT = [{'impr', 'sing', 'excl'}, {'impr', 'plur', 'excl'}, {'indc', '1per', 'si
         {'past', 'masc'}, {'past', 'femn'}, {'past', 'neut'}, {'past', 'plur'}]
 SKIP = {'мой', 'три', 'стой', 'дай', 'нет', 'есть', 'буду', 'стать', 'клей', 'дели', 'тем', 'пока', 'мои', 'домой', 'ушей', 'полей', 'дам', 'дали'}
 verbs = {}
-for name in ('frames-home.ts', 'frames-life.ts', 'frames-any.ts', 'frames-more.ts', 'frames-new.ts', 'frames-rows-a.ts', 'frames-rows-b.ts', 'frames-rows-c.ts', 'frames-rows-d.ts'):
+# глаголы, которые есть только в планах для живых фраз (frames-rows-e.ts), — отдельным списком: их знает второй заход (compose.ts, widely)
+LIVE_FILE = 'frames-rows-e.ts'
+late = set()
+for name in ('frames-home.ts', 'frames-life.ts', 'frames-any.ts', 'frames-more.ts', 'frames-new.ts', 'frames-rows-a.ts', 'frames-rows-b.ts', 'frames-rows-c.ts', 'frames-rows-d.ts', 'frames-rows-e.ts'):
     for line in open(os.path.join(LIB, name), encoding='utf-8'):
         # SAME_ACTS: «позвонить: отзвониться, …»
         if name == 'frames-new.ts' and re.match(r'[а-яё ]+: [а-яё, ]+$', line.strip()):
@@ -20,8 +23,11 @@ for name in ('frames-home.ts', 'frames-life.ts', 'frames-any.ts', 'frames-more.t
             for s in re.sub(r'\([^)]*\)', '', line[2:]).split(','):
                 w = s.split()
                 if w:
-                    verbs[w[0].replace('ё', 'е')] = 1
-rows = []
+                    v = w[0].replace('ё', 'е')
+                    if name == LIVE_FILE and v not in verbs:
+                        late.add(v)
+                    verbs[v] = 1
+rows, live = [], []
 for v in verbs:
     ps = [p for p in M.parse(v) if p.tag.POS == 'INFN']
     if not ps:
@@ -36,11 +42,13 @@ for v in verbs:
     if not got:
         continue
     stem = os.path.commonprefix(list(got) + [v])
-    rows.append(f"{v}:{len(stem)}:" + ','.join(('!' if o else '') + x[len(stem):] for x, o in got.items()))
-text = ';'.join(rows)
-assert "'" not in text
+    (live if v in late else rows).append(f"{v}:{len(stem)}:" + ','.join(('!' if o else '') + x[len(stem):] for x, o in got.items()))
+text, more = ';'.join(rows), ';'.join(live)
+assert "'" not in text + more
 open(os.path.join(LIB, 'verbs-pack.ts'), 'w', encoding='utf-8').write(
     '// СГЕНЕРИРОВАНО research/27-breakdown/batch13/tools/verbs.py из глаголов frames-*.ts — руками не править.\n'
     '/** «глагол:сколько букв общие:окончания форм»; «!» — форма бывает и другим словом */\n'
-    f"export const VERB_FORMS_PACK = '{text}'\n")
-print(len(verbs), len(rows), len(text.encode()))
+    f"export const VERB_FORMS_PACK = '{text}'\n"
+    '/** то же для глаголов из живых фраз (live-01-01): их знает только второй заход */\n'
+    f"export const VERB_FORMS_LIVE = '{more}'\n")
+print('глаголов', len(rows), '+', len(live), 'байт', len(text.encode()), '+', len(more.encode()))

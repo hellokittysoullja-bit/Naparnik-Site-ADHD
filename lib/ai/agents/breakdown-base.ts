@@ -4,7 +4,7 @@ import { calibratePlan, estimateStep } from './step-time'
 import { matcherOn, normalize } from './breakdown-match'
 import { wholeOf, type Half } from '@/lib/half'
 import { askWhat, askWhich, askWord } from './ask-what'
-import { composed, petWords, spelled, timeBox, withExtras, withRest, type Composed } from './compose'
+import { composed, petWords, spelled, timeBox, widely, withExtras, withRest, type Composed } from './compose'
 import { despite, pieceOf } from './retold'
 import { unwrap } from './unwrap'
 import { dangerPlan } from './breakdown-danger'
@@ -116,7 +116,13 @@ function madePlan(task: string): Composed | null {
   const made = composed(task)
   return made && !nameless(task) && !feelingOf(task) ? made : null
 }
-export function knownPlan(raw: string): KnownPlan | null {
+/** план без нейросети; своего плана нет — фраза читается второй раз, уже со словами и планами из живых фраз (compose.ts, widely).
+ *  «Поиграть», «встретиться» и тогда остаются вопросом «во что?», «с кем?» */
+export const knownPlan = (raw: string): KnownPlan | null => planOnce(raw) ?? (askWhat(raw) ? null : widely(() => planOnce(raw)))
+/** «купить по акции» — это скидка, а не акции с биржи: «по» поиск выбрасывает вместе с «по-быстрому» */
+const ON_SALE = /(^|\s)по акци(?:и|ям)(?=\s|$)/giu
+function planOnce(said: string): KnownPlan | null {
+  const raw = said.replace(ON_SALE, '$1по скидке')
   const task = unstretch(raw)
   const named = despite(task) ?? pieceOf(task)
   const asked = named && planAs(named)

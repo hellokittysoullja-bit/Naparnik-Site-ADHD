@@ -7,7 +7,7 @@
 import collections, glob, os, re, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from cases import nominals
+from cases import nominal, nominals
 HOME = os.path.abspath(os.path.join(HERE, '..'))
 LIB = os.path.abspath(os.path.join(HOME, '../../../lib/ai/agents'))
 known = set(l.rstrip('\n') for l in open(sys.argv[1], encoding='utf-8')) if len(sys.argv) > 1 and os.path.exists(sys.argv[1]) else set()
@@ -44,6 +44,39 @@ plain = lambda w: w.lower().replace('ё', 'е')
 # действия, у которых предмет сам стоит в дательном или творительном («позвонить маме», «заняться спортом»): им нужен сам предмет
 listed = lambda name: set(plain(w) for w in re.search(r'const ' + name + r' = set\([`\'](.*?)[`\']\)', CODE, re.S)[1].split())
 DIRECT = {'д': listed('WHO'), 'т': listed('WITH_WHAT')}
+# род действия (frame-details.ts, frames-new.ts, frames-live.ts) знают не все глаголы; первым в заголовке ставим тот, у которого он есть: по первому решается, какие уточнения подходят
+KIND = set()
+for name in ('frame-details.ts', 'frames-new.ts', 'frames-live.ts'):
+    for text in re.findall(r'export const KINDS(?:_NEW|_LIVE)? = `(.*?)`', open(os.path.join(LIB, name), encoding='utf-8').read(), re.S):
+        for l in (x for x in text.strip().split('\n') if ':' in x):
+            KIND |= set(plain(v.strip()) for v in l[l.index(':') + 1:].split(','))
+bare_verb = lambda v: plain(re.sub(r'\s*\(.*', '', v))
+nokind = collections.Counter()
+
+
+def headed(vs):
+    at = next((i for i, v in enumerate(vs) if bare_verb(v) in KIND), None)
+    if at is None:
+        nokind[bare_verb(vs[0])] += 1
+        return vs
+    return [vs[at]] + vs[:at] + vs[at + 1:]
+
+
+# «запечь | в микроволновке»: предлог — к глаголу, предмет — в именительный. «С нуля», «на заказ» предметом не бывают
+LED = re.compile(r'^(в|во|на|к|ко|с|со|у|за|из|от|до|по|о|об|обо|про|для|без|под|над|при|через|между|после|перед) ([а-яё-]+(?: [а-яё-]+)?)$', re.I)
+AS_HOW = set('''с нуля|с чистого листа|с добрым утром|на минималку|без опыта|с пользой|на карманные|с себя грязь|до болячек|под гребёнку|в капусту|на ночь|по пути|без ошибок|без детских ошибок
+|по совместительству|по знакомству|в чай лимон|в паспорте фото|в школу ребенка|на курицу мясо|до утра|до вечера|до конца дня|по душам|при встрече|по дереву|при свечах|в весе|на громкость|в цвета
+|на заказ|на дом|из-за границы|из-за бугра|с дипломом|по головам|с лица|с волос|до урны|от костей'''.replace('\n', '').split('|'))
+# с каким предлогом или падежом предмет стоит у людей при этом глаголе (binds.py)
+BINDS = collections.defaultdict(lambda: collections.defaultdict(set))
+if os.path.exists(os.path.join(HOME, 'binds.txt')):
+    for l in open(os.path.join(HOME, 'binds.txt'), encoding='utf-8'):
+        if ': ' in l and not l.startswith('#'):
+            (v, h), objs = l.rstrip('\n').split(': ', 1)[0].split(' '), l.rstrip('\n').split(': ', 1)[1]
+            for o in objs.split(', '):
+                BINDS[v][o].add(h)
+
+
 blocks = collections.OrderedDict()
 things = collections.OrderedDict()
 rows = pairs = 0
@@ -81,7 +114,7 @@ for path in sorted(glob.glob(os.path.join(HOME, 'plans', '*.txt'))):
                 ok = False
                 complain('шаг без минут', f'{s} :: {line}')
                 break
-            text = x[1].rstrip('.,').replace('…', '')
+            text = x[1].rstrip('.,').replace('…', '').replace(': ', ', ')  # двоеточие в строке рамки отделяет отбор от шагов
             if re.search(r'[—–?!:;]', text) or not re.match(r'^[«А-ЯЁA-Z]', text) or MALE.search(text.lower()):
                 complain('слова шага', f'{text} :: {line}')
                 ok = False
@@ -99,6 +132,8 @@ for path in sorted(glob.glob(os.path.join(HOME, 'plans', '*.txt'))):
         if '-' in objs and any('{' in s and not s.startswith('{') and re.search(r'\{[ирдвтп]\}', s) for s in steps):
             objs = [o for o in objs if o != '-']
         # «рисовать акварелью», «учить химии»: предмет стоит не в винительном. С предлогом в заголовке это просто предмет, без предлога — слово рядом («- + т =акварель»)
+        ahead = [(m2[1].lower(), nominal(m2[2])[0]) for m2 in (LED.match(o) for o in objs if o.lower() not in AS_HOW) if m2]
+        objs = [o for o in objs if not LED.match(o) and o.lower() not in AS_HOW]
         cased = nominals(list(dict.fromkeys(objs)))
         bare = [v for v in verbs if '(' not in v]
         led = [v for v in verbs if '(' in v]
@@ -116,6 +151,16 @@ for path in sorted(glob.glob(os.path.join(HOME, 'plans', '*.txt'))):
             rest = [v for v in bare if v not in direct]
             if rest and case != 'п':
                 parts.append((rest, mine, case))
+        names = list(dict.fromkeys(bare_verb(v) for v in verbs if ' ' not in re.sub(r'\s*\(.*', '', v)))
+        for p in dict.fromkeys(p for p, _ in ahead):
+            parts.append(([f'{v} ({p})' for v in names], [n for q, n in ahead if q == p], None))
+        plain_verbs = [v for v in bare if ' ' not in v]
+        for h in sorted({h for v in plain_verbs for n, c in cased if c == '' for h in BINDS[plain(v)].get(plain(n), ())}):
+            mine = [n for n, c in cased if c == '' and any(h in BINDS[plain(v)].get(plain(n), ()) for v in plain_verbs)]
+            if h in 'тдр':
+                parts.append((plain_verbs, mine, h))
+            else:
+                parts.append(([f'{v} ({h})' for v in plain_verbs], mine, None))
         took = False
         for vs, mine, case in parts:
             # одно и то же «глагол + предмет» второй раз не нужно: первый план остаётся
@@ -131,7 +176,7 @@ for path in sorted(glob.glob(os.path.join(HOME, 'plans', '*.txt'))):
             took = True
             pairs += len(vs) * len(fresh)
             marks = ', '.join(o if o == '-' else f'={o}' for o in fresh)
-            blocks.setdefault(', '.join(vs), []).append((f'- + {case} {marks}' if case else marks, '; '.join(steps)))
+            blocks.setdefault(', '.join(headed(vs)), []).append((f'- + {case} {marks}' if case else marks, '; '.join(steps)))
             for o in fresh:
                 if o != '-':
                     things.setdefault(o.lower(), o)
@@ -146,8 +191,21 @@ open(os.path.join(LIB, 'frames-rows-e.ts'), 'w', encoding='utf-8').write(
     '// СГЕНЕРИРОВАНО research/27-breakdown/live-01-01/tools/rows.py из plans/*.txt: править там, не здесь.\n'
     '/** Планы для того, что люди правда пишут: фразы из открытых русских текстов, которым база отвечала общими словами (01.01) */\n'
     f'export const FRAMES_ROWS_E = `\n{text}\n`\n')
+# виды слов руками (nouns-classes.txt): остальные новые слова — «узкое», их видят только свои строки
+kinds = collections.OrderedDict()
+for l in open(os.path.join(HOME, 'nouns-classes.txt'), encoding='utf-8'):
+    if ': ' in l and not l.startswith('#'):
+        c, ws = l.rstrip('\n').split(': ', 1)
+        for w in (x.strip() for x in ws.split(',')):
+            if w and plain(w) not in known:
+                kinds.setdefault(c, []).append(w)
+named = set(plain(w) for ws in kinds.values() for w in ws)
 with open(os.path.join(HOME, 'nouns-live.txt'), 'w', encoding='utf-8') as f:
-    f.write('# СГЕНЕРИРОВАНО tools/rows.py: предметы из plans/*.txt, которых не было в словаре. Класс «узкое» — только для своих строк, общие («*») его не видят.\n')
+    f.write('# СГЕНЕРИРОВАНО tools/rows.py: предметы из plans/*.txt и nouns-classes.txt, которых не было в словаре. «Узкое» — только для своих строк, общие («*») его не видят.\n')
+    for c, ws in kinds.items():
+        f.write(f'{c}: ' + ', '.join(dict.fromkeys(ws)) + '\n')
+    new = [o for o in new if plain(o) not in named]
     for i in range(0, len(new), 40):
         f.write('узкое: ' + ', '.join(new[i:i + 40]) + '\n')
-print(f'строк {rows}, блоков {len(blocks)}, пар глагол×предмет {pairs}, предметов {len(things)}, новых {len(new)}; замечаний {dict(bad)}')
+print(f'строк {rows}, блоков {len(blocks)}, пар глагол×предмет {pairs}, предметов {len(things)}, новых {len(new) + len(named)}, из них с видом {len(named)}; замечаний {dict(bad)}')
+print('без рода', len(nokind), ', '.join(f'{k} {n}' for k, n in nokind.most_common()))
