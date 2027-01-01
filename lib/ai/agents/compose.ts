@@ -378,8 +378,7 @@ const rowsOf = (block: Block): Row[] =>
 /** предметы только из строк frames-rows-e.ts (класс «узкое»): планы для них написаны поимённо, и общей строке («*») такой предмет незнаком */
 const narrow = (f: Found) => f.nouns.every((n) => n.classes.every((c) => c === 'узкое'))
 let bans: Map<string, Sel> | undefined
-/** пара «действие × предмет», на которой план чужой (frame-bans.ts) */
-function banned(head: string, noun: Noun): boolean {
+function banOf(head: string): Sel | undefined {
   if (!bans) {
     bans = new Map()
     for (const line of FRAME_BANS.split('\n')) {
@@ -387,12 +386,18 @@ function banned(head: string, noun: Noun): boolean {
       if (colon > 0) bans.set(plain(line.slice(0, colon)), select(line.slice(colon + 2)))
     }
   }
-  const sel = bans.get(head)
+  return bans.get(head)
+}
+/** пара «действие × предмет», на которой план чужой (frame-bans.ts) */
+function banned(head: string, noun: Noun): boolean {
+  const sel = banOf(head)
   return !!sel && suits(sel, noun)
 }
 
 /** то же для одного из глаголов действия: «погасить/оплатить: =свет» */
 const forbidden = (act: Act, noun: Noun) => banned(act.block.head, noun) || banned(`${act.words.join(' ')}/${act.block.head}`, noun)
+/** запрет «*» — и на слова, которых в словаре нет: «погасить эмоции» — не квитанция */
+const closed = (act: Act) => banOf(`${act.words.join(' ')}/${act.block.head}`)?.any === '*'
 
 /** строка рамки под предмет и то, что стояло рядом, если строка его ждала */
 type Fit = { row: Row; noun: Noun; by?: Group; second?: Noun }
@@ -1819,7 +1824,8 @@ function straight(act: Act, toks: readonly Tok[], g: Group, from: number): strin
 function anyPlan(act: Act, words: Said | null, known: boolean, living: boolean, groups: readonly Group[], core?: string[]): Composed | null {
   // «покрасить клиентку»: сам предмет — не «кому»; соседнее слово строки ищем среди остальных
   const others = words ? groups.filter((g) => g.from < words.from || g.from >= words.to) : groups
-  const row = words ? (anyRow(act.block, known ? '*' : '?', others)) : anyRow(act.block, '-', groups)
+  if (words && !known && closed(act)) return null
+  const row = words ? anyRow(act.block, known ? '*' : '?', others) : anyRow(act.block, '-', groups)
   if (!row?.steps || (known && groups.some((g) => !g.prep && g.found && g.found.mask & OBJECT && g.found.nouns.every((n) => forbidden(act, n))))) return null
   const says = /\{(?:слова|в)\}/.test(row.steps)
   // «свести баланс стенда»: предмет уже внутри действия, второй в шаги не вставить

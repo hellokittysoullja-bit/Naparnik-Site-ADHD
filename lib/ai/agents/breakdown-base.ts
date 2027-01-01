@@ -140,6 +140,8 @@ export function knownPlan(said: string): KnownPlan | null {
     const right = knownPlan(typed)
     return right && { ...right, typo: true }
   }
+  const turn = inTurn(said)
+  if (turn) return turn
   const raw = readyHit(said.trim())?.exact ? said.trim() : saidAs(said)
   const plan = planSaid(raw)
   // «нйти иголку», «помыть галаву»: слов с опиской в базе нет — берём первое похожее, с которым план точный (slips.ts)
@@ -150,6 +152,36 @@ export function knownPlan(said: string): KnownPlan | null {
   }
   // переведённое («прожить неделю на тысячу» → «дожить до зарплаты») зовётся словами человека, а не нашими
   return plan && !plan.typo && raw !== said.trim() && plan.title === ownWords(raw) ? { ...plan, title: ownWords(said.trim()) } : plan
+}
+/**
+ * «сначала душ, потом завтрак», «уроки, а потом погулять»: план первого дела, остальные — шагами в конце, по порядку. Дела с глаголом
+ * без «сначала» («помыть посуду, потом позвонить маме») складывает конструктор (compose.ts, both)
+ */
+const FIRST = /^(?:сначала|сперва|вначале)\s+/iu
+const THEN = /[,\s]+(?:(?:и|а|ну)\s+)?(?:уже\s+)?(?:потом|затем|после этого)\s+/iu
+/** «душ потом спать»: этим глаголам предмет не нужен — это второе дело, а не «поспать душ» */
+const BY_ITSELF = /^(?:по|вы|на)?(?:спать|гулять|есть|кушать|отдыхать|играть|работать|учиться|бегать)$|^(?:отдохнуть|лечь|поспать|поесть)$/iu
+function inTurn(said: string): KnownPlan | null {
+  const task = said.trim()
+  const parts = task.replace(FIRST, '').split(THEN).map((p) => p.trim())
+  if (parts.length < 2 || parts.length > 5 || parts.some((p) => p.length < 3 || careOf(p) || refused(p))) return null
+  // «маникюр потом оплатить», «позвонить потом маме»: «потом» — про время, а дело одно
+  const apart = FIRST.test(task) || /(?:,|\s[иа])\s*(?:уже\s+)?(?:потом|затем|после этого)\s/iu.test(task)
+  if (!apart && (startsWithVerb(parts[0]) || parts.slice(1).some((p) => startsWithVerb(p) && !p.includes(' ') && !BY_ITSELF.test(p)))) return null
+  if (!FIRST.test(task) && parts.every((p) => startsWithVerb(p))) return null
+  const plans = parts.map((p) => (askWhat(p) ? null : knownPlan(p)))
+  const first = plans[0]
+  if (!first || plans.some((p) => !p)) return null
+  // «завтрак» — это «Позавтракать»: у слова без действия шаг зовётся делом базы
+  const names = parts.map((p) => ownWords(startsWithVerb(p) ? p : (readyTitle(p) ?? p)))
+  return {
+    ...first,
+    title: ownWords(task),
+    typo: false,
+    made: true,
+    steps: [...first.steps, ...names.slice(1)],
+    ...(first.minutes && { minutes: [...first.minutes, ...plans.slice(1).map((p) => (p?.minutes ?? []).reduce((n, m) => n + m, 0))] }),
+  }
 }
 function planSaid(raw: string): KnownPlan | null {
   const one = planOnce(raw)
