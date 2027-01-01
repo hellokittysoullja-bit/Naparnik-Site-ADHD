@@ -323,9 +323,9 @@ function plainly(task: string): { deeds: string[]; sure?: string; happened?: str
   const happened = ofState(ws, flat)
   out.push(...happened)
   // «мятая рубашка», а не мята
-  const creased = /^(?:по|из|с)?мят(?:ый|ая|ое|ые|ую|ого|ой|ому|ым|ых|ыми)$/u
+  const creased = /^(?:(?:по|из|с)?мят|(?:не)?глажен)(?:ый|ая|ое|ые|ую|ого|ой|ому|ым|ых|ыми)$/u
   if (ws.some((w) => creased.test(w))) {
-    const thing = thingAt(said, ws, ws.findIndex((w) => !creased.test(w) && !PASSING.has(w)))
+    const thing = thingAt(said, ws, ws.findIndex((w) => !creased.test(w) && !PASSING.has(w) && w !== 'не'))
     if (thing) join('погладить', thing.name)
   }
   // «дома бардак», «в квартире срач», «полный завал на столе»
@@ -338,6 +338,12 @@ function plainly(task: string): { deeds: string[]; sure?: string; happened?: str
   if (EMPTY.test(flat)) join('купить продукты')
   // «закончился корм у кота», «нет туалетной бумаги»; «нет чистых носков» — стирка
   const gone = ws.findIndex((w) => GONE.test(w))
+  // «бельё закончилось чистое», «носки чистые кончились»: не купить, а постирать
+  const washed = gone >= 0 && ws.findIndex((w, i) => i !== gone && /^чист(?:ый|ая|ое|ые|ых|ого|ой)$/u.test(w))
+  if (typeof washed === 'number' && washed > 0) {
+    const wear = thingAt(said, ws, ws.findIndex((w, i) => i !== gone && i !== washed && !PASSING.has(w)))
+    if (wear) join('постирать', wear.name)
+  }
   const before = gone > 0 && gone === ws.length - 1 ? thingAt(said, ws, ws.findIndex((w) => !PASSING.has(w))) : null
   if (before) join('купить', before.name)
   if (gone >= 0 && gone < ws.length - 1 && !/^(?:сил|времени|денег|желания|настроения|интернета|света|воды)$/.test(ws[gone + 1])) {
