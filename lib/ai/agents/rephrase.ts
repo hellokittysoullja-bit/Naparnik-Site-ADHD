@@ -1,5 +1,6 @@
 import { isInfinitive, isPast } from '@/lib/infinitive'
 import { fromEnglish } from './english'
+import { touchy } from './compose'
 import { lemmas } from './russian-words'
 
 /**
@@ -14,6 +15,7 @@ const adjective = (w: string) => w.length > 4 && /(?:ый|ий|ой|ая|яя|у
 /** «горит», «болеет», «едем»: в рассказе дела ещё нет */
 const ACTS = /(?:ет|ит|ют|ут|ат|ят|ешь|ишь|ем|им)(?:ся|сь)?$/
 const GOES = /^(?:сходить|съездить|зайти|заехать|поехать|пойти|сбегать|смотаться|слетать|выйти|выехать|заскочить|забежать|сгонять|дойти|доехать|подъехать)$/
+const PREP = /^(?:в|во|на|к|ко|из|с|со|у|от|для|до|за|по|под|над|через|без|про|о|об)$/
 const ASKS = /^(?:что|чем|как|где|куда|кого|кому|какой|какую|какое|какие|сколько)$/
 /** слова, которые пишут впереди дела: предмет, курс, место */
 const LABEL = new Set(
@@ -51,6 +53,8 @@ export function rephrased(task: string): string[] {
   const out: string[] = []
   const add = (t: string) => {
     const s = t.trim()
+    // «списать на пожар» без «на пожар» — уже не дело
+    if (!/\s/.test(s) && isInfinitive(plain(s))) return
     if (s && s !== task.trim() && !out.includes(s) && /\p{L}{3}/u.test(s)) out.push(s)
   }
   const english = fromEnglish(task)
@@ -103,14 +107,53 @@ export function rephrased(task: string): string[] {
   }
   // «свиданка в 7, что надеть»: вопрос — со своим словом
   if (at > 1 && ASKS.test(low[at - 1])) add(ws.slice(at - 1).join(' '))
+  // «связать внуку носки», «отнести в сбербанк платёжку»: предмет — сразу за действием, а кому и куда — потом
+  if (at === 0 && ws.length > 2 && ws.length < 8) {
+    const side = PREP.test(low[1]) ? (adjective(low[2] ?? '') && ws.length > 4 ? 4 : 3) : adjective(low[1]) ? 3 : 2
+    if (ws.length > side && !SMALL.has(low[side]) && !isInfinitive(low[side]) && (PREP.test(low[1]) || /[уюеимй]$/.test(low[side - 1]))) add([ws[0], ...ws.slice(side), ...ws.slice(1, side)].join(' '))
+  }
   if (at === 0 || at > 5 || SMALL.has(low[0])) return out
   // «увлажнитель налить воды и включить»: последнее действие — с тем, что названо первым
   if (low.length > 3 && low[low.length - 2] === 'и' && isInfinitive(low[low.length - 1])) add(`${ws[low.length - 1]} ${ws[0]}`)
+  // «в сберкассу сходить квартплату уплатить»: второе действие — со своим предметом
+  if (at < low.length - 2 && isInfinitive(low[low.length - 1]) && !SMALL.has(low[low.length - 2])) add([ws[low.length - 1], ...ws.slice(at + 1, -1)].join(' '))
   // «форма заявок не шлёт письма глянуть» — рассказ, а не ярлык перед делом
   if (low.slice(0, at).includes('не')) return out
   // «опрос для диплома сделать в гугл формах»: действие — вперёд
   add([ws[at], ...ws.slice(0, at), ...ws.slice(at + 1)].join(' '))
   // «физика законы ньютона пересказать», «тендер подать заявку на площадке»: ярлык впереди, дело — дальше
   for (let i = 1; i <= at && ws.length - i > 1; i++) if (!SMALL.has(low[i]) && !SMALL.has(low[i - 1])) add(ws.slice(i).join(' '))
+  return out
+}
+
+/**
+ * «дописать главу своего фанфика», «окучить гектар картохи»: целиком фразу никто не знает, а начало — знакомое дело. Самый последний ход,
+ * без сети: план про начало лучше, чем «сделать первый кусок». От длинного к короткому; слово, без которого дело другое («предложение
+ * по оптимизации»), не отрываем
+ */
+export function shorter(task: string): string[] {
+  const out: string[] = []
+  if ((task.match(/,/g)?.length ?? 0) > 1) return out
+  const add = (ws: readonly string[]) => {
+    const s = ws.join(' ').replace(/[\s,.;:!?…-]+$/u, '')
+    if (out.length < 16 && !out.includes(s) && s !== task.trim()) out.push(s)
+  }
+  for (const said of [task.trim(), ...rephrased(task)].slice(0, 6)) {
+    const ws = said.split(/\s+/)
+    const low = ws.map(plain)
+    if (!isInfinitive(low[0])) continue
+    // «обрезать плодовые деревья»: прилагательное незнакомо, а дело — знакомое. У «налёта» и «расписания» прилагательное — половина названия, там молчим
+    const bare = ws.filter((_, i) => !(i && i < ws.length - 1 && adjective(low[i]) && !adjective(low[i + 1]) && !touchy(low[i + 1])))
+    if (bare.length < ws.length) add(bare)
+    for (const words of bare.length < ws.length ? [ws, bare] : [ws]) {
+      const small = words.map(plain)
+      for (let n = words.length - 1; n > 0; n--) {
+        if (SMALL.has(small[n - 1]) || PREP.test(small[n - 1]) || small[n - 1] === 'не') continue
+        // прилагательное без своего предмета, «о чём» и «по чему» — это уже не то же дело
+        if (adjective(small[n - 1]) || /^(?:по|о|об|про|против|вместо|без|не|кроме)$/.test(small[n])) continue
+        add(words.slice(0, n))
+      }
+    }
+  }
   return out
 }
