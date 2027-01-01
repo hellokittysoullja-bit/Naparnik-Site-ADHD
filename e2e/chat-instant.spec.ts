@@ -84,3 +84,27 @@ test('длинная переписка: сначала то, что на экр
   await page.getByRole('button', { name: 'Отправить' }).click()
   await expect(page.locator('.chat-bubble-user', { hasText: 'спасибо' })).toBeInViewport({ timeout: 2000 })
 })
+
+test('длинная переписка: своя реплика на экране сразу, а не после поездки через всю историю', async ({ page }) => {
+  await seedStarts(page, 9)
+  await seedTalk(page, 80)
+  await page.route('**/api/**', (r) => r.fulfill({ status: 503, body: '{}' }))
+  await page.goto('/app/chat')
+  await expect.poll(() => page.locator('.chat-bubble-user, .chat-bubble-cat').count()).toBeGreaterThanOrEqual(80)
+  await box(page).fill('спасибо')
+  // сколько кадров лента провела посреди истории: не в начале и не у конца
+  await page.evaluate(() => {
+    const w = window as unknown as { __mid: number }
+    w.__mid = 0
+    const feed = () => [...document.querySelectorAll('main *')].find((el) => el.scrollHeight > el.clientHeight * 3 && getComputedStyle(el).overflowY === 'auto')
+    const look = () => {
+      const el = feed()
+      if (el && el.scrollTop > el.clientHeight && el.scrollHeight - el.clientHeight - el.scrollTop > el.clientHeight) w.__mid++
+      requestAnimationFrame(look)
+    }
+    look()
+  })
+  await page.getByRole('button', { name: 'Отправить' }).click()
+  await expect(page.locator('.chat-bubble-user', { hasText: 'спасибо' })).toBeInViewport()
+  expect(await page.evaluate(() => (window as unknown as { __mid: number }).__mid)).toBeLessThanOrEqual(1)
+})

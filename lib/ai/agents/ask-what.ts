@@ -147,12 +147,16 @@ export function asked(): ReadonlyMap<string, { ask: string; like: string[] }> {
 }
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
+/** «купить маме», «заказать ребёнку»: назвали, кому, а что — нет. Кому остаётся в деле: «цветы» → «купить маме цветы» */
+const TO_WHOM = /(?<=^|\s)(маме|папе|родителям|мужу|жене|сыну|дочке|дочери|реб[её]нку|детям|бабушке|дедушке|брату|сестре|другу|подруге|парню|девушке|коллеге|т[её]ще|свекрови|учителю|учительнице)(?=\s|$)/iu
 /** «помыть» → «Помыть *что*? Посуду, пол, окна?»; дело названо целиком или действие незнакомо — null */
 export function askWhat(task: string): { question: string; half: Half } | null {
-  const said = bareAction(task)
-  const row = said?.map((v) => asked().get(v)).find(Boolean)
+  const to = task.match(TO_WHOM)?.[1].toLowerCase()
+  const said = bareAction(to ? task.replace(TO_WHOM, '') : task)
+  const row = said?.map((v) => asked().get(v)).find((r) => r && (!to || r.ask === 'что'))
   if (!said || !row) return null
-  return { question: `${cap(said[0])} *${row.ask}*? ${cap(row.like.join(', '))}?`, half: { verb: said[0], ...(/к(?:ого|ому|ем)$/.test(row.ask) ? { who: true } : {}) } }
+  const verb = to ? `${said[0]} ${to}` : said[0]
+  return { question: `${cap(verb)} *${row.ask}*? ${cap(row.like.join(', '))}?`, half: { verb, ...(/к(?:ого|ому|ем)$/.test(row.ask) ? { who: true } : {}) } }
 }
 
 /**

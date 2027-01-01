@@ -59,6 +59,16 @@ import { useClientMount } from '@/hooks/use-client-mount'
 import { useGradual } from '@/hooks/use-gradual'
 import type { UIMessage } from 'ai'
 
+/**
+ * К свежему: издалека — сразу почти к концу, и только остаток плавно, как в Telegram. Раньше своя реплика в длинной переписке
+ * появлялась на экране, когда мимо проедет вся история: на слабом телефоне это две секунды (01.01)
+ */
+const toEnd = (el: HTMLElement, rest: number) => {
+  const end = el.scrollHeight - el.clientHeight
+  if (end - el.scrollTop > el.clientHeight * 1.5) el.scrollTop = end - rest
+  el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
+}
+
 /** что кот отвечает сам, без модели: правила едут следом за первым кадром (lib/words.ts) */
 let talk: typeof import('@/lib/talk') | null = null
 const getTalk = lazyCode(async () => (talk ??= await import('@/lib/talk')))
@@ -647,19 +657,18 @@ export function CompanionChat({
     // увидеть карточку награды и приветствие, а не проскочить мимо всего
     // контекста к последней реплике восстановленной истории.
     if (instant && header) return
-    const run = (behavior: ScrollBehavior) =>
-      el.scrollTo({ top: el.scrollHeight, behavior })
+    const run = () => el.scrollTo({ top: el.scrollHeight })
 
     if (instant) {
       // Первый заход требует нескольких точек синхронизации: на момент
       // коммита шрифт ещё не применён, лента ниже вьюпорта не
       // переполнена, и scrollTo молча схлопывается в ноль. Повторяем после
       // кадра, после готовности шрифтов и с запасом по таймеру.
-      run('auto')
-      requestAnimationFrame(() => run('auto'))
+      run()
+      requestAnimationFrame(() => run())
       let cancelled = false
       const guarded = () => {
-        if (!cancelled) run('auto')
+        if (!cancelled) run()
       }
       document.fonts?.ready.then(guarded).catch(() => {})
       const t = window.setTimeout(guarded, 300)
@@ -678,7 +687,7 @@ export function CompanionChat({
      * устаканивается. Прерываемся сразу, как человек сам увёл ленту вверх —
      * автоскролл, спорящий с рукой, хуже отсутствия автоскролла.
      */
-    run('smooth')
+    toEnd(el, 200)
     let raf = 0
     const until = performance.now() + 900
     const follow = () => {
@@ -1127,7 +1136,7 @@ export function CompanionChat({
             type="button"
             onClick={() => {
               const el = scrollRef.current
-              el?.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
+              if (el) toEnd(el, el.clientHeight / 2)
             }}
             aria-label="К свежим сообщениям"
             initial={{ opacity: 0, y: 6, scale: 0.96 }}

@@ -559,7 +559,7 @@ function answer(k: Talk, bot: boolean | 'here'): Reply {
   if (far) return reply(far, 'unknown')
 
   // «сделал только одно дело» — о сделанном: «помой за меня посуду» и «помыть посуду» к этим карточкам не относятся
-  const past = words(p).some(isPast) || /считается|продуктивн|удался/u.test(p)
+  const past = words(p).some(isPast) || /считается|продуктивн|удался|горжусь|(?:отличн|хорош|классн|крут|прекрасн|супер)\p{L}*\s+(?:сегодня\s+|был\s+)?(?:день|денёк|денек)/u.test(p)
   const found = past ? [...k.found()] : k.found().filter((f) => f.card.id !== 'pohv-maloe' && f.card.id !== 'pohv-horoshiy-den')
   // «как обновить игру», «как установить браузер»: такое дело есть в базе, а карточка о приложении похожа только глаголом
   const howTo = found[0]?.card.part === 'app' && !HERE.test(p) && found[0].score < 0.98 && HOW.test(p) && dealsIn(p.replace(AFTER_HOW, '')).some((d) => d.from === 'base')

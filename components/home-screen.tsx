@@ -135,12 +135,12 @@ function buildFirstWord(
   const dayN = Math.floor(now.getTime() / 86_400_000);
   const nightTales = [
     lastFindName
-      ? `Ночью «${lastFindName}» тихо стояла под *звёздами*, а я сторожил. `
+      ? `Ночью твоя находка «${lastFindName}» тихо стояла под *звёздами*, а я сторожил. `
       : "Ночью остров тихо дышал под *звёздами*, а я сторожил. ",
     "Под утро над островом пролетела *падающая звезда*. Хороший знак. ",
     "Ночью море было гладкое, как стекло. Остров ждёт *первый старт* дня. ",
     lastFindName
-      ? `Мне ночью показалось, что «${lastFindName}» *подросла*. Проверим после старта? `
+      ? `Мне ночью показалось, что твоя находка «${lastFindName}» *подросла*. Проверим после старта? `
       : "К утру на берегу прибавилось *ракушек*. Остров живёт. ",
   ];
   const nightLine =
@@ -342,7 +342,8 @@ function readHomeData() {
     lastStepLabel: lastNamed?.label ?? null,
     queuedStep: queued ?? null,
     queuedTask: queued ? (queue?.task ?? null) : null,
-    rareFound: finds.filter((f) => f.rarity === "rare").length,
+    // видов, а не штук: за полгода выходило «19 из 4»
+    rareFound: new Set(finds.filter((f) => f.rarity === "rare").map((f) => f.key)).size,
     pityRipe: pity >= 5,
     firstWord: buildFirstWord(plan, plans, patterns, new Date(), name, intro, lastFind, botCalls() && peekTgState().active),
     stats: patterns,
