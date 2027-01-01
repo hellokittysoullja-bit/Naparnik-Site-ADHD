@@ -15,13 +15,15 @@ import json
 import re
 import sys
 
-SRC = 'research/27-breakdown/live-01-01/plans/deals.txt'
+# deals-top.txt — самые частые дела, переписанные 01.01; deals-rows.txt — старые казённые планы, заменённые своими рядами; deals.txt —
+# всё остальное. Дело с шагами — только в одном из них
+SRC = [f'research/27-breakdown/live-01-01/plans/{f}.txt' for f in ('deals', 'deals-top', 'deals-freq', 'deals-rows')]
 GOB = 'lib/ai/agents/breakdown-goblin.ts'
 ALI = 'lib/ai/agents/breakdown-aliases.ts'
 MIN = 'research/27-breakdown/minutes/minutes.json'
 OPEN = '  // ——— из plans/deals.txt (tools/deals.py), руками не править ———\n'
 CLOSE = '  // ——— конец plans/deals.txt ———\n'
-BAD = re.compile(r'[—–?!]| ты | тво|тебе|тебя| готов | рад | уверен ')
+BAD = re.compile(r'[—–?!]| ты | тво[йяёеию]| теб[ея]\b| готов | рад | уверен ')
 
 
 def key(s: str) -> str:
@@ -30,7 +32,7 @@ def key(s: str) -> str:
 
 def read():
     out, errs = [], []
-    for n, line in enumerate(open(SRC, encoding='utf8'), 1):
+    for n, line in ((f'{src.rsplit("/", 1)[1]}:{i}', s) for src in SRC for i, s in enumerate(open(src, encoding='utf8'), 1)):
         line = line.strip()
         if not line or line.startswith('#'):
             continue
@@ -49,7 +51,9 @@ def read():
                 errs.append(f'{n}: у шага нет минут: {s.strip()[:60]}')
                 continue
             steps.append(k[1]); mins.append(int(k[2]))
-            if BAD.search(f' {k[1]} ') or len(k[1]) > 90:
+            # слова в кавычках человек говорит другому: там «ты» к месту, знаки всё равно нельзя
+            bare = re.sub(r'«[^»]*»', lambda q: re.sub(r'[^—–?!]', '', q[0]) or '«»', k[1])
+            if BAD.search(f' {bare} ') or len(k[1]) > 90:
                 errs.append(f'{n}: слова шага: {k[1]}')
         if not 2 <= len(steps) <= 9:
             errs.append(f'{n}: шагов {len(steps)}')
