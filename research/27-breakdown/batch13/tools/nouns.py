@@ -269,7 +269,7 @@ def forms_of_noun(w):
         # так и написали — во множественном: единственное не нужно
         return 'p', anim, [], line('plur'), False
     sg, pl = line('sing'), line('plur')
-    if 'Sgtm' in p.tag:
+    if 'Sgtm' in p.tag or w == 'тесто':  # «купить тест» — про тест, а не про тесто
         pl = []
     return g, anim, sg, pl, False
 

@@ -82,11 +82,15 @@ for path in sorted(glob.glob(os.path.join(HOME, 'plans', '*.txt'))):
         led = {(plain(re.sub(r'\s*\(.*', '', v)), PREPS.get(p.strip(), p.strip())) for v in verbs if '(' in v for p in re.search(r'\((.*?)\)', v)[1].split(',')} if '(' in m[1] else set()
         if not bare:
             continue
+        # «купить в магазине, в столовой» — где, а не что: магазин тут не покупают
+        shop = bool({'купить', 'покупать', 'приобрести'} & set(bare))
         for o in re.split(r',\s*(?![^(]*\))', m[2]):
             o = re.sub(r'\s+', ' ', o.strip().strip('«»'))
             if o in ('-', '—', '') or plain(o).split()[0] in PREPS or not re.match(r'^[а-яё]', plain(o)):
                 continue
             got = how(bare, o)
+            if shop:
+                got = collections.Counter({k: n for k, n in got.items() if k not in ('в', 'на', 'т')})
             if not got:
                 continue
             top = max(got.values())

@@ -4,13 +4,14 @@ import { calibratePlan, estimateStep } from './step-time'
 import { matcherOn, normalize } from './breakdown-match'
 import { wholeOf, type Half } from '@/lib/half'
 import { askWhat, askWhich, askWord } from './ask-what'
-import { composed, petWords, spelled, timeBox, widely, withExtras, withRest, type Composed } from './compose'
+import { composed, headsFor, petWords, spelled, timeBox, widely, withExtras, withRest, type Composed } from './compose'
 import { despite, pieceOf } from './retold'
 import { unwrap } from './unwrap'
 import { dangerPlan } from './breakdown-danger'
 import { lemmas } from './russian-words'
 import { blankTitle, nameless } from '@/lib/break-task'
 import { careOf, feelingOf, type CareKey } from '@/lib/care'
+import { refused } from '@/lib/refuse'
 import { startsWithVerb } from '@/lib/infinitive'
 import { coresOf } from '@/lib/lines'
 import { knowsVerb, simpleFiner, simplePlan } from '@/lib/simple-plan'
@@ -118,8 +119,17 @@ function madePlan(task: string): Composed | null {
 }
 /** план без нейросети; своего плана нет — фраза читается второй раз, уже со словами и планами из живых фраз (compose.ts, widely).
  *  «Поиграть», «встретиться» и тогда остаются вопросом «во что?», «с кем?» */
-export const knownPlan = (raw: string): KnownPlan | null => planOnce(raw) ?? (askWhat(raw) ? null : widely(() => planOnce(raw)))
+export function knownPlan(said: string): KnownPlan | null {
+  const raw = SAID_AS.reduce((s, [r, to]) => s.replace(r, to), said.trim())
+  return planOnce(raw) ?? (askWhat(raw) && !headsFor(raw) ? null : widely(() => planOnce(raw)))
+}
 /** «купить по акции» — это скидка, а не акции с биржи: «по» поиск выбрасывает вместе с «по-быстрому» */
+/** «пойти поем» говорят так же, как «поесть», «простить прощения» — оговорка от «попросить» */
+const SAID_AS: readonly (readonly [RegExp, string])[] = [
+  [/^(?:надо\s+)?(?:пойти|сходить|пойду|иду|идти)\s+(?:поем|поесть|покушаю|покушать|перекушу)$/iu, 'поесть'],
+  [/^(?:про|по)стить\s+прощени[яе]/iu, 'попросить прощения'],
+  [/^(?:поехать|приехать|доехать|добраться|пойти|идти|уйти|уехать|дойти|ехать|прийти|собраться)\s+(?:домой|до\s+дома)$/iu, 'вернуться домой'],
+]
 const ON_SALE = /(^|\s)по акци(?:и|ям)(?=\s|$)/giu
 function planOnce(said: string): KnownPlan | null {
   const raw = said.replace(ON_SALE, '$1по скидке')
@@ -319,6 +329,9 @@ export function knownAnswer(input: BreakInput): BreakdownResult | null {
   // номер — второй. Проверка без модели и без сети, одна на весь продукт
   const care = careOf(input.task)
   if (care) return { kind: 'care', reply: care.line, care: care.key }
+  // взлом, подделка, кража: плана нет ни у базы, ни у модели (01.01)
+  const no = refused(input.task)
+  if (no) return { kind: 'unclear', question: no }
   // дело есть в базе готовых планов (владелец 16.11) — план сразу, без модели, одинаково везде: Дом, Фокус, «Дела»,
   // знакомство, бот (22.11, владелец: «база 1:1 везде, где разбивка»). Раньше «мало сил» из знакомства и настройка
   // размера шагов уводили мимо базы к модели — и без модели у таких людей не дробилось вообще ничего. Мимо базы —

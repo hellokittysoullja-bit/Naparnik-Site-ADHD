@@ -1,7 +1,7 @@
 // СГЕНЕРИРОВАНО scripts/build-base.mjs из breakdown-goblin.ts, breakdown-minutes.ts, breakdown-aliases.ts и
 // breakdown-verb-forms.ts — руками не править: правятся они. Как устроено — pack.ts, читает base-store.ts
 /** исходники, из которых собрано: сверяет tests/unit/base-pack.test.ts */
-export const MADE_FROM = 'da03ee046d3421d6'
+export const MADE_FROM = 'd34dcc5d4c76f0e1'
 export const SIZES = [35, 52] as const
 export const PLANS = 8002
 export const MINUTES = [1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 14, 15, 18, 20, 25, 30, 35, 40, 45, 50, 60, 75, 80, 90, 105, 120, 150, 180, 240, 300, 360, 420, 480, 540, 600, 720, 960, 1080, 1200, 1440, 1500, 1800, 2160, 2400, 2880, 3000, 3600, 4320, 4800, 6000, 7200, 8640, 9000, 9600, 10080, 11520, 14400, 20160, 21600, 30240, 43200, 129600, 259200] as const

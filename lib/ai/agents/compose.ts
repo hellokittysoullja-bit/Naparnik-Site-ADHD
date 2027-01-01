@@ -2314,9 +2314,12 @@ const NOTHING = set('это этот эту эти то все всё его е�
  * «помыть», «надо купить завтра», «сдать бы это»: действие названо, а предмет — нет. Первым — само действие, за ним названия того
  * же действия с тем же управлением («вымыть» → «помыть»). Предмет есть, действие уже случилось («купил») или незнакомо — null
  */
+const meant = (t: Tok) => t.kind !== 'time' && t.kind !== 'light' && !NOTHING.has(t.w)
+/** «прийти на работу», «пригласить на ужин»: на вид «когда», а на деле «куда» — ради этого фразу и читают во второй раз */
+export const headsFor = (task: string): boolean => widely(() => tokens(task)).filter(meant).length > tokens(task).filter(meant).length
 export function bareAction(task: string): string[] | null {
   const all = tokens(task)
-  const toks = all.filter((t) => t.kind !== 'time' && t.kind !== 'light' && !NOTHING.has(t.w))
+  const toks = all.filter(meant)
   const ws = toks.map((t) => t.w)
   const found = ws.length ? actsAt(ws, 0).filter((v) => !v.weak) : []
   if (!found.length || found[0].to !== ws.length || (told(ws[0]) && !all.some((t) => t.w === 'бы' || t.w === 'б'))) return null
