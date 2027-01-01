@@ -137,7 +137,7 @@ function adjective(word: string, thing: string, many: boolean): string {
 /** «боюсь собак», «не люблю брокколи», «у меня кот» — не дело; «боюсь врача» — поход к нему */
 function aboutSelf(thing: string): boolean {
   const noun = INSIDE.nounAt(key(thing).split(/\s+/), 0)?.nouns[0]
-  return !!noun && ((INSIDE.isAlive(noun) && !noun.classes.some((c) => c === 'врач' || c === 'ветеринар')) || noun.classes.some((c) => EDIBLE.has(c)))
+  return !!noun && ((INSIDE.isAlive(noun) && !noun.classes.some((c) => c === 'врач' || c === 'ветеринар' || c === 'вредители')) || noun.classes.some((c) => EDIBLE.has(c)))
 }
 const EDIBLE = new Set('продукт овощ фрукт мясо выпечка еда суп салат мясное быстрое каша гарнир паста сладкое напиток'.split(' '))
 

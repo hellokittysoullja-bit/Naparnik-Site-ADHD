@@ -14,6 +14,7 @@ import { careOf, feelingOf, type CareKey } from '@/lib/care'
 import { refused } from '@/lib/refuse'
 import { startsWithVerb } from '@/lib/infinitive'
 import { coresOf } from '@/lib/lines'
+import { otherVerbs } from './same-verbs'
 import { knowsVerb, simpleFiner, simplePlan } from '@/lib/simple-plan'
 import { verbOwn } from './verb-own'
 import { unstretch } from '@/lib/stretch'
@@ -101,7 +102,7 @@ export const urgentWins = (task: string, title: string) => !startsWithVerb(task)
 
 /** made — план сложен из действия и предмета, самого дела в базе нет: «помидор» → «купить помидор»; said — дело без просьбы к коту:
  *  «разбей мне уборку» → «уборка» */
-export type KnownPlan = Ready & { title: string; typo: boolean; from: 'base' | 'urgent' | 'danger'; made?: true; said?: string }
+export type KnownPlan = Ready & { title: string; typo: boolean; from: 'base' | 'urgent' | 'danger'; made?: true; loose?: true; said?: string }
 /** «сварить яйца для салата» — те же «сварить яйца»: у базы план написан ровно для этого дела. Второе дело фразы — шагом в конце */
 function corePlan(made: Composed): Ready | null {
   for (const t of made.core ?? []) {
@@ -122,7 +123,18 @@ function madePlan(task: string): Composed | null {
  *  «Поиграть», «встретиться» и тогда остаются вопросом «во что?», «с кем?» */
 export function knownPlan(said: string): KnownPlan | null {
   const raw = SAID_AS.reduce((s, [r, to]) => s.replace(r, to), said.trim())
-  return planOnce(raw) ?? (askWhat(raw) && !headsFor(raw) ? null : widely(() => planOnce(raw)))
+  const one = planOnce(raw)
+  if (one && !one.loose) return one
+  // «переехать в Краснодар»: строка «куда угодно» есть всегда, а строка про город — только среди живых слов
+  const two = askWhat(raw) && !headsFor(raw) ? null : widely(() => planOnce(raw))
+  const plan = two && (!one || !two.loose) ? two : one
+  if (plan && !plan.loose) return plan
+  // «раздобыть травмат», «уехать на дачу»: то же дело другим глаголом (same-verbs.ts)
+  for (const t of otherVerbs(raw)) {
+    const same = planOnce(t) ?? widely(() => planOnce(t))
+    if (same && !same.loose && !same.typo) return same
+  }
+  return plan
 }
 /** «купить по акции» — это скидка, а не акции с биржи: «по» поиск выбрасывает вместе с «по-быстрому» */
 /** «пойти поем» говорят так же, как «поесть», «простить прощения» — оговорка от «попросить» */
@@ -131,6 +143,8 @@ const SAID_AS: readonly (readonly [RegExp, string])[] = [
   [/^(?:про|по)стить\s+прощени[яе]/iu, 'попросить прощения'],
   // номер из учебника — домашнее задание, а не зарядка: «упражнение 245 по русскому»
   [/^(сделать|выполнить|написать|решить|доделать)\s+(?:упр(?:ажнени[ея])?|номера?|задани[ея]|задачи?|параграф)\.?\s*№?\s*\d[\d,\s-]*(?:\s+и\s+\d+)?\s*по\s+/iu, '$1 домашку по '],
+  // самая частая описка: «найти роботу» — про работу, а не про робота
+  [/^(найти|искать|подыскать|поискать|сменить|поменять|бросить)\s+(хорошую\s+|новую\s+|нормальную\s+|другую\s+)?роботу(?=\s|$)/iu, '$1 $2работу'],
   // «печь» читалась глаголом: «сложить печь» — печка, а не выпечка
   [/^((?:сложить|построить|поставить|разобрать|сломать|снести|почистить|прочистить|топить|затопить|растопить|протопить|побелить|починить|купить|заложить|переложить)\s+(?:старую\s+|русскую\s+)?)печь(?=\s|$)/iu, '$1печку'],
   // цифра и латиница внутри слова: «1с» распадалось на число и предлог
@@ -203,7 +217,7 @@ function wholePlan(task: string): KnownPlan | null {
   if (trip && !trip.typo) return { ...trip.value, ...own, from: 'base', made: true }
   const core = made && corePlan(made)
   if (core) return { ...core, ...own, from: 'base', made: true }
-  if (made && !made.bare) return { steps: made.steps, minutes: made.minutes, ...own, from: 'base', made: true }
+  if (made && !made.bare) return { steps: made.steps, minutes: made.minutes, ...own, from: 'base', made: true, ...(made.loose ? { loose: true as const } : {}) }
   // «дописать», «доделать», «закончить» — с места остановки: «Дописать диплом» начиналось с «Выбрать тему» (30.12, №34).
   // Подробности есть («дописать раздел диплома про методику») — сначала модель: она помнит человека; без неё план тот же, по глаголу
   if (!what || what.split(' ').filter((w) => !SMALL_WORD.test(w)).length > 2 || !/^finish/.test(simpleKind(task))) return null

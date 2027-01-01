@@ -81,12 +81,24 @@ if os.path.exists(os.path.join(HOME, 'binds.txt')):
 # fix.txt — исправления: их строки база смотрит первыми и в обоих заходах (frames-rows-f.ts), поэтому план отсюда главнее любого старого
 SETS = {True: (collections.OrderedDict(), collections.OrderedDict()), False: (collections.OrderedDict(), collections.OrderedDict())}
 rows = pairs = 0
+raw_on, raw_rows = False, []
 seen = set()
 FIX = os.path.join(HOME, 'plans', 'fix.txt')
+# zz-kinds.txt — планы сразу на целый вид предметов («подарить | ~инструмент»). Он последний: сработает, только если точнее ничего нет
+KINDS_FILE = os.path.join(HOME, 'plans', 'zz-kinds.txt')
 for path in [p for p in [FIX] if os.path.exists(p)] + [p for p in sorted(glob.glob(os.path.join(HOME, 'plans', '*.txt'))) if p != FIX]:
     blocks, things = SETS[path == FIX]
+    by_hand = path in (FIX, KINDS_FILE)
     for line in open(path, encoding='utf-8'):
         line = line.rstrip('\n').strip()
+        # в fix.txt можно написать рамку как есть, с соседним словом: «= сходить (с)» и под ней «@близкий + в|к больниц*: шаг 5; шаг 10»
+        if path == FIX and (line.startswith('= ') or (raw_on and line and line[0] not in '+#')):
+            if not line.startswith('= ') and not all(re.search(r'\S \d{1,6}$', s) for s in top(line.split(': ', 1)[1], ';')):
+                complain('рамка', line)
+            raw_on = True
+            raw_rows.append(line)
+            continue
+        raw_on = False
         if not line.startswith('+'):
             continue
         m = re.match(r'^\+\s*([^|]+)\|([^:]+?):\s*(.+)$', line)
@@ -101,14 +113,14 @@ for path in [p for p in [FIX] if os.path.exists(p)] + [p for p in sorted(glob.gl
             else:
                 complain('глагол', f'{v} :: {line}')
         # в fix.txt предлог у одного последнего глагола — общий для всех: «лечь, ложиться, попасть (в, на)»
-        if path == FIX and verbs and '(' in verbs[-1] and not any('(' in v for v in verbs[:-1]):
+        if by_hand and verbs and '(' in verbs[-1] and not any('(' in v for v in verbs[:-1]):
             verbs = [v if '(' in v else v + ' ' + verbs[-1][verbs[-1].index('('):] for v in verbs]
         objs = []
         for o in top(m[2], ','):
             o = re.sub(r'\s+', ' ', o.strip().strip('«»').replace('«', '').replace('»', ''))
             if o in ('-', '—', '–'):
                 objs.append('-')
-            elif path == FIX and RAW.match(o):
+            elif by_hand and RAW.match(o):
                 objs.append(o)
             elif THING.match(o) and len(o.split()) <= 5:
                 objs.append(o)
@@ -122,8 +134,8 @@ for path in [p for p in [FIX] if os.path.exists(p)] + [p for p in sorted(glob.gl
                 ok = False
                 complain('шаг без минут', f'{s} :: {line}')
                 break
-            text = x[1].rstrip('.,').replace('…', '').replace(': ', ', ')  # двоеточие в строке рамки отделяет отбор от шагов
-            if re.search(r'[—–?!:;]', text) or not re.match(r'^[«А-ЯЁA-Z]', text) or MALE.search(text.lower()):
+            text = x[1].rstrip('.,').replace('…', '')  # отбор от шагов отделяет первое двоеточие строки, остальные — знаки самого шага
+            if re.search(r'[—–?!;]', text) or not re.match(r'^[«А-ЯЁA-Z]', text) or MALE.search(text.lower()):
                 complain('слова шага', f'{text} :: {line}')
                 ok = False
                 break
@@ -202,7 +214,7 @@ fixed_names = set(plain(o) for o in fixed)
 new = [o for low, o in things.items() if low.replace('ё', 'е') not in known and plain(o) not in fixed_names]
 printed = lambda bs: '\n'.join(f'= {h}\n' + '\n'.join(f'{who}: {steps}' for who, steps in rs) for h, rs in bs.items())
 text = printed(blocks)
-front = printed(SETS[True][0])
+front = '\n'.join(raw_rows) + ('\n' if raw_rows else '') + printed(SETS[True][0])
 assert '`' not in text + front and '${' not in text + front
 open(os.path.join(LIB, 'frames-rows-f.ts'), 'w', encoding='utf-8').write(
     '// СГЕНЕРИРОВАНО research/27-breakdown/live-01-01/tools/rows.py из plans/fix.txt: править там, не здесь.\n'
