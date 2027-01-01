@@ -42,7 +42,7 @@ export const GET = handle(async (req) => {
     }),
   )
   const nid = cookies.get(NID_COOKIE)
-  const home = cookies.get(HOME_COOKIE) === '1'
+  const home = /^[12]$/.test(cookies.get(HOME_COOKIE) ?? '')
   const secret = process.env.VISIT_SECRET
   if (!limited && usableSecret(secret) && (isNid(nid) || home)) {
     const token = await signHandoff(

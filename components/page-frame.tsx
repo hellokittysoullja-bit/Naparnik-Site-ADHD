@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { BACK_BOOT } from "@/lib/back-boot";
+import { FRESH_BOOT } from "@/lib/fresh-boot";
 import { tgBootScript } from "@/lib/tg-webapp-boot";
 
 /**
@@ -25,8 +26,9 @@ export function PageFrame({ children, after }: Readonly<{ children: ReactNode; a
       {/* eslint-disable-next-line @next/next/no-head-element -- это каркас корневого layout, просто в своём файле */}
       <head>
         {/* мини-апп в Telegram (lib/tg-webapp-boot.ts): самым первым, до любой отрисовки; вне Telegram — ничего. Слушатель
-            «назад» (lib/back-boot.ts) — раньше роутера, поэтому тоже здесь */}
-        <script dangerouslySetInnerHTML={{ __html: `${tgBootScript()};${BACK_BOOT}` }} />
+            «назад» (lib/back-boot.ts) — раньше роутера, сторож пропавших файлов (lib/fresh-boot.ts) — раньше самих файлов:
+            поэтому тоже здесь */}
+        <script dangerouslySetInnerHTML={{ __html: `${tgBootScript()};${BACK_BOOT};${FRESH_BOOT}` }} />
         {/* Первый кадр — только целиком разобранной страницей (16.11, покадровый аудит): HTML приходит и разбирается
             порциями, и браузер рисовал кадр, когда разобрана только часть — пустой фон, фон без экрана, половина
             карточек. Эта строка просит не рисовать, пока не разобрана метка #first-frame в самом конце содержимого (до

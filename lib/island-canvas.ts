@@ -87,11 +87,33 @@ const HALO = { y: -10, r: 20 }
  * С `glow` на втором холсте остаётся только ДОБАВКА ореола, до `halo.hi`: её мерцание от 0 до 1 поверх неподвижной
  * картинки даёт ровно то же, что мерцание самих ореолов между lo и hi, — а рисунки, стоящие перед ореолом, из добавки вырезаны.
  */
-export function drawFinds(
-  el: HTMLCanvasElement,
-  glow: HTMLCanvasElement | null,
-  { finds, view, scale, halo, skip }: { finds: readonly IslandFindEntry[]; view: Box; scale: number; halo: { lo: number; hi: number } | null; skip?: string | null },
-): void {
+type Plan = { finds: readonly IslandFindEntry[]; view: Box; scale: number; halo: { lo: number; hi: number } | null; skip?: string | null }
+
+/** Последний нарисованный остров: в Мир заходят снова и снова, а находки те же — картинка переносится, а не рисуется заново */
+let last: { key: string; pictures: HTMLCanvasElement[] } | null = null
+
+export function drawFinds(el: HTMLCanvasElement, glow: HTMLCanvasElement | null, plan: Plan): void {
+  const key = JSON.stringify([plan, !!glow, getComputedStyle(el).getPropertyValue('--color-reward')]), spots = [el, glow].filter((c) => c !== null)
+  if (last?.key === key) {
+    last.pictures.forEach((from, i) => {
+      spots[i].width = from.width
+      spots[i].height = from.height
+      if (from.width && from.height) canvas2d(spots[i])?.drawImage(from, 0, 0)
+    })
+    return
+  }
+  paint(el, glow, plan)
+  last = {
+    key,
+    pictures: spots.map((from) => {
+      const copy = Object.assign(document.createElement('canvas'), { width: from.width, height: from.height })
+      if (from.width && from.height) canvas2d(copy)?.drawImage(from, 0, 0)
+      return copy
+    }),
+  }
+}
+
+function paint(el: HTMLCanvasElement, glow: HTMLCanvasElement | null, { finds, view, scale, halo, skip }: Plan): void {
   const ctx = canvas2d(el), top = glow ? canvas2d(glow) : null
   if (!ctx) return
   const color = painter(el), w = Math.round(view[2] * scale), h = Math.round(view[3] * scale)

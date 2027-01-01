@@ -2,7 +2,7 @@
 
 import { useEffect, useLayoutEffect, useState } from "react";
 import { HOLD_ROUTES } from "@/lib/first-frame";
-import { usePathname } from "next/navigation";
+import { useShownPath } from "@/components/tabs";
 import { useReducedMotion } from "@/lib/reduced-motion";
 import { getFinds, getStarts, markHome } from "@/lib/memory";
 import { LANDMARK_COUNT } from "@/lib/island-elements";
@@ -155,7 +155,7 @@ export function AppBackdrop() {
   // (сцена одна на все три экрана и не перемонтируется между ними).
   const [pendingGrowth, setPendingGrowth] = useState<number | null>(null);
   const [grownIndex, setGrownIndex] = useState<number | null>(null);
-  const pathname = usePathname();
+  const pathname = useShownPath();
   // ушли с экрана, который скрывал страницу до готовности (знакомство уводит вернувшегося домой и т. п.), — запрет снят
   useLayoutEffect(() => {
     if (!(HOLD_ROUTES as readonly string[]).includes(pathname)) (window as unknown as { __nfReady?: () => void }).__nfReady?.();

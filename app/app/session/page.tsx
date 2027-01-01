@@ -1,25 +1,14 @@
 import type { Metadata } from 'next'
-import { Suspense } from 'react'
-import { FocusSession } from '@/components/focus-session'
-import { FocusScene } from '@/components/focus-scene'
-import { Moving } from '@/components/moving'
+import { FocusTab } from '@/components/tab-focus'
 import { preloadCatPoster } from '@/lib/font-preload'
+import { TAB_TITLES } from '@/lib/tab-list'
 
 export const metadata: Metadata = {
-  title: 'Фокус — Напарник',
+  title: TAB_TITLES['/app/session'],
   description: 'Фокус-сессия вдвоём с напарником.',
 }
 
 export default function SessionPage() {
   preloadCatPoster() // кот — самый крупный элемент экрана, а сам экран появляется только после загрузки кода
-  return (
-    <main className="session-main app-page-enter flex min-h-dvh flex-col pb-[calc(4.5rem+var(--sab))]">
-      <FocusScene />
-      <Suspense fallback={null}>
-        <Moving>
-          <FocusSession />
-        </Moving>
-      </Suspense>
-    </main>
-  )
+  return <FocusTab />
 }

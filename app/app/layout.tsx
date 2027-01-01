@@ -1,6 +1,7 @@
 import { AppBackdrop } from "@/components/app-backdrop";
 import { AppNav } from "@/components/app-nav";
 import { AppScroll } from "@/components/app-scroll";
+import { TabStage, Tabs } from "@/components/tabs";
 import { prepaintScript } from "@/lib/app-prepaint";
 import { preloadFonts } from "@/lib/font-preload";
 
@@ -43,10 +44,15 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     <>
       {/* первый кадр при обновлении — уже со своей памятью и своим часом (lib/app-prepaint.ts): до фона и экранов */}
       <script dangerouslySetInnerHTML={{ __html: prepaintScript() }} />
+      {/* соседние вкладки собраны заранее и открываются в следующем кадре (components/tabs.tsx) */}
+      <Tabs>
       <AppBackdrop />
       {/* документ не прокручивается, прокручивается этот слой: иначе iPhone оттягивает всю страницу (components/app-scroll.tsx) */}
-      <AppScroll>{children}</AppScroll>
+      <AppScroll>
+        <TabStage>{children}</TabStage>
+      </AppScroll>
       <AppNav />
+      </Tabs>
     </>
   );
 }

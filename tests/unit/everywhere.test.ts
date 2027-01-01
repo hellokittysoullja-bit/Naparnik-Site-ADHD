@@ -95,7 +95,9 @@ describe('одно правило — одно место в коде', () => {
     const pages = walk('app').filter((f) => f.endsWith('page.tsx'))
     const moving = pages.filter((p) => [...reach([p]).keys()].some((f) => /import\s*\{[^}]*\bmotion\b[^}]*\}\s*from\s*['"]@\/components\/moving['"]/.test(code(f))))
     expect(moving.length).toBeGreaterThan(5)
-    expect(moving.filter((p) => !/<Moving>/.test(code(p)))).toEqual([])
+    // экран вкладки собран в components/tab-*.tsx: он один и для страницы, и для заготовки (components/tabs.tsx)
+    const wrapped = (p: string) => /<Moving>/.test(code(p) + [...code(p).matchAll(/from ['"]@\/(components\/tab-[\w-]+)['"]/g)].map((m) => code(`${m[1]}.tsx`)).join(''))
+    expect(moving.filter((p) => !wrapped(p))).toEqual([])
   })
   it('библиотека нейросети и схемы (zod) остаются на сервере: на телефон едут свой клиент переписки и свои проверки', () => {
     // 57 КБ на экран переписки (31.12): разговор ведёт lib/chat-client.ts, вызовы инструментов читает lib/ai/tools/device.ts
@@ -107,9 +109,10 @@ describe('одно правило — одно место в коде', () => {
     expect(having(client, /['"`]\/api\/breakdown['"`]/)).toEqual(['lib/break-client.ts'])
   })
   it('экран ждёт сервер только со сроком (lib/post.ts): голый fetch висит минутами, когда сеть есть, но молчит', () => {
-    // не ждут ответа: отметка визита и «я дома» (lib/memory.ts), файлы впрок (lib/offline-files.ts); файлы кота — статика, пока
-    // их нет, стоит постер; у сейфа свой срок
-    expect(having(client, /(?<![\w.])fetch\(/)).toEqual(['components/mascot-doll.tsx', 'components/visit-beacon.tsx', 'lib/memory.ts', 'lib/offline-files.ts', 'lib/post.ts', 'lib/rig/renderer.ts', 'lib/vault-sync.ts'])
+    // не ждут ответа: отметка визита и «я дома» (lib/memory.ts), файлы впрок (lib/offline-files.ts), страницы впрок и проверка новой
+    // версии (lib/kept-pages.ts), повтор страницы, у которой пропал файл (lib/fresh-boot.ts); файлы кота — статика, пока их нет, стоит
+    // постер; у сейфа свой срок
+    expect(having(client, /(?<![\w.])fetch\(/)).toEqual(['components/mascot-doll.tsx', 'components/visit-beacon.tsx', 'lib/fresh-boot.ts', 'lib/kept-pages.ts', 'lib/memory.ts', 'lib/offline-files.ts', 'lib/post.ts', 'lib/rig/renderer.ts', 'lib/vault-sync.ts'])
     expect(code('lib/memory.ts').match(/(?<![\w.])fetch\(/g)).toHaveLength(1)
     expect(code('lib/vault-sync.ts')).toMatch(/AbortSignal\.timeout/)
   })

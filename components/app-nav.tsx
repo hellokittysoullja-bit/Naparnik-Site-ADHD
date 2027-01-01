@@ -2,11 +2,11 @@
 
 import { useEffect, useLayoutEffect, useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
 import { ListChecks, Sprout, Timer } from "lucide-react";
 import { CatSilhouette } from "@/components/icons/cat-silhouette";
 import { getActiveSession, getUnseenWorldCount, sessionBadge, type SessionBadge } from "@/lib/memory";
 import { NAV_PILL_CLASS, NAV_PILL_STYLE } from "@/components/nav-pill-style";
+import { useShownPath, useTab } from "@/components/tabs";
 
 /**
  * Нижний nav — только навигация ВНУТРИ приложения.
@@ -23,8 +23,22 @@ const tabs = [
 ];
 
 
+/** палец отпустил вкладку, а перехода нет (съехал в сторону): подсветка возвращается */
+const LET_GO_MS = 350;
+
 export function AppNav() {
-  const pathname = usePathname();
+  const pathname = useShownPath();
+  const go = useTab();
+  // Подсветка отвечает на само касание, не дожидаясь ни отпущенного пальца, ни экрана (01.01)
+  const [touched, setTouched] = useState<{ to: string; from: string } | null>(null);
+  const lit = touched && touched.from === pathname ? touched.to : pathname;
+  const tap = (href: string) => ({
+    onNavigate: (e: { preventDefault: () => void }) => void (go(href) && e.preventDefault()),
+    onPointerDown: (e: React.PointerEvent) => void (e.button === 0 && setTouched({ to: href, from: pathname })),
+    onPointerCancel: () => setTouched(null),
+    onPointerUp: () => void window.setTimeout(() => setTouched((t) => (t?.to === href ? null : t)), LET_GO_MS),
+    onPointerLeave: () => void window.setTimeout(() => setTouched((t) => (t?.to === href ? null : t)), LET_GO_MS),
+  });
   // null / undefined — память ещё не прочитана (первый кадр при обновлении): точку и минуты тогда показывает CSS по
   // атрибутам скрипта первого кадра (lib/app-prepaint.ts), а не прячет до ответа памяти
   const [worldUnseen, setWorldUnseen] = useState<boolean | null>(null);
@@ -67,9 +81,9 @@ export function AppNav() {
         <div className="flex flex-1 items-center justify-around">
         {tabs.map((tab) => {
           // чат переехал с Дома на /app/chat и открывается с Дома — Дом остаётся подсвеченным
-          const active = tab.exact
-            ? pathname === tab.href || (tab.href === "/app" && (pathname === "/app/chat" || pathname.startsWith("/app/stuck")))
-            : pathname.startsWith(tab.href);
+          const on = (path: string) =>
+            tab.exact ? path === tab.href || (tab.href === "/app" && (path === "/app/chat" || path.startsWith("/app/stuck"))) : path.startsWith(tab.href);
+          const active = on(lit);
           const Icon = tab.icon;
           const showBadge = tab.href === "/app/world" && worldUnseen === true && !active;
           const preBadge = tab.href === "/app/world" && worldUnseen === null && !active;
@@ -81,7 +95,8 @@ export function AppNav() {
             <Link
               key={tab.href}
               href={tab.href}
-              aria-current={active ? "page" : undefined}
+              {...tap(tab.href)}
+              aria-current={on(pathname) ? "page" : undefined}
               className={`press relative flex flex-col items-center gap-1 rounded-2xl px-6 py-1.5 text-xs font-medium transition-colors ${
                 active
                   ? "text-primary"
@@ -134,10 +149,11 @@ export function AppNav() {
           href="/app/deals"
           aria-label="Дела"
           title="Дела"
+          {...tap("/app/deals")}
           aria-current={pathname.startsWith("/app/deals") ? "page" : undefined}
           onTouchStart={() => {}}
           className="deals-orb press grid size-[52px] shrink-0 place-items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-          data-active={pathname.startsWith("/app/deals") ? "" : undefined}
+          data-active={lit.startsWith("/app/deals") ? "" : undefined}
         >
           <ListChecks className="size-6" strokeWidth={2.3} aria-hidden="true" />
         </Link>

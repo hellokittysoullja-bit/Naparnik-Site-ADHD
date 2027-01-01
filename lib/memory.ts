@@ -341,6 +341,10 @@ export function keepMemory(): void {
  * Метку ставит СЕРВЕР (POST /api/home): cookie, записанные скриптом, Safari держит ~7 дней, серверные — 400 дней.
  * Скрипт пишет её сам только как мгновенную запасную, пока ответ сервера в пути; продлеваем раз в 30 дней.
  * Встроенный скрипт (components/returning-redirect.tsx) — последний запасной путь. Нет стартов — метку снимаем.
+ *
+ * «2» вместо «1» — там, где нет сервис-воркера (Telegram на iPhone, 01.01): этим людям сервер отдаёт страницы с долгим сроком в
+ * кэше браузера (next.config.ts), и запуск не ждёт сеть. Остальным страницу с телефона отдаёт воркер — ему «свой или нет»
+ * говорим здесь же, cookie он не видит
  */
 const HOME_COOKIE = 'naparnik_home'
 const HOME_REFRESH_KEY = 'naparnik:homeAt'
@@ -350,12 +354,18 @@ const HOME_REFRESH_MS = 30 * 86_400_000
 // сессии и бесконечные повторы без сети. Один запрос за раз и не чаще раза в минуту.
 let homePostAt = 0
 const HOME_RETRY_MS = 60_000
+let toldWorker: boolean | undefined
 export function markHome(hasStarts: boolean): void {
   try {
     if (typeof document === 'undefined') return
-    const has = document.cookie.split('; ').includes(`${HOME_COOKIE}=1`)
+    const withWorker = 'serviceWorker' in navigator
+    const worker = withWorker ? navigator.serviceWorker.controller : null
+    if (worker && toldWorker !== hasStarts) worker.postMessage({ mine: (toldWorker = hasStarts) })
+    const value = withWorker ? '1' : '2'
+    const cookies = document.cookie.split('; ')
+    const has = cookies.includes(`${HOME_COOKIE}=${value}`)
     if (!hasStarts) {
-      if (has) document.cookie = `${HOME_COOKIE}=; Max-Age=0; Path=/; SameSite=Lax; Secure`
+      if (cookies.some((c) => c.startsWith(`${HOME_COOKIE}=`))) document.cookie = `${HOME_COOKIE}=; Max-Age=0; Path=/; SameSite=Lax; Secure`
       return
     }
     let last = 0
@@ -365,10 +375,10 @@ export function markHome(hasStarts: boolean): void {
       /* хранилище недоступно — просто попросим сервер ещё раз */
     }
     if (has && Date.now() - last < HOME_REFRESH_MS) return
-    if (!has) document.cookie = `${HOME_COOKIE}=1; Max-Age=34560000; Path=/; SameSite=Lax; Secure`
+    if (!has) document.cookie = `${HOME_COOKIE}=${value}; Max-Age=34560000; Path=/; SameSite=Lax; Secure`
     if (Date.now() - homePostAt < HOME_RETRY_MS) return
     homePostAt = Date.now()
-    void fetch('/api/home', { method: 'POST', keepalive: true, credentials: 'same-origin' })
+    void fetch(`/api/home${value === '2' ? '?v=2' : ''}`, { method: 'POST', keepalive: true, credentials: 'same-origin' })
       .then((r) => {
         if (!r.ok) return
         try {

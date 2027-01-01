@@ -78,7 +78,7 @@ export function lazyPart<P extends object>(get: () => Promise<ComponentType<P>>)
     useEffect(() => (got ? undefined : keepTrying(load, () => redraw(true))), [])
     return got ? createElement(got, props) : null
   }
-  return Object.assign(Part, { load })
+  return Object.assign(Part, { load, ready: () => got !== null })
 }
 
 /** Качать после кота и пока не выйдет: то, что понадобится потом. Возвращает «перестать» */

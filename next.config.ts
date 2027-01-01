@@ -46,7 +46,7 @@ function moveToCanonicalHost() {
   if (!target || target === LEGACY_HOST) return []
   const legacy = { type: 'host' as const, value: LEGACY_HOST }
   const nid = { type: 'cookie' as const, key: 'nid' }
-  const home = { type: 'cookie' as const, key: 'naparnik_home', value: '1' }
+  const home = { type: 'cookie' as const, key: 'naparnik_home', value: '[12]' }
   const source = '/:path((?!api/).*)'
   const handoff = '/api/handoff?to=/:path'
   return [
@@ -105,7 +105,9 @@ const nextConfig: NextConfig = {
   // camera/geolocation продукт не использует нигде — им можно быть строгими.
   // Вернувшийся (метка naparnik_home из lib/memory.ts, markHome) — сразу домой, до загрузки лендинга или знакомства.
   // Редирект на уровне маршрутизации Vercel: без функции и без задержки; ?intro=1 — посмотреть лендинг всё равно
-  // (именно со значением: пустой ?intro маршрутизатор считает отсутствующим).
+  // (именно со значением: пустой ?intro маршрутизатор считает отсутствующим). У метки «2» (браузер без сервис-воркера)
+  // развилку решает сама страница (components/returning-redirect.tsx): перенаправление в кэше не лежит, а лендинг лежит —
+  // и запуск мини-аппа обходится без сети.
   async redirects() {
     const home = [{ type: 'cookie' as const, key: 'naparnik_home', value: '1' }]
     const intro = [{ type: 'query' as const, key: 'intro' }]
@@ -140,6 +142,14 @@ const nextConfig: NextConfig = {
       immutable('/scene/:path*'),
       immutable('/pomogaet/:path*'),
       immutable('/pocket/:path*'),
+      // «Свой» без сервис-воркера (Telegram на iPhone, метка naparnik_home=2): страница открывается из кэша браузера, не дожидаясь
+      // сети, а сверяется с сервером уже потом (lib/kept-pages.ts). Данные переходов (заголовок rsc) — как раньше
+      ...['/', '/app', '/app/:path*'].map((source) => ({
+        source,
+        has: [{ type: 'cookie' as const, key: 'naparnik_home', value: '2' }],
+        missing: [{ type: 'header' as const, key: 'rsc' }],
+        headers: [{ key: 'Cache-Control', value: 'private, max-age=604800' }],
+      })),
       {
         source: '/:path*',
         headers: [

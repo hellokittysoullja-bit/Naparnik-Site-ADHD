@@ -393,9 +393,12 @@ const DealCard = memo(function DealCard({ deal, i, current, filling, onRemove }:
 
 const CARD_HUE = [88, 205, 320];
 
+/** Сколько карточек видно, пока лента не прокручена: над ней шапка, неделя и поле (не меньше 320 px), карточка — от 84 px */
+const FIRST_CARDS = () => (typeof window === "undefined" ? 10 : Math.max(4, Math.ceil((window.innerHeight - 320) / 84)));
+
 /** Лента карточек: то, что на экране, сразу, хвост следом (hooks/use-gradual.ts) */
 function DealList({ deals, row }: { deals: Deal[]; row: (d: Deal, i: number, filling: () => boolean) => ReactNode }) {
-  const { count, filling } = useGradual(deals.length);
+  const { count, filling } = useGradual(deals.length, FIRST_CARDS());
   return (
     <ul className="flex flex-col gap-2">
       <AnimatePresence initial={false}>{deals.slice(0, count).map((d, i) => row(d, i, filling))}</AnimatePresence>
