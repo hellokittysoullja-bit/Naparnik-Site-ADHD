@@ -1,5 +1,6 @@
 import { digits } from './count'
 import { cap, plural } from './text'
+import { lazy } from '@/lib/quick'
 
 /** Даты, дни недели, «сколько до», возраст и часы. Сегодня — по часам устройства, остальное считается */
 
@@ -70,7 +71,7 @@ const FEASTS: Feast[] = [
   { name: 'весна', to: 'весны', re: /(?<!\p{L})весн[аы](?!\p{L})/u, on: fixed(2, 1) },
 ]
 
-const rx = (s: string, f = 'u') => new RegExp(s.replaceAll('@M', MONTH_RE), f)
+const rx = (s: string, f = 'u') => lazy(s.replaceAll('@M', MONTH_RE), f)
 
 /** Дата из слов: «5 января», «12 апреля 1961», «05.01.2027», «1 марта следующего года». Без года — ближайшая впереди */
 function dateIn(t: string, today: Day, next = true): (Day & { year: boolean; from: number; to: number }) | null {

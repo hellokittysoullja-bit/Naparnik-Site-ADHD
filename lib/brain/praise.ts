@@ -4,11 +4,12 @@ import { takeCard } from './reply'
 import { words } from './text'
 import type { Reply } from './types'
 import type { Talk } from './thread'
+import { lazy } from '@/lib/quick'
 
 /** «Позвонила в поликлинику!», «сдал!», «получилось» — человек рассказал, что сделал: сначала порадоваться именно этому */
 const B = '(?<!\\p{L})'
 const E = '(?!\\p{L})'
-const r = (s: string) => new RegExp(s, 'u')
+const r = (s: string) => lazy(s, 'u')
 
 /** прошедшее время, которое не повод для праздника */
 const NOT_FEAT = r(

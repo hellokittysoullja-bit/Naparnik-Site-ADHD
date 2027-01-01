@@ -1,4 +1,5 @@
 import { plain } from './text'
+import { lazy } from '@/lib/quick'
 
 /**
  * «Который час в Токио», «в Москве 15:00, а в Лондоне?», «какая разница с Нью-Йорком» (01.01). Пояса знает сам телефон
@@ -74,7 +75,7 @@ const CITIES: readonly [words: string, zone: string][] = [
   ['буэнос-айрес|аргентин', 'America/Argentina/Buenos_Aires'],
   ['рио|сан-паулу|бразили', 'America/Sao_Paulo'],
 ]
-const PLACE = CITIES.map(([w, zone]) => [new RegExp(`(?<!\\p{L})(?:(?:во?|на|со?|между|и)\\s+)?((?:${w})\\p{L}{0,4})(?!\\p{L})`, 'gu'), zone] as const)
+const PLACE = CITIES.map(([w, zone]) => [lazy(`(?<!\\p{L})(?:(?:во?|на|со?|между|и)\\s+)?((?:${w})\\p{L}{0,4})(?!\\p{L})`, 'gu'), zone] as const)
 
 const MIN = 60_000
 /** на сколько минут часы там впереди Гринвича в этот день */

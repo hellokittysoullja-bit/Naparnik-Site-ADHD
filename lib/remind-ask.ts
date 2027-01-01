@@ -1,5 +1,6 @@
 import { corrected, runsIn, saysDay, saysHour, whenEnds } from './when'
 import { squash } from './stretch'
+import { lazy } from '@/lib/quick'
 
 /**
  * «Напомни завтра в 10 позвонить врачу» — просьба коту, а не дело (29.12, №165). Без ИИ кот писал «принял» и давал карточку
@@ -17,7 +18,7 @@ export type RemindAsk = {
   when: string
 }
 
-const re = (s: string) => new RegExp(`(?<!\\p{L})(?:${s})(?!\\p{L})`, 'iu')
+const re = (s: string) => lazy(`(?<!\\p{L})(?:${s})(?!\\p{L})`, 'iu')
 const ME = '(?:\\s+(?:мне|меня|нам|нас))'
 const ANY = '(?:\\s+(?:ли|ты|вы|бы|мне|меня|нам|нас|пожалуйста|плиз))*'
 /** «можешь мне завтра в 12 напомнить»: между словами просьбы стоит время, поэтому первое из них ищем, глядя назад */

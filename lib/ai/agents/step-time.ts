@@ -44,7 +44,9 @@ const stemsOfWord: (number | number[] | undefined)[] = new Array(WORD_COUNT)
 function stemsOf(word: number): number | number[] {
   const ready = stemsOfWord[word]
   if (ready !== undefined) return ready
-  const list = stepTokens(wordAt(word)).map((t) => {
+  // почти все слова словаря — просто слова: разбирать их как фразу незачем
+  const w = wordAt(word)
+  const list = (/^[а-я]{3,}$/.test(w) ? (STOP.has(w) ? [] : [stem(w)]) : stepTokens(w)).map((t) => {
     let id = stemIds.get(t)
     if (id === undefined) stemIds.set(t, (id = stemIds.size))
     return id

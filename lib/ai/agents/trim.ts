@@ -3,12 +3,14 @@
  * целиком не прочиталась — пробуем её же без хвоста. Понятую фразу эти правила не трогают вовсе, поэтому сломать готовое не могут.
  * «Закинуть стирку пока не уснул» → «закинуть стирку»; «кот рассыпал землю из горшка подмести» → «подмести землю из горшка».
  */
+import { lazy } from '@/lib/quick'
+
 const L = String.raw`(?<![\p{L}\p{N}])`
 const R = String.raw`(?![\p{L}\p{N}])`
 const SEP = String.raw`[\s,.;:…—–-]+`
 const INF = String.raw`\p{L}{2,}(?:ть|ти|чь)(?:ся|сь)?`
 const any = (...parts: readonly string[]) => `(?:${parts.join('|')})`
-const re = (s: string, flags = 'iu') => new RegExp(s.replace(/е(?!\{)/g, '[её]'), flags)
+const re = (s: string, flags = 'iu') => lazy(s.replace(/е(?!\{)/g, '[её]'), flags)
 
 /** события, около которых что-то делают: «перед приездом свекрови», «после вчерашней тусы» */
 const EVENT = any(

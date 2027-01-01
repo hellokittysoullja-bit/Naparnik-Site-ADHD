@@ -1,3 +1,4 @@
+import { Quick } from './quick'
 import { isNight, nextDay, plusDays, wallKey, wallOf } from './plan-when'
 
 /**
@@ -410,18 +411,19 @@ function clock(h: number, m: number, of?: string, exact = false): Found | null {
   return { h: h % 24, m, part: of ? partOf[of] : undefined, loose: !of && !exact && h > 0 && h < 12 }
 }
 
-let atoms: [RegExp, (m: RegExpMatchArray) => Found | null][] | undefined
+let atoms: [Quick, (m: RegExpMatchArray) => Found | null][] | undefined
 /** ё → е и маленькие буквы: длина та же, места в тексте не съезжают */
 const low = (t: string) => t.toLowerCase().replace(/ё/g, 'е')
 
 /** Всё про время в тексте, по порядку */
 export function timeIn(text: string): TimePiece[] {
-  atoms ??= WORDS.map(([re, read]) => [new RegExp(`(?:${re})${EDGE}`, 'uy'), read])
+  atoms ??= WORDS.map(([re, read]) => [new Quick(`(?:${re})${EDGE}`, 'uy'), read])
   const t = low(text)
+  const live = atoms.filter(([re]) => re.may(t))
   const out: TimePiece[] = []
   for (const w of t.matchAll(/[\p{L}\d]+/gu)) {
     if (w.index < (out.at(-1)?.to ?? 0)) continue
-    for (const [re, read] of atoms) {
+    for (const [re, read] of live) {
       re.lastIndex = w.index
       const m = re.exec(t)
       const found = m && read(m)

@@ -1,5 +1,6 @@
 import { forMatching } from '@/lib/ai/guards/normalize'
 import { fromTranslit } from '@/lib/translit'
+import { lazy } from '@/lib/quick'
 
 /**
  * Слова человека для кота, который отвечает без нейросети (31.12): основы слов, мелкие словечки, раскладка, растянутые
@@ -31,7 +32,7 @@ export function plain(text: string): string {
 
 const VOWEL = /[аеиоуыэюя]/
 const A = '(?<=[ая])'
-const re = (s: string) => new RegExp(s, 'u')
+const re = (s: string) => lazy(s, 'u')
 const GERUND = re(`(?:(?:ив|ыв)(?:ши(?:сь)?)?|${A}в(?:ши(?:сь)?)?)$`)
 const ADJ = '(?:ее|ие|ые|ое|ими|ыми|ей|ий|ый|ой|ем|им|ым|ом|его|ого|ему|ому|их|ых|ую|юю|ая|яя|ою|ею)'
 const ADJECTIVE = re(`(?:(?:ивш|ывш|ующ|${A}(?:ем|нн|вш|ющ|щ))?${ADJ})$`)

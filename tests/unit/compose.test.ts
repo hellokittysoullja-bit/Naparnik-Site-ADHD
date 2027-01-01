@@ -3,10 +3,11 @@ import { describe, expect, it } from 'vitest'
 import { INSIDE, composed } from '@/lib/ai/agents/compose'
 import { knownPlan } from '@/lib/ai/agents/breakdown-base'
 import { NOUN_CLASSES } from '@/lib/ai/agents/nouns-pack'
+import { VERB_FORMS_PACK } from '@/lib/ai/agents/verbs-pack'
 
 // Конструктор планов: действие × предмет × уточнения (lib/ai/agents/compose.ts, рамки — frames-*.ts, слова — research/27-breakdown/batch13).
-const { byWord, heads, forms } = INSIDE.actions()
-const blocks = [...new Set([...byWord.values()].flat().map((a) => a.block))]
+const { byWord } = INSIDE.actions()
+const blocks = [...new Set(byWord.keys().flatMap((w) => byWord.get(w)!.map((a) => a.block)))]
 const plain = (s: string) => s.toLowerCase().replace(/ё/g, 'е')
 const deeds = readFileSync('research/27-breakdown/batch13/deeds.txt', 'utf8').split('\n').filter((l) => l && !/^[#\s]/.test(l)).flatMap((l) => l.split('; '))
 const steps = (t: string) => knownPlan(t)?.steps.join(' | ')
@@ -22,10 +23,10 @@ describe('рамки: сторож опечаток', () => {
     for (const b of blocks)
       for (const r of INSIDE.rowsOf(b)) {
         rows++
-        for (const c of [...r.classes, ...r.out, ...(r.near?.classes ?? [])]) if (!classes.has(c)) bad.push(`${b.head}: нет класса «${c}»`)
+        for (const c of [...r.classes, ...r.less.flatMap((g) => [...g.classes]), ...(r.near?.classes ?? [])]) if (!classes.has(c)) bad.push(`${b.head}: нет класса «${c}»`)
         if (/\{2/.test(r.steps ?? '') && !r.near) bad.push(`${b.head}: второе слово без «+»: ${r.who}`)
         if (r.go) {
-          if (!heads.has(r.go)) bad.push(`${b.head}: нет действия «${r.go}»`)
+          if (!byWord.heads(r.go).length) bad.push(`${b.head}: нет действия «${r.go}»`)
           continue
         }
         const list = r.steps?.split(';').map((s) => s.trim()) ?? []
@@ -41,8 +42,8 @@ describe('рамки: сторож опечаток', () => {
   })
   it('словари собраны после последней правки: каждое действие и каждый предмет на месте', () => {
     // пересобрать: research/27-breakdown/batch13/README.md
-    const verbs = new Set([...forms.values()].flat())
-    const lostVerbs = [...heads.keys()].map((h) => h.split(' ')[0]).filter((v) => /(?:ть|ти|чь)(?:ся|сь)?$/.test(v) && !verbs.has(v))
+    const verbs = new Set(VERB_FORMS_PACK.split(';').map((row) => row.split(':')[0]))
+    const lostVerbs = byWord.keys().filter((v) => /(?:ть|ти|чь)(?:ся|сь)?$/.test(v) && !verbs.has(v))
     // сленг, которого нет в словаре форм: понимается как написан
     expect([...new Set(lostVerbs)].filter((v) => !['запостить', 'постить', 'зарегать'].includes(v))).toEqual([])
     const lines = ['nouns.txt', 'nouns-rows.txt'].flatMap((f) => readFileSync(`research/27-breakdown/batch13/${f}`, 'utf8').split('\n')).filter((l) => /^[а-яё_]+: /.test(l))

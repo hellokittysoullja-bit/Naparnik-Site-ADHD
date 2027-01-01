@@ -1,5 +1,6 @@
 import type { Ask, Kind } from './types'
 import { plain, small } from './text'
+import { lazy } from '@/lib/quick'
 
 /** Короткое: приветствия, прощания, «спасибо», обрывки и смайлики (31.12). `pick` — свой вариант, без повтора подряд */
 export type Choose = (key: string, list: readonly string[]) => string
@@ -7,7 +8,7 @@ export type Said = { text: string; kind: Kind }
 
 const B = '(?<!\\p{L})'
 const E = '(?!\\p{L})'
-const rx = (s: string) => new RegExp(s, 'u')
+const rx = (s: string) => lazy(s, 'u')
 
 const HELLO = rx(
   `^(?:(?:ну|о|ой|всем|и|а)\\s+)*(?:привет(?:ик|ики|ствую|ище|ос|ули|ульки)?|превед|здравствуй(?:те)?|здра(?:сте|сьте|сти)|здорово|здаров\\p{L}*|даров\\p{L}*|дратути|хай|хей|хелло?у?|hello|hi|hey|ку|йоу?|салют|шалом|доброго\\s+(?:утра|дня|вечера|времени(?:\\s+суток)?)|добр(?:ое|ый)\\s+(?:утро|день|вечер)|утр(?:ечк)?о\\s+доброе|утречко|мяу+|мур+|мяв|рад\\p{L}*\\s+(?:тебя|вас)\\s+видеть)${E}[\\s,.!)(]*`,

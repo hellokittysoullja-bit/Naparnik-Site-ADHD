@@ -1,4 +1,5 @@
 import { plain } from './text'
+import { lazy } from '@/lib/quick'
 
 /**
  * «Напиши за меня» без нейросети (31.12): готовый черновик, который можно отправить, а не совет «подумай, что сказать».
@@ -10,7 +11,7 @@ type Row = [test: RegExp, make: (t: string, said: string) => Draft]
 
 const B = '(?<!\\p{L})'
 const E = '(?!\\p{L})'
-const r = (s: string) => new RegExp(s, 'u')
+const r = (s: string) => lazy(s, 'u')
 const has = (t: string, s: string) => r(s).test(t)
 
 /** «на 3 дня», «до пятницы», «через неделю» — как сказано */

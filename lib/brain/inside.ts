@@ -6,6 +6,7 @@ import { isNew, pointer, stepAt, stepWords } from './reply'
 import { gist, isWeak, plain, same, stem, words } from './text'
 import type { Talk } from './thread'
 import type { Reply } from './types'
+import { lazy } from '@/lib/quick'
 
 /**
  * Посреди дела спрашивают о деле (31.12, второй круг): «а губка старая, такой можно?», «паспорт понадобится?», «а если не
@@ -45,7 +46,7 @@ const rowsOf = (g: Kind): Row[] =>
     return { slots: slots.split('|') as Slot[], groups: parts.filter((y) => y[0] !== '-').map((y) => items(y)), ban: parts.filter((y) => y[0] === '-').flatMap((y) => items(y.slice(1))), text: x.slice(cut + 1) }
   }))
 
-const r = (s: string) => new RegExp(`(?<!\\p{L})(?:${s})(?!\\p{L})`, 'u')
+const r = (s: string) => lazy(`(?<!\\p{L})(?:${s})(?!\\p{L})`, 'u')
 const NEED = r('нуж(?:ен|на|но|ны)|надо|обязательн\\p{L}*|понадоб\\p{L}*|потреб\\p{L}*|пригод\\p{L}*|необходим\\p{L}*|брать|взять|требу\\p{L}*|спрос(?:ит|ят)|просят')
 const CAN = r('можно|нельзя|льзя|подойд\\p{L}*|пойд[её]т|годи\\p{L}*|сойд[её]т|разреш\\p{L}*|прокатит|хватит|без|реально|ничего\\s+(?:страшного|если)|норм\\p{L}*|считается')
 const LACK = r('нет|нету|кончил\\p{L}*|закончил\\p{L}*|без|сломал\\p{L}*|сломан\\p{L}*|потерял\\p{L}*|порвал\\p{L}*|порван\\p{L}*|пропал\\p{L}*|отключил\\p{L}*|просроч\\p{L}*|забыл\\p{L}*|не\\s+(?:работа\\p{L}*|наш[её]?л\\p{L}*|включ\\p{L}*|хвата\\p{L}*|хватит|крут\\p{L}*|открыва\\p{L}*|груз\\p{L}*|вижу|могу\\s+найти)')

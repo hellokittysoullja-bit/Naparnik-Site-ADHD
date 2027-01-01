@@ -1,3 +1,5 @@
+import { lazy } from '@/lib/quick'
+
 /**
  * Запись правил о словах и сборка их в регулярные выражения (said.ts, life.ts, lib/care-rules.ts, lib/care.ts):
  *  - `~` — любое окончание: «авари~» — авария, аварии, аварийный;
@@ -13,7 +15,7 @@ const LETTER = 'а-яёa-zіїєґў'
 export const pattern = (s: string): string =>
   s.replace(/\((?!\?)/g, '(?:').replace(/~/g, `[${LETTER}]*`).replace(/\\p\{L\}/g, `[${LETTER}]`)
 
-export const rule = (s: string, flags = ''): RegExp => new RegExp(pattern(s), flags)
+export const rule = (s: string, flags = ''): RegExp => lazy(pattern(s), flags)
 /** слово или выражение целиком: `\b` русских букв не знает */
 export const word = (s: string, flags = ''): RegExp => rule(String.raw`(?<!\p{L})(${s})(?!\p{L})`, flags)
 
