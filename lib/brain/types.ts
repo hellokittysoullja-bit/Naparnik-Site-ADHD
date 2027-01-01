@@ -68,6 +68,8 @@ export type Reply = {
   care?: CareKey
   /** «запомни, что…», «меня зовут…»: это экран кладёт в память устройства (lib/memory.ts applyMemoryOps) */
   remember?: { text: string; category: 'about' | 'helps' | 'obstacle' | 'event' }
+  /** «добавь в дела …»: эти дела экран кладёт в «Дела» (lib/deals.ts upsertDeals) */
+  put?: readonly string[]
   /** какая карточка или тема ответила: для проверок, человеку не показывается */
   key?: string
 }

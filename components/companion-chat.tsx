@@ -33,6 +33,7 @@ import {
 import { planDate } from '@/lib/when'
 import { loadSimplePlan } from '@/lib/simple-plan-load'
 import { askCat, askOf, isAlone, leftAlone, memoOf, wakeCat } from '@/lib/cat-line'
+import { upsertDeals } from '@/lib/deals'
 import type { StartCard } from '@/lib/start-card'
 import { inTelegram } from '@/lib/tg-webapp'
 import { buildSuggestions } from '@/lib/chat-chips'
@@ -381,6 +382,8 @@ export function CompanionChat({
       else parts[0] = { type: 'text', text: 'Не записалось: на телефоне кончилось *место*. Попробуй ещё раз чуть позже.' }
       memoryRef.current = await buildMemoryContext()
     }
+    // «добавь в дела …»: дела правда ложатся в список, а не только на словах
+    if ('put' in reply && reply.put && !upsertDeals(reply.put)) parts[0] = { type: 'text', text: 'Не записалось: на телефоне кончилось *место*. Попробуй ещё раз чуть позже.' }
     if ('startStep' in reply && reply.startStep) {
       const { startStep, minutes, deal } = reply
       const steps = 'steps' in reply ? reply.steps : undefined
@@ -636,7 +639,8 @@ export function CompanionChat({
       setMessages((prev) => [...prev, mine])
     }
     if (own !== null) return setMessages((prev) => [...prev, scripted(own)])
-    if (!isAlone()) return void regenerate()
+    // «добавь в дела …» исполняет сам телефон: нейросеть в его список писать не умеет
+    if (!isAlone() && !talk?.putIn(said)) return void regenerate()
     // нейросети сейчас нет: ждать отказа незачем, кот отвечает сразу. Просьбы «забудь …» исполняются и так
     sentUserIdsRef.current.add(mine.id)
     return void onMyOwn()

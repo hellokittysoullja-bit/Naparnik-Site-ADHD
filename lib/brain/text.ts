@@ -1,4 +1,5 @@
 import { forMatching } from '@/lib/ai/guards/normalize'
+import { fromTranslit } from '@/lib/translit'
 
 /**
  * Слова человека для кота, который отвечает без нейросети (31.12): основы слов, мелкие словечки, раскладка, растянутые
@@ -11,6 +12,8 @@ const ENGLISH = /(?<![a-z])(?:the|you|are|is|am|i|to|do|it|and|what|how|hello|hi
 export function fromLatin(text: string): string {
   const t = text.toLowerCase()
   if (/\p{Script=Cyrillic}/u.test(t) || !/[a-z]{3}/.test(t) || ENGLISH.test(t)) return text
+  const typed = fromTranslit(t)
+  if (typed) return typed
   const out = [...t].map((ch) => KEYS.get(ch) ?? ch).join('')
   // у русского слова есть гласная не реже чем через четыре буквы
   return /[аеиоуыэюя]/.test(out) && !/[бвгджзйклмнпрстфхцчшщъь]{5}/.test(out) ? out : text

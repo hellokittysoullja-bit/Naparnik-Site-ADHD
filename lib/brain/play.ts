@@ -10,19 +10,26 @@ export const lastLetter = (city: string): string => {
   while (i > 0 && 'ьъы'.includes(t[i])) i--
   return t[i] ?? ''
 }
-export type Cities = { used: string[] }
+/** слова для игры «в слова»: на каждую букву по несколько, короткие и добрые */
+const WORDS =
+  'Арбуз,Ананас,Апельсин,Аист,Альбом,Банан,Барабан,Белка,Бегемот,Блин,Вишня,Вафля,Ворона,Валенок,Гриб,Гусь,Глобус,Гном,Дом,Дуб,Дельфин,Диван,Ёжик,Ель,Енот,Жук,Жираф,Жёлудь,Журавль,Зонт,Заяц,Зебра,Звезда,Игрушка,Индюк,Иголка,Ириска,Йогурт,Йод,Кот,Костёр,Кефир,Карандаш,Лапа,Лимон,Лиса,Лодка,Мёд,Малина,Мяч,Мост,Ночь,Носок,Нитка,Носорог,Облако,Огурец,Одеяло,Озеро,Пирог,Подушка,Пингвин,Паук,Радуга,Рыба,Ракета,Ромашка,Сыр,Снег,Слон,Сосна,Тапок,Тыква,Тигр,Туман,Утка,Улитка,Урок,Ужин,Фонарь,Флаг,Филин,Фантик,Хвост,Хлеб,Халва,Хомяк,Цирк,Цапля,Цветок,Цыплёнок,Чай,Чашка,Черепаха,Чайник,Шарф,Шишка,Шалаш,Шуба,Щука,Щенок,Щётка,Щавель,Эскимо,Экран,Эхо,Юла,Юбка,Юнга,Яблоко,Якорь,Ягода,Ящик'.split(',')
+/** игра по последней букве: города или просто слова */
+export type Cities = { used: string[]; kind?: 'word' }
 
 /** Ход в городах. null — это не город (вышли из игры) */
 export function cityMove(said: string, game: Cities, luck: number): { text: string; game: Cities | null } | null {
-  const t = plain(said).replace(/^(?:а|ну|тогда|мой|мо[её]|город)\s+/u, '').replace(/[!.,?]+$/u, '').trim()
+  const word = game.kind === 'word'
+  const LIST = word ? WORDS : CITIES
+  const t = plain(said).replace(/^(?:а|ну|тогда|мой|мо[её]|город|слово)\s+/u, '').replace(/[!.,?]+$/u, '').trim()
   if (/^(?:сдаюсь|хватит|стоп|надоело|все|всё|закончим|не хочу|конец)/u.test(t)) return { text: 'Ничья, *лапу*! Хорошо поиграли. Что дальше?', game: null }
   if (!/^[а-яе][а-яе\s-]{1,30}$/u.test(t) || t.split(/\s+/).length > 3) return null
   const prev = game.used.at(-1)
-  if (game.used.map(low).includes(low(t))) return { text: `${cap(t)} уже *был*! Хитро. Давай другой на «${lastLetter(prev ?? t).toUpperCase()}».`, game }
-  if (prev && lastLetter(prev) !== low(t)[0]) return CITIES.some((c) => low(c) === low(t)) ? { text: `Мне нужен город на «*${lastLetter(prev).toUpperCase()}*», правила есть правила. Ещё попытка.`, game } : null
-  if (!prev && !CITIES.some((c) => low(c) === low(t))) return null
+  if (game.used.map(low).includes(low(t))) return { text: `${word ? 'Такое слово уже *было*' : `${cap(t)} уже *был*`}! Хитро. Давай другой на «${lastLetter(prev ?? t).toUpperCase()}».`, game }
+  if (prev && lastLetter(prev) !== low(t)[0]) return LIST.some((c) => low(c) === low(t)) ? { text: `Мне ${word ? 'нужно слово' : 'нужен город'} на «*${lastLetter(prev).toUpperCase()}*», правила есть правила. Ещё попытка.`, game } : null
+  if (!prev && !word && !CITIES.some((c) => low(c) === low(t))) return null
+  if (word && t.split(/\s+/).length > 1) return null
   const l = lastLetter(t)
-  const free = CITIES.filter((c) => low(c)[0] === l && ![...game.used.map(low), low(t)].includes(low(c)))
+  const free = LIST.filter((c) => low(c)[0] === l && ![...game.used.map(low), low(t)].includes(low(c)))
   if (!free.length) return { text: `На «${l.toUpperCase()}» у меня *пусто*. Сдаюсь, хвост опускаю. Ещё раз?`, game: null }
   const mine = free[Math.floor(luck * free.length) % free.length]
   return { text: `*${mine}*. Тебе на «${lastLetter(mine).toUpperCase()}».`, game: { used: [...game.used, cap(t), mine] } }

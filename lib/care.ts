@@ -1,3 +1,4 @@
+import { fromTranslit } from './translit'
 import { dangerOf } from './ai/guards/input'
 import { onEdge } from './ai/guards/life'
 import { careVariants, mend } from './ai/guards/mend'
@@ -45,6 +46,13 @@ const STEP_BACK = 'Отойди, пожалуйста, туда, где безо
  * Порядок: угроза жизни → экстренная служба → тяжёлые слова. «Мне очень плохо, вызвать скорую» — это скорая.
  */
 export function careOf(text: string): Care | null {
+  const own = careIn(text)
+  if (own) return own
+  const russian = fromTranslit(text)
+  return russian ? careIn(russian) : null
+}
+
+function careIn(text: string): Care | null {
   // «/help», «/step вызвать скорую» — команда бота, а не слова человека
   const said = squash(text.replace(COMMAND, '').slice(0, LONGEST))
   if (!said) return null

@@ -108,3 +108,21 @@ test('длинная переписка: своя реплика на экран
   await expect(page.locator('.chat-bubble-user', { hasText: 'спасибо' })).toBeInViewport()
   expect(await page.evaluate(() => (window as unknown as { __mid: number }).__mid)).toBeLessThanOrEqual(1)
 })
+
+test('«добавь в дела …» — дела правда ложатся в список, и при живой нейросети тоже', async ({ page }) => {
+  await seedStarts(page, 4)
+  const asked: string[] = []
+  await page.route('**/api/companion', (r) => {
+    asked.push(r.request().url())
+    return r.fulfill({ status: 503, body: '{}' })
+  })
+  await page.goto('/app/chat')
+  await page.waitForTimeout(1200)
+  await box(page).fill('добавь в дела купить лампочку и поменять резину')
+  await box(page).press('Enter')
+  await expect(page.locator('.chat-bubble-cat', { hasText: /(?:Записал|Положил) в Дела/ }).last()).toBeVisible({ timeout: 15_000 })
+  const deals = await page.evaluate(() => JSON.parse(localStorage.getItem('naparnik:deals') ?? '[]').map((d: { title: string }) => d.title))
+  expect(deals).toEqual(['Купить лампочку', 'Поменять резину'])
+  // исполняет сам телефон: нейросеть в его список писать не умеет
+  expect(asked).toEqual([])
+})
