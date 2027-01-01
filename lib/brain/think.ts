@@ -35,6 +35,7 @@ import type { Ask, Reply } from './types'
 import { units } from './units'
 import { aboutWorld, isQuestion, outside, unknown } from './unknown'
 import { draftFor, draftOn, wantsText } from './write'
+import { begun, goodMemory, talkBack, whyHere } from './back'
 import { putAway } from './put'
 import { elsewhere } from './zones'
 import { fromTranslit } from '@/lib/translit'
@@ -174,6 +175,11 @@ function aloudInside(k: Talk): Reply {
   const n = detail.split(' ').length
   if (n <= 4 && !/(?<!\p{L})(?:не|нет|без|есть|только|уже|ещё|еще|как|что)(?!\p{L})/u.test(detail) && !words(detail).some(isPast)) {
     const shown = said.trim().replace(/[\s.,!…]+$/u, '').replace(/^(?:ну|а|да|и|вот)\s+/iu, '')
+    const then = t.deal!.steps[t.at + 1]
+    if (then && n <= 3 && !/\d|^(?:в|на|до|к|по|через|с|со|за|от|из|для|у|без)\s/u.test(detail) && !DUE.test(detail) && /^(?:определить|выбрать|решить|придумать)(?!\p{L})/u.test(plain(s.text))) {
+      t.at++
+      return { text: `*${cap(shown)}*, отлично, одно уже решено. Дальше: ${stepWords(then.text)}.`, kind: 'step', key: 'chosen' }
+    }
     if (DUE.test(detail)) return { text: pick('due', [`*${cap(shown)}*, запомнил. Успеваем, если начать с малого: ${stepWords(s.text)}.`, `Ага, *${small(shown)}*. Тогда сейчас только первый кусочек: ${stepWords(s.text)}.`]), kind: 'step', key: 'detail' }
     return { text: pick('detail', [`*${cap(shown)}*, понял. Начало то же самое: ${stepWords(s.text)}.`, `Учёл: *${small(shown)}*. И сразу за дело: ${stepWords(s.text)}.`]), kind: 'step', key: 'detail' }
   }
@@ -221,6 +227,7 @@ const ASKS_DEED = /^(?:(?:мне|я|ну|так|а|и|очень|срочно|к
 /** «презентация на завтра», «дедлайн через час»: срок назван, значит, дело настоящее */
 const BY_TIME = /(?<!\p{L})(?:завтра|сегодня|через|послезавтра|вечером|утром|понедельник\p{L}*)(?!\p{L})/u
 /** «не могу сесть за …», «никак не возьмусь за …», «не могу заставить себя …» */
+const TO_WRITE = /^.*?(?<!\p{L})(?:начать|начну|сесть\s+за|взяться\s+за|засесть\s+за|приступить\s+к)\s+(?=(?:письм|сообщени|отзыв|пост(?!\p{L}{3})|стать|текст|резюме|эссе|сочинени|рассказ|сценари))/u
 const STUCK_ON = /(?<!\p{L})(?:не\s+могу|никак\s+не)\s+(?:никак\s+|себя\s+)?(?:сесть|взяться|возьмусь|начать|начну|приступить|приступлю|заставить(?:\s+себя)?|засесть|сяду)(?!\p{L})\s+\p{L}/u
 const WHY_FIRST = /^(?:(?:а|и|ну|вот|кот\p{L}*)\s+)*(?:почему|зачем|отчего)(?!\p{L})/u
 /** так называют новое дело посреди другого */
@@ -292,15 +299,10 @@ const aloud = (said: string) => {
 }
 
 /** поиск карточек и дел дорогой, а спрашивают о них в разных местах: считаем один раз на фразу */
-/** «диплом через девять дней, а у меня введение и половина главы»: дело начато, и план идёт с этого места, а не с выбора темы */
-const HAVE = /(?<!\p{L})(?:у\s+меня|есть|готов\p{L}*|написан\p{L}*|сделан\p{L}*|написал\p{L}*|сделал\p{L}*)\s+(?:\p{L}+\s+){0,2}?(?:введени|половин|треть|четверт|перв\p{L}+\s+глав|две\s+глав|начал|черновик|часть)/u
-const PAPERS: readonly [RegExp, string][] = [[/диплом/u, 'диплом'], [/курсов/u, 'курсовую'], [/реферат/u, 'реферат'], [/эссе/u, 'эссе'], [/сочинени/u, 'сочинение'], [/доклад/u, 'доклад'], [/диссертаци/u, 'диссертацию'], [/стать[юяеи]/u, 'статью'], [/отчет/u, 'отчёт'], [/презентаци/u, 'презентацию']]
-function begun(said: string): string | null {
-  const p = plain(said)
-  if (!HAVE.test(p)) return null
-  const what = PAPERS.find(([re]) => re.test(p))
-  return what ? `${what[1] === 'презентацию' ? 'доделать' : 'дописать'} ${what[1]}` : null
-}
+/** «сделать три дела: …», «успеть кучу всего» — это про список, а не строка в нём */
+const HEADING = /:|(?<!\p{L})(?:дел(?:а|о)?|задач\p{L}*|вещ(?:ей|и)|всего|всё|все)\s*$/u
+/** «сдать анализы, оплатить кружок и записать машину на ТО»: названо в одном ряду — терять нельзя, даже если план у дела общий */
+const listed = (all: readonly Deal[], real: Deal[]): Deal[] => (real.length > 1 && all.length <= real.length + 3 ? all.filter((d) => real.includes(d) || (startsWithVerb(d.title) && words(d.title).length > 1 && !HEADING.test(plain(d.title)))) : real)
 
 function talk(t: Thread, ask: Ask, said: string, p: string, pick: Talk['pick'], luck: number, live: boolean): Talk {
   let close: Found[] | null = null
@@ -352,15 +354,20 @@ function exactly(k: Talk): (() => Reply) | null {
   return null
 }
 
+/** «у меня прокрастинация»: это о себе, а не «что такое прокрастинация» */
+const OF_MINE = /^(?:(?:ну|а|и|просто)\s+)*(?:у\s+(?:меня|нас|него|нее|неё|мужа|жены|сына|дочери|мамы|папы)|мне|меня|мой|моя|моё)\s/u
+
 function exact(k: Talk, h: Heard): (() => Reply) | null {
   // посреди дела справка — только на настоящий вопрос: «это реально за ночь» — не «почему бывает ночь»
   const loud = !(k.t.deal || k.t.card) || h.ask !== null || /\?\s*$/.test(k.said)
-  const fact = loud ? factOf(h, h === k.h ? k.p : h.p) : null
+  const fact = loud && !(h.ask === null && OF_MINE.test(h.p)) ? factOf(h, h === k.h ? k.p : h.p) : null
   if (fact) return () => takeFact(k, fact.text)
   const { keyed, keys } = shelfOfAll()
   const hit = match(keys, h)
   if (!hit) return null
   const card = keyed[hit.row]
+  // «давно не был» посреди записи к врачу — о враче, а не о коте
+  if (k.t.deal && card.id === 'nam-dolgo-ne-bylo') return null
   // признаки сошлись не все, а по смыслу это явно другой вопрос: «почему я забываю слово, которое хотел сказать» — не «скажи слово»
   if (h === k.h && hit.left.length > 1 && !k.t.deal && k.found()[0]?.score >= 0.8 && k.found()[0].card !== card && !k.found()[0].card.part) return null
   // слово в слово вопрос другой карточки: у неё ответ точнее, чем у признаков
@@ -389,6 +396,8 @@ function answer(k: Talk, bot: boolean | 'here'): Reply {
     return { text: split.line, kind: 'care', care: split.key }
   }
   // «боль сильная», «не буду звонить»: слова о том, что только что случилось
+  const memory = goodMemory(k)
+  if (memory) return memory
   const still = after(k)
   if (still) return still
   const name = named(k)
@@ -517,9 +526,11 @@ function answer(k: Talk, bot: boolean | 'here'): Reply {
   if (!t.deal && !t.card && /^feat/u.test(t.lastKey ?? '') && /^(?:(?:и|а|ну|так|ок|ладно|хорошо)\s+)*(?:что|че|чо|куда)\s+(?:теперь|дальше|потом|делать)(?:\s+(?:делать|теперь|дальше))?$/u.test(p)) {
     return { text: pick('after-feat', ['Теперь *ещё одно такое же маленькое*: стакан воды или окно настежь. А если ждёт дело, назови его, разломаем.', 'Можно и *остановиться*, уже не зря. Хочешь дальше, назови одно дело, покажу первый шаг.']), kind: 'chat', key: 'after-feat' }
   }
+  const back = talkBack(k)
+  if (back) return back
   const lies = pickUp(k)
   if (lies) return lies
-  const more = follow(k)
+  const more = follow(k) ?? whyHere(k)
   if (more) return more
   // разговор уже о чём-то, а дела кот не вёл: «я заболел» — «а на работу что написать»
   const it = !t.deal && t.turn > 1 && t.about && words(p).length <= 12 ? insideDeed(k, 1, false) : null
@@ -625,6 +636,10 @@ function answer(k: Talk, bot: boolean | 'here'): Reply {
   if (!word && !t.deal && STUCK_ON.test(p)) {
     const stuck = k.deals().filter((d) => d.from !== 'general')
     if (stuck.length === 1) return takeDeal(k, stuck[0])
+    // «не могу начать письмо клиенту»: письмо пишут
+    const paper = stuck.length ? p : p.replace(TO_WRITE, 'написать ')
+    const write = paper !== p ? dealsIn(paper)[0] : undefined
+    if (write) return takeDeal(k, write)
   }
   // «чай или кофе»: просят выбрать, а не рассказать про кофе
   const fork = !word && !t.deal && EITHER.test(p) && !ABOUT_LIFE.test(p) ? choose(said, k.luck) : null
@@ -688,7 +703,7 @@ function answer(k: Talk, bot: boolean | 'here'): Reply {
   if (real.length) {
     const must = MUST.test(p) || real[0].asked === true
     const lean = !asks || (must && !(top && top.score >= GOOD))
-    if (real.length > 1 && !(sure && asks)) return dealsReply(k, real)
+    if (real.length > 1 && !(sure && asks)) return dealsReply(k, listed(deals, real))
     // карточка подошла только к куску («а сил нет»), а дело названо рядом: берёмся за дело, о силах скажет начало ответа
     // дело угадано по одной беде («экзамен», «справка»): карточка, написанная об этом, вернее
     // «позвонить маме» — дело с готовым планом, а не «коллекторы звонят маме»: карточке нужны эти же слова целиком
@@ -719,7 +734,7 @@ function answer(k: Talk, bot: boolean | 'here'): Reply {
     const how = dealsIn(p.replace(AFTER_HOW, ''))
     if (how.length === 1 && how[0].from === 'base') return takeDeal(k, how[0])
   }
-  if (real.length) return real.length > 1 ? dealsReply(k, real) : takeDeal(k, real[0])
+  if (real.length) return real.length > 1 ? dealsReply(k, listed(deals, real)) : takeDeal(k, real[0])
   const feel = moodReply(k)
   if (feel) return feel
   if (!inside && top && top.score >= MAYBE && !aboutWorld(said)) return perhaps(k, top)

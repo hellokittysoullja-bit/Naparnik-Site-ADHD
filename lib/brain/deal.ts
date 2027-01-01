@@ -283,15 +283,21 @@ const DEAR = /^(?:(?:ну|ой|эй|слушай|привет|а|и)[\s,]+)*(?:�
 /** предмет раньше глагола: «пока я буду налоги разбирать», «про цветы, пересадить надо» → глагол вперёд */
 const ABOUT = /(?:давай\s+)?(?:лучше\s+)?(?:про|насч[её]т|по\s+поводу)\s+(\p{L}{3,}(?:\s+\p{L}{3,})?)[\s,]+(?:их\s+|его\s+|е[её]\s+)?(\p{L}+(?:ть|ти|чь))(?:\s+(?:надо|нужно|пора|хочу))?(?!\p{L})/iu
 const WHILE = /пока\s+(?:я\s+)?(?:буду\s+|сяду\s+|начну\s+)?((?:\p{L}{3,}\s+){1,2})(\p{L}+(?:ать|ять|ить|еть|ыть|оть|уть|ти|чь))(?!\p{L})/iu
+/** «пойду посуду помою»: глагол после предмета */
+const OBJECT_FIRST = /(?<!\p{L})(пойду|схожу|сяду|побегу|буду)\s+(\p{L}{3,}(?:у|ю|ы|и|а|я|ь|о|е))\s+(\p{L}{3,}[ую](?:сь)?)(?!\p{L})/iu
 function turned(said: string): string {
-  const text = said.replace(DEAR, '')
+  const text = said.replace(DEAR, '').replace(OBJECT_FIRST, '$1 $3 $2')
   const m = ABOUT.exec(text) ?? WHILE.exec(text)
   return m && isInfinitive(lower(m[2])) && !isInfinitive(lower(m[1].trim().split(/\s+/)[0])) ? `${m[2]} ${m[1].trim()}` : text
 }
 
+const AS_DEED = /^(?:(?:я|мы|скоро|завтра)\s+)*(?:собираюсь|собираемся)\s+(?:в|на)\s+(?:\p{L}+\s*){1,3}[.!]*$|^(?:я\s+)?(?:хочу|хочется|нужен|пора)\s+порядка?\s+(?:в|на)\s+(?:\p{L}+\s*){1,3}[.!]*$|^(?:я\s+)?(?:хочу|хочется|нужен|пора)\s+порядок\s+(?:в|на)\s+(?:\p{L}+\s*){1,3}[.!]*$/iu
 /** Все дела фразы по порядку. Пусто — человек говорил не о делах */
 export function dealsIn(said: string): Deal[] {
   if (I_AM.test(said.trim()) || OPINION.test(said)) return []
+  // «собираюсь в отпуск», «хочу порядок в телефоне»: дело без глагола дела
+  const wish = AS_DEED.test(said.trim()) ? planFor(said.trim().replace(/[.!\s]+$/u, '')) : null
+  if (wish?.steps.length) return [{ title: cap(said.trim().replace(/[.!\s]+$/u, '')), steps: wish.steps, from: wish.from }]
   let text = turned(unwrap(said).replace(BREAK, '').replace(LIKE, ' '))
   const first = lower(text.split(/\s+/)[0] ?? '')
   if (IMPERATIVE[first]) text = text.replace(/^\S+(?:\s+мне)?/u, IMPERATIVE[first])

@@ -109,6 +109,7 @@ export function takeUrgent(k: Talk, plan: UrgentPlan) {
   t.at = 0
   t.since = t.turn
   t.list = []
+  t.left = t.card
   t.card = t.offer = t.draft = t.theme = t.hint = null
   t.hot = { kind: BODY.has(plan.key) ? 'body' : 'urgent', key: plan.key, at: t.turn }
 }
