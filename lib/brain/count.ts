@@ -253,7 +253,7 @@ export function count(said: string): Counted | null {
     return is(total, f ? ` ${plural(total, ...f)}` : '')
   }
   // «хлеб 45 молоко 90 и сыр 320 сколько всего»
-  if (!/всего\s+\d|всего\s+лишь|только/.test(t) && /(?:всего|вместе|итого|в сумме|общая сумма|сколько выйдет|сложи|сумм[аеу])/.test(t) && !/[-+*/]/.test(t)) {
+  if (!/всего\s+\d|всего\s+лишь|только/.test(t) && (/(?:вместе|итого|в сумме|общая сумма|сколько выйдет|сложи|сумм[аеу])/.test(t) || (/всего/.test(t) && /скок|сколько|\?\s*$/.test(t))) && !/[-+*/]/.test(t)) {
     const all = [...t.matchAll(rx('#', 'gu'))].map((x) => Number(x[1]))
     if (all.length > 1) return is(all.reduce((a, b) => a + b, 0))
   }

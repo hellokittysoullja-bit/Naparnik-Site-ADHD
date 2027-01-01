@@ -1,7 +1,7 @@
 import { FACTS } from './facts.generated'
 import type { Heard } from './heard'
 import { keysOf, match, type Hit, type Keys } from './keys'
-import { isEmpty } from './text'
+import { isEmpty, plain } from './text'
 
 /**
  * Справочник кота (31.12, второй круг): content/cat/facts/*.md, одна строка — один факт. Живых формулировок у факта нет:
@@ -40,7 +40,7 @@ const KINDS: Readonly<Record<string, Kind>> = {
   язык: { keys: ['какой: $ + язык*|говор*'], near: 'язык языке говорят разговаривают государственный официальный страна' },
 }
 
-type Row = { keys: string; near: string[]; by?: string[]; text: string }
+type Row = { keys: string; near: string[]; by?: string[]; text: string; /** «пишется:кое как»: слово дословно */ spelt?: string[] }
 const strong = (v: string) => (v.includes('*') ? v : v.replace(/^([^,.;:(!?]+)/u, '*$1*'))
 const end = (v: string) => (/[.!?)»]$/u.test(v) ? v : `${v}.`)
 /** название — по словам, без пустых: «Горе от ума» → «горе + ума» */
@@ -75,7 +75,9 @@ function rowsOf(): Row[] {
     if (kind === KINDS.ключи) rows.push({ keys: left, near, text: end(strong(right)) })
     else {
       const names = left.split('/').map(named)
-      rows.push({ keys: names.flatMap((n) => kind.keys.map((x) => x.replace('$', n.join('+')))).join(';'), near, by: names.flat(), text: end(strong(right)) })
+      // «вообщем или в общем»: второе написание рядом с первым — тот же вопрос, а не лишнее слово
+      const both = kind === KINDS.пишется || kind === KINDS.ударение ? [...near, ...names.flat()] : near
+      rows.push({ keys: names.flatMap((n) => kind.keys.map((x) => x.replace('$', n.join('+')))).join(';'), near: both, by: names.flat(), text: end(strong(right)), ...(both === near ? {} : { spelt: left.split('/').map((x) => `${kind === KINDS.ударение ? 'ударение' : 'пишется'}:${even(x)}`) }) })
     }
   }
   return rows
@@ -91,8 +93,28 @@ export const factBook = () => {
 }
 
 export type Fact = Hit & { text: string }
-export function factOf(h: Heard): Fact | null {
+
+/** «как пишется кое-как», «ударение в слове звонишь»: само слово обычно из «пустых» и до ключей не доходит, поэтому ищем его дословно */
+const SPELT = /(?<!\p{L})(?:(?:как\s+)?(?:правильно\s+)?(?:пишется|пишут|писать|пишем)|(?:как\s+)?(?:правильно\s+)?(?:(?:ставить|поставить)\s+)?ударение)\s+(?:правильно\s+)?(?:в\s+слове\s+|слово\s+|на\s+)?(.+)$/u
+const even = (x: string) => plain(x).replace(/["?!.,]/g, '').replace(/[\s-]+/g, ' ').trim()
+let letters: Map<string, number> | null = null
+function spelt(p: string): Fact | null {
+  const m = SPELT.exec(p)
+  if (!m) return null
   const b = factBook()
+  if (!letters) {
+    letters = new Map()
+    b.rows.forEach((row, i) => row.spelt?.forEach((name) => letters!.set(name, i)))
+  }
+  const kind = /ударени/u.test(m[0]) ? 'ударение' : 'пишется'
+  const i = letters.get(`${kind}:${even(m[1])}`)
+  return i === undefined ? null : { row: i, groups: 2, left: [], exact: true, text: b.rows[i].text }
+}
+/** `raw` — фраза целиком: «пожалуйста» и «вообще» из `h` уже выброшены как вежливые и пустые */
+export function factOf(h: Heard, raw = h.p): Fact | null {
+  const b = factBook()
+  const letter = spelt(raw)
+  if (letter) return letter
   const hit = match(b.keys, h)
   return hit ? { ...hit, text: b.rows[hit.row].text } : null
 }

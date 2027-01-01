@@ -2,6 +2,7 @@ import { createOpenAICompatible } from '@ai-sdk/openai-compatible'
 import { google } from '@ai-sdk/google'
 import type { LanguageModel, streamText } from 'ai'
 import type { TaskName } from './core/turn'
+import { spareEnv } from './spare'
 
 /**
  * Реестр моделей обвязки (research/20-ai-harness/design.md §2, «провайдеры» Hermes): задача → цепочка моделей.
@@ -27,6 +28,13 @@ export type ModelStep = {
 }
 
 let anymodel: ReturnType<typeof createOpenAICompatible> | null = null
+
+/**
+ * Запасной поставщик (01.01): любой сервис с протоколом OpenAI — Groq, Cerebras, Mistral, OpenRouter. Включается тремя переменными
+ * в Vercel, без правки кода: SPARE_AI_URL (https://api.groq.com/openai/v1), SPARE_AI_KEY, SPARE_AI_MODEL. Имя компании —
+ * SPARE_AI_NAME: оно само появляется в политике (app/privacy), потому что туда уходят слова человека
+ */
+let spare: { url: string; of: ReturnType<typeof createOpenAICompatible> } | null = null
 
 function anyModel() {
   const apiKey = process.env.ANYMODEL_API_KEY
@@ -54,7 +62,7 @@ type Profile = { provider: ProviderName; id: string; robust?: boolean }
  * в 3 запросах из 12 не ответила ни одна из трёх моделей разом). Второй поставщик включается ключом в окружении, без
  * правки кода; без ключа его звено в цепочку не попадает.
  */
-export type ProviderName = 'anymodel' | 'google'
+export type ProviderName = 'anymodel' | 'google' | 'spare'
 
 const PROVIDERS: Record<ProviderName, { available: () => boolean; step: (p: Profile) => ModelStep | null }> = {
   anymodel: {
@@ -74,6 +82,15 @@ const PROVIDERS: Record<ProviderName, { available: () => boolean; step: (p: Prof
       robust: p.robust,
       options: { google: { thinkingConfig: { thinkingBudget: 0 } } },
     }),
+  },
+  spare: {
+    available: () => !!spareEnv(),
+    step: (p) => {
+      const env = spareEnv()
+      if (!env) return null
+      if (spare?.url !== env.url) spare = { url: env.url, of: createOpenAICompatible({ name: 'spare', baseURL: env.url, apiKey: env.key, includeUsage: true }) }
+      return { id: `spare/${env.model}`, model: spare.of.chatModel(env.model), provider: 'spare', robust: p.robust }
+    },
   },
 }
 
@@ -103,6 +120,7 @@ const PROFILES = {
   reserve: { provider: 'anymodel', id: RESERVE_MODEL },
   fallback: { provider: 'anymodel', id: FALLBACK_MODEL },
   independent: { provider: 'google', id: INDEPENDENT_MODEL },
+  spare: { provider: 'spare', id: 'spare' },
 } satisfies Record<string, Profile>
 
 /**
@@ -110,7 +128,7 @@ const PROFILES = {
  * посредника), и при здоровом AnyModel до него дело не доходит. Когда AnyModel сбоит, предохранитель переносит его
  * звенья в конец, и независимый оказывается первым без ожидания страховки.
  */
-const DEFAULT_ROUTE = ['primary', 'reserve', 'fallback', 'independent'] as const
+const DEFAULT_ROUTE = ['primary', 'reserve', 'fallback', 'independent', 'spare'] as const
 
 /**
  * Маршруты задач (Hermes hermes_cli/config_defaults.py: у каждой вспомогательной задачи свой маршрут). Сейчас у
@@ -123,13 +141,13 @@ const ROUTES: Record<TaskName, readonly (keyof typeof PROFILES)[]> = {
   'session-voice': DEFAULT_ROUTE,
   // разбивка — ответ за ≤ 3 с (владелец 16.11, у goblin.tools ~1 с): GLM 5.2 (первое слово ~3,5 с) в этот срок не влезает,
   // поэтому страхуют Gemini по второму маршруту и Gemini напрямую у Google (если есть ключ)
-  breakdown: ['primary', 'reserve', 'independent'],
+  breakdown: ['primary', 'reserve', 'independent', 'spare'],
   'onboarding-first-step': DEFAULT_ROUTE,
   'memory-extract': DEFAULT_ROUTE,
   recall: DEFAULT_ROUTE,
   summarize: DEFAULT_ROUTE,
   // один шаг «Не могу начать» — тот же быстрый маршрут, что у разбивки
-  'one-step': ['primary', 'reserve', 'independent'],
+  'one-step': ['primary', 'reserve', 'independent', 'spare'],
 }
 
 /**
@@ -139,13 +157,16 @@ const ROUTES: Record<TaskName, readonly (keyof typeof PROFILES)[]> = {
  * заготовку, как и раньше). Модели шлюза указаны строкой, провайдер выбирает сам AI SDK.
  */
 function legacyChain(task: TaskName): ModelStep[] {
+  const last = PROVIDERS.spare.step(PROFILES.spare)
+  // запасной поставщик есть, а главного ключа нет: он и отвечает, прежний путь остаётся за ним
+  const after = last ? [last] : []
   const chat = task === 'chat'
   if (process.env.GOOGLE_GENERATIVE_AI_API_KEY) {
     const id = chat ? 'gemini-2.5-flash' : 'gemini-2.5-flash-lite'
-    return [{ id, model: google(id), provider: 'google' }]
+    return [{ id, model: google(id), provider: 'google' }, ...after]
   }
   const id = chat ? 'google/gemini-3.6-flash' : 'openai/gpt-5.4-nano'
-  return [{ id, model: id }]
+  return last ? after : [{ id, model: id }]
 }
 
 export function modelChain(task: TaskName): ModelStep[] {
@@ -166,4 +187,5 @@ export function configuredProviders(): ProviderName[] {
 /** Для тестов: сбросить кэш провайдера после смены переменных окружения */
 export function resetModelsForTests() {
   anymodel = null
+  spare = null
 }

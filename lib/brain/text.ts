@@ -22,6 +22,7 @@ export function plain(text: string): string {
     .replace(/[«»„“”"]/g, '"')
     .replace(/[—–−]/g, '-')
     .replace(/(\p{L})\1{2,}/gu, '$1')
+    .replace(/(?<!\p{L})вай[\s-]+фа(?=[йяею])/gu, 'вайфа')
     .trim()
 }
 

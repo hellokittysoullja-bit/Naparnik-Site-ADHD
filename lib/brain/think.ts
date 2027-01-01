@@ -28,7 +28,7 @@ import { dealsReply, placeOf, reply, startCard, TOGETHER, stepAt, stepWords, tak
 import { deedOf, dunno, inside as insideDeed, onAdvice } from './inside'
 import { idleThing } from './situation'
 import { bye, greet, hello, scrap, thanks, welcome, luckFor, night, sleeps } from './small'
-import { cap, plain, words } from './text'
+import { cap, plain, small, words } from './text'
 import { fresh, search, shelfOfAll, sift, themeOf, type Talk, type Thread } from './thread'
 import { sums } from './sums'
 import type { Ask, Reply } from './types'
@@ -80,6 +80,10 @@ function missed(k: Talk, grave: ScriptedReply): boolean {
   const { p, said, t } = k
   if (grave.startStep) return false
   if (grave.remind) return (KICK.test(p) && !timeIn(said).length) || WORDS.test(p)
+  // «на даче интернета нет, будет работать?»: спрашивают обо мне, а не просят чинить роутер
+  if (/интернет|(?<!\p{L})сет[ьи]|вайфа|связ[ьи]/u.test(p) && /(?<!\p{L})(?:будет|будешь|работаешь|работает\s+ли|сможешь)(?!\p{L})/u.test(p) && /\?/.test(said)) return true
+  // «списали 299 рублей, это вы?»
+  if (/(?<!\p{L})это\s+(?:вы|ты|от\s+вас)(?!\p{L})/u.test(p)) return true
   if (/опазд/u.test(p) && HABIT.test(p)) return true
   if (LOST_WORK.test(p)) return true
   // «утонула в рилсах» — залипла, а не беда
@@ -145,6 +149,10 @@ function moodReply(k: Talk): Reply | null {
   return { text: k.pick(`mood-${mood}`, lines[mood] ?? lines.sad), kind: 'feel', key: `mood-${mood}` }
 }
 
+const AGREES = /^(?:(?:ну|ладно|ок|окей|хорошо|давай|так|все|всё|да|уговорил\p{L}*)\s+)+(?:\p{L}+\s+){0,2}(?:вый[дт]у|пойду|схожу|съезжу|сбегаю|побегу|сделаю|начну|встану|напишу|куплю|поеду|лягу|запишусь|позвоню|займусь|соберусь|оставлю|выкину|выброшу|отдам|помою|уберу|возьму|открою|попробую|сяду|закажу|приготовлю)(?!\p{L})/u
+/** срок, а не предмет: «через неделю», «в 9 утра», «к пятнице», «завтра» */
+const DUE = /^(?:(?:через|до|к|ко|в|во|на|уже|только|где-то|срок)\s+)*(?:завтра|послезавтра|сегодня|утром|вечером|днем|ночью|выходные|недел\p{L}*|месяц\p{L}*|понедельник\p{L}*|вторник\p{L}*|сред[ауеы]|четверг\p{L}*|пятниц\p{L}*|суббот\p{L}*|воскресень\p{L}*|\d{1,2}(?:\s+(?:утра|вечера|дня|ночи|час\p{L}*|дн\p{L}*|числ\p{L}*|январ\p{L}*|феврал\p{L}*|март\p{L}*|апрел\p{L}*|ма[йя]|июн\p{L}*|июл\p{L}*|август\p{L}*|сентябр\p{L}*|октябр\p{L}*|ноябр\p{L}*|декабр\p{L}*|недел\p{L}*|месяц\p{L}*))?|(?:час|два|три|четыре|пять|пару|полгода|полчаса)(?:\s+(?:час\p{L}*|дн\p{L}*|недел\p{L}*|месяц\p{L}*))?)$/u
+
 /**
  * Посреди дела не узналось ничего. Вопрос: честно «не скажу» и кто скажет. Рассказ: повторить его слова, чтобы было
  * видно, что услышано, и дать выбор. Шаблона «учту, держимся за шаг» здесь нет: он не подошёл ни разу из 27
@@ -156,6 +164,16 @@ function aloudInside(k: Talk): Reply {
   const own = onAdvice(k, true)
   if (own) return { text: own.text, kind: 'step', key: own.key }
   if (k.h.asks) return { text: dunno(k) ?? pick('in-ask', ['Наверняка *не скажу*, а гадать не буду. Запиши вопрос одной строкой и спроси у того, кто это уже делал.', 'Вот тут *не знаю*. Это можно узнать за минуту в поиске, а дело я подержу.']), kind: 'step', key: 'lost' }
+  // «ладно выйду», «ну пойду», «хорошо, позвоню»: согласие, сказанное самим действием
+  if (AGREES.test(k.p)) return { text: pick('go', [`*Поехали*. Сейчас только это: ${stepWords(s.text)}. Я рядом.`, `*Лапу*! Начинай: ${stepWords(s.text)}. Остальное не твоя забота.`]), kind: 'step', key: 'go' }
+  // «по экономике», «через неделю», «ромашки»: подробность к делу, переспрашивать не о чем
+  const detail = k.p.replace(/^(?:ну|а|да|ещё|еще|это|там|и|вот)\s+/u, '')
+  const n = detail.split(' ').length
+  if (n <= 4 && !/(?<!\p{L})(?:не|нет|без|есть|только|уже|ещё|еще|как|что)(?!\p{L})/u.test(detail) && !words(detail).some(isPast)) {
+    const shown = said.trim().replace(/[\s.,!…]+$/u, '').replace(/^(?:ну|а|да|и|вот)\s+/iu, '')
+    if (DUE.test(detail)) return { text: pick('due', [`*${cap(shown)}*, запомнил. Успеваем, если начать с малого: ${stepWords(s.text)}.`, `Ага, *${small(shown)}*. Тогда сейчас только первый кусочек: ${stepWords(s.text)}.`]), kind: 'step', key: 'detail' }
+    return { text: pick('detail', [`*${cap(shown)}*, понял. Начало то же самое: ${stepWords(s.text)}.`, `Учёл: *${small(shown)}*. И сразу за дело: ${stepWords(s.text)}.`]), kind: 'step', key: 'detail' }
+  }
   return { text: `${echo(said)} ${pick('in-say', [`Это меняет дело или идём, как шли: ${stepWords(s.text)}?`, 'Сделать шаг поменьше, взять паузу или идём дальше?'])}`, kind: 'step', key: 'lost' }
 }
 
@@ -193,6 +211,14 @@ const EITHER = /^(?:(?:а|ну|кот\p{L}*)\s+)*\p{L}+(?:\s+\p{L}+)?\s+или\s
 const ABOUT_LIFE = /(?<!\p{L})(?:это|я|ты|мне|нет|не|правда|просто|лень|болезнь|норм\p{L}*|сдвг|устал\p{L}*|депресс\p{L}*|враг|плохо|хорошо|можно|надо|поздно)(?!\p{L})/u
 /** дело просят сделать, а не рассказывают о нём: «сегодня нашла», «не могу выбрать» сюда не относятся */
 const WANTS = /(?<!\p{L})(?:надо|нужно|пора|должен|должна|хочу|помоги|мне\s+бы|придется|собираюсь|обещал\p{L}*)(?!\p{L})/u
+/** жалоба: «не могу читать книги», «никак не разберу ёлку», «ненавижу понедельник» */
+const GRIPE = /(?<!\p{L})(?:не|никак|ненавижу|боюсь|лень|надоел\p{L}*)(?!\p{L})/u
+/** просьба о деле названа первым словом */
+const ASKS_DEED = /^(?:(?:мне|я|ну|так|а|и|очень|срочно|кот\p{L}*)\s+)*(?:надо|нужно|пора|хочу|помоги\p{L}*|давай|собираюсь|заставь|заставить|план)(?!\p{L})/u
+/** «презентация на завтра», «дедлайн через час»: срок назван, значит, дело настоящее */
+const BY_TIME = /(?<!\p{L})(?:завтра|сегодня|через|послезавтра|вечером|утром|понедельник\p{L}*)(?!\p{L})/u
+/** «не могу сесть за …», «никак не возьмусь за …», «не могу заставить себя …» */
+const STUCK_ON = /(?<!\p{L})(?:не\s+могу|никак\s+не)\s+(?:никак\s+|себя\s+)?(?:сесть|взяться|возьмусь|начать|начну|приступить|приступлю|заставить(?:\s+себя)?|засесть|сяду)(?!\p{L})\s+\p{L}/u
 const WHY_FIRST = /^(?:(?:а|и|ну|вот|кот\p{L}*)\s+)*(?:почему|зачем|отчего)(?!\p{L})/u
 /** так называют новое дело посреди другого */
 const NEW_DEAL = /(?<!\p{L})(?:ещ[её]|надо|нужно|пора|стоп|забыл\p{L}*|сначала|вообще|лучше|теперь|давай|потом|должен|должна|придется|хочу|разбей|раздроби|разломай|помоги|а\s+если\s+я)(?!\p{L})|^(?:(?:а|и|ну|так|ладно)\s+)*\p{L}{3,}(?:ть|ти|чь)(?:ся)?(?!\p{L})/u
@@ -316,7 +342,7 @@ function exactly(k: Talk): (() => Reply) | null {
 function exact(k: Talk, h: Heard): (() => Reply) | null {
   // посреди дела справка — только на настоящий вопрос: «это реально за ночь» — не «почему бывает ночь»
   const loud = !(k.t.deal || k.t.card) || h.ask !== null || /\?\s*$/.test(k.said)
-  const fact = loud ? factOf(h) : null
+  const fact = loud ? factOf(h, h === k.h ? k.p : h.p) : null
   if (fact) return () => takeFact(k, fact.text)
   const { keyed, keys } = shelfOfAll()
   const hit = match(keys, h)
@@ -408,6 +434,11 @@ function answer(k: Talk, bot: boolean | 'here'): Reply {
     }
   }
 
+  // «рецепт блинов»: у базы есть порядок, как их готовить
+  const dish = /^(?:(?:а|ну|дай|дайте|скинь|кинь|есть|нужен|какой|простой|быстрый|кот\p{L}*)\s+)*рецепт\p{L}*\s+(?:для\s+|простых\s+|вкусных\s+|быстрых\s+|домашних\s+)*(\p{L}[\p{L}\s-]{2,40})[\s?!.]*$/u.exec(p)?.[1]
+  const cooked = dish && !t.deal ? dealsIn(`приготовить ${dish}`)[0] : undefined
+  if (cooked?.from === 'base') return takeDeal(k, cooked)
+
   // просто «пока» и «до завтра» — прощание, о чём бы ни говорили до этого
   if (BYE_ALONE.test(p)) {
     const by = bye(said, ask, pick)
@@ -456,13 +487,26 @@ function answer(k: Talk, bot: boolean | 'here'): Reply {
   }
 
   // продолжение разговора: «а дальше?», «не помогло», «давай другое», «сделал», «передумал»
+  // «умылся» — «и что теперь»: маленькое сделано, дела нет, а спрашивают, что дальше
+  if (!t.deal && !t.card && /^feat/u.test(t.lastKey ?? '') && /^(?:(?:и|а|ну|так|ок|ладно|хорошо)\s+)*(?:что|че|чо|куда)\s+(?:теперь|дальше|потом|делать)(?:\s+(?:делать|теперь|дальше))?$/u.test(p)) {
+    return { text: pick('after-feat', ['Теперь *ещё одно такое же маленькое*: стакан воды или окно настежь. А если ждёт дело, назови его, разломаем.', 'Можно и *остановиться*, уже не зря. Хочешь дальше, назови одно дело, покажу первый шаг.']), kind: 'chat', key: 'after-feat' }
+  }
   const lies = pickUp(k)
   if (lies) return lies
   const more = follow(k)
   if (more) return more
   // разговор уже о чём-то, а дела кот не вёл: «я заболел» — «а на работу что написать»
   const it = !t.deal && t.turn > 1 && t.about && words(p).length <= 12 ? insideDeed(k, 1, false) : null
-  if (it) return it
+  if (it) {
+    // «не хочу» — «а если только чашки»: дело только что сняли, а говорят о нём дальше. Оно снова на столе
+    const last = t.shelf[0]
+    if (last && (t.lastKey === 'no' || t.lastKey === 'drop')) {
+      t.shelf = t.shelf.slice(1)
+      t.deal = last.deal
+      t.at = last.at
+    }
+    return it
+  }
 
   const by = bye(said, ask, pick)
   if (by) return by
@@ -499,7 +543,8 @@ function answer(k: Talk, bot: boolean | 'here'): Reply {
 
   const nice = welcome(said, pick)
   if (nice) return nice
-  const bit = scrap(said, pick, (x) => !readable(x))
+  // «90 кг» посреди похудения — подробность, а не случайные знаки
+  const bit = t.deal && /\d/.test(said) && /\p{L}/u.test(said) ? null : scrap(said, pick, (x) => !readable(x))
   if (bit) return bit
   const town = capital(said)
   if (town) return reply(town, 'fact')
@@ -539,7 +584,13 @@ function answer(k: Talk, bot: boolean | 'here'): Reply {
   const passing = inside && words(p).length <= 4 && top !== null && top.score < 0.95
   const well = praise(k)
   // «купил молоко» — сделано, а не «будешь молоко?»
-  if (well && !word && !inside && words(p).length <= 3) return well
+  const clean = well && !word && !inside && !/(?<!\p{L})(?:не|но|а|хотя|зато|если|надо|нужно)(?!\p{L})/u.test(p)
+  if (clean && (words(p).length <= 3 || (words(p).length <= 6 && (/!\s*$/u.test(said) || /(?<!\p{L})(?:взяли|приняли)\s+на\s+работу/u.test(p))))) return well
+  // «не могу сесть за отчёт», «никак не начну уборку»: дело названо, нужен первый шаг, а не совет о похожем вечере
+  if (!word && !t.deal && STUCK_ON.test(p)) {
+    const stuck = k.deals().filter((d) => d.from !== 'general')
+    if (stuck.length === 1) return takeDeal(k, stuck[0])
+  }
   // «чай или кофе»: просят выбрать, а не рассказать про кофе
   const fork = !word && !t.deal && EITHER.test(p) && !ABOUT_LIFE.test(p) ? choose(said, k.luck) : null
   if (fork) return { ...reply(fork.text, 'chat'), key: 'choice' }
@@ -585,6 +636,9 @@ function answer(k: Talk, bot: boolean | 'here'): Reply {
 
   // «выспался», «сдал экзамен» — это целиком победа, а похожая карточка про сон перед экзаменом ни при чём
   if (well && (words(p).length <= 3 || !(sure && !/^(?:pohv|chat)/u.test(top.card.id)))) return well
+
+  // слово в слово то, о чём написана карточка, и это не просьба о деле: «не хочу на работу», «насморк, а работать надо» — ответить, а не раскладывать
+  if (word && !t.deal && !top.card.part && real.length && !BY_TIME.test(p) && (GRIPE.test(p) || real.length > 1 || !(startsWithVerb(p) || ASKS_DEED.test(p)))) return takeCard(k, top.card)
 
   // дело или вопрос: вопросительная фраза с похожей карточкой — вопрос, остальное — дело
   const asks = HOW.test(p) || TELL.test(p) || /\?\s*$/.test(said)

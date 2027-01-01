@@ -208,7 +208,9 @@ export function onAdvice(k: Talk, own = false): { text: string; key: string } | 
   const parts = k.said.match(/[^.?!\n]+[.?!]*/gu) ?? []
   for (const said of parts.length > 1 ? [k.said, ...parts.reverse()] : [k.said]) {
     const p = plain(said)
-    const hit = fromBook(said === k.said ? k : { ...k, said, p, h: heard(p) }, pages, false)
+    // «не знаю почему»: это ответ «не знаю», а не вопрос
+    const bare = /^(?:(?:да|ну|сам|сама|я|и|а)\s+)*не\s+(?:знаю|пойму|понимаю)\s+(?:почему|отчего|зачем|с\s+чего|из-?\s?за\s+чего|что\s+со\s+мной|что\s+это)$/u.test(p) ? 'никак не знаю' : ''
+    const hit = fromBook(bare ? { ...k, said: bare, p: bare, h: heard(bare) } : said === k.said ? k : { ...k, said, p, h: heard(p) }, pages, false)
     if (hit) return { ...hit, text: withStep(hit.text, card?.step && isNew(k, card.step) ? stepWords(card.step) : '') }
   }
   return null

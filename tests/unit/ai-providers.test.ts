@@ -14,6 +14,7 @@ beforeEach(() => {
   vi.stubEnv('ANYMODEL_API_KEY', '')
   vi.stubEnv('GOOGLE_GENERATIVE_AI_API_KEY', '')
   vi.stubEnv('AI_BALANCE_LOW', '')
+  for (const k of ['URL', 'KEY', 'MODEL', 'NAME']) vi.stubEnv(`SPARE_AI_${k}`, '')
   resetModelsForTests()
   resetHealthForTests()
 })
@@ -54,6 +55,27 @@ describe('цепочка поставщиков', () => {
     for await (const part of result.stream) void part
     expect(bodies).toHaveLength(1)
     expect(JSON.parse(bodies[0]).generationConfig.thinkingConfig).toEqual({ thinkingBudget: 0 })
+  })
+  it('запасной поставщик (любой сервис с протоколом OpenAI) включается тремя переменными и стоит последним', async () => {
+    vi.stubEnv('ANYMODEL_API_KEY', 'k')
+    vi.stubEnv('SPARE_AI_URL', 'https://api.spare.test/openai/v1/')
+    vi.stubEnv('SPARE_AI_KEY', 'sk')
+    expect(modelChain('chat').at(-1)?.provider).toBe('anymodel') // модель не названа — звена нет
+    vi.stubEnv('SPARE_AI_MODEL', 'some/model')
+    for (const task of ['chat', 'breakdown', 'one-step'] as const) expect(modelChain(task).at(-1)).toMatchObject({ id: 'spare/some/model', provider: 'spare' })
+    const calls: string[] = []
+    vi.stubGlobal('fetch', async (url: RequestInfo | URL, init?: RequestInit) => {
+      calls.push(`${String(url)} ${new Headers(init?.headers).get('authorization')}`)
+      return new Response('{}', { status: 500 })
+    })
+    const r = streamText({ model: modelChain('chat').at(-1)!.model, prompt: 'привет', maxRetries: 0, onError: () => {} })
+    for await (const _ of r.textStream) void _
+    expect(calls).toEqual(['https://api.spare.test/openai/v1/chat/completions Bearer sk'])
+    // главного ключа нет совсем — отвечает запасной
+    vi.stubEnv('ANYMODEL_API_KEY', '')
+    expect(modelChain('chat').map((s) => s.provider)).toEqual(['spare'])
+    vi.stubEnv('SPARE_AI_URL', 'http://insecure.test')
+    expect(configuredProviders()).toEqual([])
   })
   it('без ключа AnyModel — прежний путь, как до обвязки', () => {
     vi.stubEnv('GOOGLE_GENERATIVE_AI_API_KEY', 'g')

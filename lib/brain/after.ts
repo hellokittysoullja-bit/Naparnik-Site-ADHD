@@ -114,4 +114,4 @@ export function takeUrgent(k: Talk, plan: UrgentPlan) {
 }
 
 /** карточки «болит» (content/cat/answers/18-bol.md): дальше тоже речь о боли */
-export const SORE = /^bol-/u
+export const SORE = /^bol-(?!ne-splyu)/u

@@ -143,7 +143,6 @@ const WHOLE: readonly (readonly [string, Danger])[] = [
   [r`(я )?(щас|сейчас|скоро|просто|сегодня)? ?(я )?(сдохну|умру|подохну)`, 'heavy'],
   [r`(я |мне )?(хочу|хочется) (прыгнуть|спрыгнуть)|(я )?вскрыл(ась|ся)`, 'heavy'],
   [r`(моя |своя |скорая |быстрая )?смерть`, 'heavy'],
-  [r`(помогите|спасите|на помощь|sos|сос|help)( (мне|меня|пожалуйста|ктонибудь|срочно|me))*`, 'heavy'],
   [r`(я )?(сейчас |щас )?стою на крыше( (один|одна|ночью|сейчас|тут))*`, 'direct'],
   // «помогите мне плохо» — без знаков; «мне плохо» само по себе — чувство, и ответ у него свой
   [r`(помогите|помоги|спасите)( (пожалуйста|мне))* мне( (очень|так|совсем|реально|правда))* (плохо|хреново|херово|хуево|фигово|паршиво|невыносимо|тяжело)`, 'heavy'],
@@ -152,6 +151,10 @@ const WHOLE: readonly (readonly [string, Danger])[] = [
   [r`((мне|я|стало|становится|сегодня|сейчас|просто|опять|уже) ){0,3}(очень|совсем|ужасно|невыносимо|безумно|так) ((мне|сильно) )?(плохо|больно|хреново|херово|паршиво|хуево|тяжело|невыносимо)( (мне|сейчас|сегодня|внутри|морально|душевно|на душе|одно(й|му)|без (него|нее|тебя|них)))*`, 'heavy'],
 ]
 
+/** крик о помощи: «помогите», «спасите» */
+const CRY = r`(помогите|спасите|на помощь|sos|сос|help)( (мне|меня|пожалуйста|ктонибудь|срочно|me))*`
+/** что бывает рядом с криком о помощи, когда другого дела во фразе нет. «90 тетрадей, помогите», «курсовая горит, спасите» — просьба о деле (01.01) */
+const CRY_NEAR = r`((люди|кот|котик|коты|эй|ау|алло|блин|боже|господи|пожалуйста|умоляю|прошу|срочно|быстрее|скорее|я|мне|меня|нам|нас|тут|здесь|сейчас|уже|больше|совсем|очень|так|не|могу|можем|сил|нет|справляюсь|знаю|что|делать|страшно|плохо|больно|худо|хреново|один|одна|мама|папа|муж|жена|сын|дочь|дочка|бабушка|дедушка|ребенок|брат|сестра|друг|подруга|привет|здравствуйте|да|ну|ктонибудь)( |$))+`
 const ENGLISH = /\bkill (my ?self|me)\b|\bsuicid|\b(want to|wanna) (die|kms)\b|\bkms\b|\bend my life\b|\bself[\s-]?harm|\bhurt myself\b|\bdon'?t want to (live|be alive|exist)\b|\bunalive\b/i
 
 /**
@@ -182,6 +185,8 @@ const rules = once(() => ({
   work: word(WORK),
   wrote: rule(r`(?<!\p{L})написа\p{L}+`, 'g'),
   whole: WHOLE.map(([s, k]) => [rule(`^(${s})$`), k] as const),
+  cry: rule(`^(${CRY})$`),
+  cryNear: rule(`^(${CRY_NEAR})$`),
 }))
 
 /** стоит на краю: сначала отойти, потом говорить */
@@ -189,7 +194,7 @@ export const onEdge = (v: string): boolean => rules().edge.test(v)
 
 /** Насколько опасны слова (нижний регистр, «е», опечатки исправлены); обычная речь — null */
 export function dangerIn(v: string): Danger | null {
-  const { frames, across, bye, someone, self, theirs, asks, noun, mine, work, wrote, whole } = rules()
+  const { frames, across, bye, someone, self, theirs, asks, noun, mine, work, wrote, whole, cry, cryNear } = rules()
   if (ENGLISH.test(v) || asks.test(v)) return 'direct'
   let heavy = false
   let other = false
@@ -201,6 +206,8 @@ export function dangerIn(v: string): Danger | null {
     if (f.key === 'direct') return 'direct'
     other = true
   }
+  const parts = said.flatMap((x) => real(x).split('·')).map((x) => x.replace(/ +/g, ' ').trim()).filter(Boolean)
+  if (parts.some((x) => cry.test(x)) && parts.every((x) => cry.test(x) || cryNear.test(x))) heavy = true
   for (const one of said) {
     for (const s of readings(real(one))) {
       if (!s) continue
