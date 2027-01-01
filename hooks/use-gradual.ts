@@ -13,7 +13,11 @@ export function useGradual(total: number, first = 10, step = 6): { count: number
   const full = useRef(false)
   useEffect(() => {
     if (count >= total) {
-      full.current = total > 0
+      // список дорисован: дальше новое (реплика, положенное дело) встаёт сразу, а не следующей частью
+      if (total > 0) {
+        full.current = true
+        setCount(Infinity)
+      }
       return
     }
     const t = window.setTimeout(() => startTransition(() => setCount((n) => n + step)), 0)

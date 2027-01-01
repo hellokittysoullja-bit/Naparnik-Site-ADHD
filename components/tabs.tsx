@@ -6,6 +6,7 @@ import Link from 'next/link'
 import { usePathname, useSelectedLayoutSegment } from 'next/navigation'
 import { afterCat, whenIdle } from '@/lib/idle'
 import { lazyPart } from '@/lib/lazy-part'
+import { inTelegram } from '@/lib/tg-webapp'
 import { TAB_TITLES, isTab, type Tab } from '@/lib/tab-list'
 
 /**
@@ -27,8 +28,11 @@ const SCREENS: Record<Tab, ReturnType<typeof lazyPart>> = {
   '/app/session': lazyPart(() => import('@/components/tab-focus').then((m) => m.FocusTab)),
   '/app/deals': lazyPart(() => import('@/components/tab-deals').then((m) => m.DealsTab)),
   '/app/world': lazyPart(() => import('@/components/tab-world').then((m) => m.WorldTab)),
+  '/app/chat': lazyPart(() => import('@/components/tab-chat').then((m) => m.ChatTab)),
 }
 const TABS = Object.keys(SCREENS) as Tab[]
+/** Вкладки — соседи любому экрану. Переписка открывается только с Дома, а в Telegram её нет: там кот живёт в самом чате */
+const near = (to: Tab, from: string) => to !== '/app/chat' || (from === '/app' && !inTelegram())
 /** память затихла — можно собирать заготовки заново */
 const QUIET_MS = 900
 /** длинное (переписка, архив) целиком не сверяем: о каждой записи туда и так говорит событие naparnik:memory */
@@ -145,11 +149,19 @@ export function Tabs({ children }: { children: ReactNode }) {
     }
   }, [])
 
-  // название страницы ставит Next вместе со своей страницей; здесь страница чужая
+  // название страницы ставит Next вместе со своей страницей, здесь страница чужая. Бывает, что ставит он его позже нас:
+  // обновили Фокус, нажали «назад» — на экране «Дела», а вкладка браузера называлась «Дом» (01.01). Чужое возвращаем;
+  // таймер пишет туда, сколько осталось, — его не трогаем (components/focus-session.tsx)
   const { path, slot } = s.visit
   useEffect(() => {
     const title = isTab(path) ? TAB_TITLES[path] : titles.get(path)
-    if (title && (slot !== null || titles.size)) document.title = title
+    if (!title || (slot === null && !titles.size)) return
+    document.title = title
+    const seen = new MutationObserver(() => {
+      if (document.title !== title && OF_PAGE.test(document.title)) document.title = title
+    })
+    seen.observe(document.head, { childList: true, subtree: true, characterData: true })
+    return () => seen.disconnect()
   }, [path, slot])
 
   // заготовки: когда экран затих, по одной; изменилась память — заново
@@ -160,7 +172,7 @@ export function Tabs({ children }: { children: ReactNode }) {
     const make = async () => {
       await afterCat()
       for (const tab of TABS) {
-        if (tab === now.current.visit.path) continue
+        if (tab === now.current.visit.path || !near(tab, now.current.visit.path)) continue
         await idle()
         // меню на экране нет (идёт сессия, знакомство) или на экран не смотрят — собирать не для кого
         if (over || document.visibilityState !== 'visible' || document.body.dataset.focusImmersive !== undefined) return
@@ -200,6 +212,8 @@ export function Tabs({ children }: { children: ReactNode }) {
 }
 /** названия страниц, с которых уходили: у страниц вне меню своих названий здесь нет */
 const titles = new Map<string, string>()
+/** так называются страницы (app/app/…/page.tsx) */
+const OF_PAGE = / — Напарник$/
 
 /** Место экрана: страница Next или заготовка */
 export function TabStage({ children }: { children: ReactNode }) {

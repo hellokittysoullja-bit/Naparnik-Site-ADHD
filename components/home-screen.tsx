@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import { useFirstFrameReady } from "@/lib/first-frame";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { motion, useReducedMotion } from "@/components/moving";
 import { Button } from "@/components/ui/button";
@@ -10,6 +9,7 @@ import { ArrowRight, CalendarCheck, Play, Sparkles } from "lucide-react";
 import { CompanionChat } from "@/components/companion-chat";
 import { CatNameForm } from "@/components/cat-name";
 import { EmphasisText } from "@/components/emphasis-text";
+import { TabLink } from "@/components/tabs";
 import { MascotDoll as MascotSvg } from "@/components/mascot-doll";
 import { type MascotExpression } from "@/components/mascot-doll";
 import {
@@ -979,12 +979,12 @@ export function HomeScreen() {
                         </span>
                         {/* py-3.5 -my-3.5: расширяет тач-цель до 44px, не
                             трогая визуальную высоту строки (WCAG 2.5.8) */}
-                        <Link
+                        <TabLink
                           href="/app/world"
                           className="-my-3.5 inline-flex shrink-0 items-center py-3.5 font-mono text-xs uppercase tracking-wider text-muted-foreground underline-offset-4 hover:text-primary hover:underline"
                         >
                           весь остров →
-                        </Link>
+                        </TabLink>
                       </span>
                     </span>
                   )}
@@ -1020,12 +1020,12 @@ export function HomeScreen() {
                       <span className="min-w-0 font-mono text-xs uppercase tracking-wider tabular-nums text-muted-foreground">
                         {LANDMARK_COUNT} ориентиров ждут
                       </span>
-                      <Link
+                      <TabLink
                         href="/app/world"
                         className="-my-3.5 inline-flex shrink-0 items-center py-3.5 font-mono text-xs uppercase tracking-wider text-muted-foreground underline-offset-4 hover:text-primary hover:underline"
                       >
                         весь остров →
-                      </Link>
+                      </TabLink>
                     </span>
                   )}
                   {/* Вариативный слой награды — раньше этот текст жил только
@@ -1054,12 +1054,12 @@ export function HomeScreen() {
                     </span>
                     .
                   </span>
-                  <Link
+                  <TabLink
                     href="/app/world"
                     className="-my-3.5 inline-flex w-fit items-center py-3.5 font-mono text-xs uppercase tracking-wider text-muted-foreground underline-offset-4 hover:text-primary hover:underline"
                   >
                     она уже ждёт →
-                  </Link>
+                  </TabLink>
                 </div>
               ) : (
                 <div className="flex flex-col gap-1">
@@ -1071,12 +1071,12 @@ export function HomeScreen() {
                     </span>
                     . Полная сессия повышает шанс.
                   </span>
-                  <Link
+                  <TabLink
                     href="/app/world"
                     className="-my-3.5 inline-flex w-fit items-center py-3.5 font-mono text-xs uppercase tracking-wider text-muted-foreground underline-offset-4 hover:text-primary hover:underline"
                   >
                     весь остров →
-                  </Link>
+                  </TabLink>
                 </div>
               )}
 

@@ -78,7 +78,7 @@ describe('одно правило — одно место в коде', () => {
     // правила растут с каждым найденным случаем: в общем пакете каждый новый открывал бы Фокус и «Дела» позже
     const HEAVY = ['care', 'care-rules', 'dump', 'lines', 'hangs', 'has-deal', 'remind-ask', 'scripted-companion', 'urgent', 'verb-plans', 'simple-plan', 'talk', 'words-full', 'ai/guards/said', 'ai/guards/life', 'ai/guards/mend', 'ai/guards/input'].map((f) => `lib/${f}.ts`)
     // переписка сама решает, что коту можно запомнить (lib/ai/memory/write-guard.ts), и проверка ввода ей нужна сразу
-    const chat = (f: string) => /companion-chat|chat-row|home-screen|app\/chat/.test(f)
+    const chat = (f: string) => /companion-chat|chat-row|home-screen|tab-chat|app\/chat/.test(f)
     const rest = reach(screens.filter((f) => !chat(f)))
     const talk = reach(screens.filter(chat))
     expect(rest.size).toBeGreaterThan(150)

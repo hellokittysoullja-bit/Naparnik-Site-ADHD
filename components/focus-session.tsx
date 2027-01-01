@@ -10,6 +10,7 @@ import { AnimatePresence, motion, useReducedMotion } from '@/components/moving'
 import { Button } from '@/components/ui/button'
 import { MascotDoll as MascotSvg } from '@/components/mascot-doll'
 import { EmphasisText } from '@/components/emphasis-text'
+import { TabLink } from '@/components/tabs'
 import { StepTitle } from '@/components/step-title'
 import { RevealIsland, type RevealNewItem } from '@/components/reveal-island'
 import { ChevronLeft, Eye, EyeOff, Image as ImageIcon, LayoutList, NotebookPen, Pause, Play, Sparkles, Timer } from 'lucide-react'
@@ -2671,7 +2672,7 @@ function FocusScreens() {
           </Button>
           {closed ? (
             // перерыв после закрытого дела: договариваться о следующем разе не о чем, и праздник второй раз не играет
-            <Button render={<Link href="/app" onClick={() => saveNextUp(null)} />} nativeButton={false} variant="ghost" className="h-11 text-muted-foreground">
+            <Button render={<TabLink href="/app" onClick={() => saveNextUp(null)} />} nativeButton={false} variant="ghost" className="h-11 text-muted-foreground">
               На сегодня всё
             </Button>
           ) : (
@@ -2706,10 +2707,10 @@ function FocusScreens() {
           </p>
         </div>
         {waits && (
-          <Link href="/app/deals" className="deal-card press flex w-full items-center gap-3 rounded-[20px] p-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <TabLink href="/app/deals" className="deal-card press flex w-full items-center gap-3 rounded-[20px] p-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
             <span className="line-clamp-3 min-w-0 flex-1 text-[16px] font-bold leading-snug [overflow-wrap:anywhere]">{task}</span>
             <span className="shrink-0 font-mono text-[11px] uppercase tracking-widest text-muted-foreground">ждёт</span>
-          </Link>
+          </TabLink>
         )}
         <div className="mt-1 flex w-full flex-col gap-2.5">
           <button
@@ -2724,9 +2725,9 @@ function FocusScreens() {
               <span className="btn-face flex h-[56px] items-center justify-center rounded-[16px] bg-primary px-6 text-[17px] font-bold text-primary-foreground">Взять другой шаг</span>
             )}
           </button>
-          <Link href="/app" className="glass glass-interactive press flex h-12 items-center justify-center rounded-2xl text-sm font-semibold">
+          <TabLink href="/app" className="glass glass-interactive press flex h-12 items-center justify-center rounded-2xl text-sm font-semibold">
             На сегодня всё
-          </Link>
+          </TabLink>
         </div>
       </div>
     )
@@ -2750,9 +2751,9 @@ function FocusScreens() {
             Перерыв 5 минут
           </button>
           {/* договариваться о следующем разе не о чем: дело закрыто */}
-          <Link href="/app" onClick={() => saveNextUp(null)} className="glass glass-interactive press flex h-12 flex-1 items-center justify-center rounded-2xl text-sm font-semibold">
+          <TabLink href="/app" onClick={() => saveNextUp(null)} className="glass glass-interactive press flex h-12 flex-1 items-center justify-center rounded-2xl text-sm font-semibold">
             На сегодня всё
-          </Link>
+          </TabLink>
         </div>
       </DealClosed>
     )
@@ -2788,7 +2789,7 @@ function FocusScreens() {
         >
           {/* Пока находка прорастает, карточка не кликается: второй тап по «Закончить раньше» приходился ровно на
               неё (она встаёт на место кнопки) и уводил в Мир мимо самого пика награды */}
-          <Link
+          <TabLink
             href="/app/world"
             aria-disabled={!restRevealed}
             tabIndex={restRevealed ? undefined : -1}
@@ -2813,7 +2814,7 @@ function FocusScreens() {
             </span>
             <span className="text-balance text-xl font-bold">{grownElement.name}</span>
             <span className="sr-only">Смотреть остров целиком</span>
-          </Link>
+          </TabLink>
         </motion.div>
       )}
 
@@ -2937,7 +2938,7 @@ function FocusScreens() {
               </div>
             )}
           </div>
-          <Button render={<Link href="/app" />} nativeButton={false} variant="ghost" className="h-11 text-muted-foreground">
+          <Button render={<TabLink href="/app" />} nativeButton={false} variant="ghost" className="h-11 text-muted-foreground">
             На Дом
           </Button>
         </div>
