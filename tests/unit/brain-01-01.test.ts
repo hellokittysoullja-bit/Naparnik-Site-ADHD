@@ -115,6 +115,29 @@ describe('кот 01.01', () => {
     expect(last('мне одиноко в новый год', 'все уехали').text).not.toContain('сдвинулось')
   })
 
+  it('вопрос прежний, предмет новый', () => {
+    const chain = (...says: string[]) => {
+      const turns: { who: 'user' | 'cat'; text: string }[] = []
+      return says.map((said) => {
+        const r = ask(said, [...turns])!
+        turns.push({ who: 'user', text: said }, { who: 'cat', text: r.text })
+        return r.text
+      })
+    }
+    expect(chain('какая столица франции', 'а италии', 'а перу')).toEqual(['*Париж*.', '*Рим*.', '*Лима*.'])
+    expect(chain('кто написал войну и мир', 'а мастера и маргариту')[1]).toContain('Булгаков')
+    expect(chain('сколько варить яйца', 'а перепелиные')[1]).toContain('четыре-пять минут')
+    expect(chain('сколько лететь до сочи', 'а до москвы')[1]).not.toContain('1147')
+    expect(chain('погода завтра', 'а послезавтра')[1]).toContain('не вижу')
+  })
+
+  it('в больнице врачи уже рядом: скорую звать не надо', () => {
+    const turns: { who: 'user' | 'cat'; text: string }[] = [{ who: 'user', text: 'бабушка в больнице' }, { who: 'cat', text: ask('бабушка в больнице')!.text }]
+    expect(ask('инсульт', turns)?.key).toBe('in-hospital')
+    expect(ask('у мамы инсульт')?.care).toBeTruthy()
+    expect(ask('у меня инсульт', turns)?.care).toBeTruthy()
+  })
+
   it('тяжёлые слова вскользь — с телефоном', () => {
     expect(careOf('если я пропаду никто и не заметит')?.key).toBe('life')
     expect(careOf('если я пропаду на неделю, остров завянет?')).toBeNull()

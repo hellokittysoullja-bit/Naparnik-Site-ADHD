@@ -54,7 +54,7 @@ const IN_ANSWER = 0.3
 /** карточка говорит о сделанном ровно обратное */
 const REVERSED = 0.5
 
-type Row = { card: Card; phrases: { stems: string[]; sum: number }[]; /** в скольких формулировках слово есть */ count: Map<string, number>; must: Set<string> | null; /** прошедшее время в формулировках: 1 — сделано, 2 — «не сделано», 3 — бывает и так и так */ past: Map<string, number> }
+type Row = { card: Card; phrases: { stems: string[]; sum: number }[]; /** в скольких формулировках слово есть */ count: Map<string, number>; must: { stems: Set<string>; heads: string[] } | null; /** прошедшее время в формулировках: 1 — сделано, 2 — «не сделано», 3 — бывает и так и так */ past: Map<string, number> }
 export type Shelf = {
   rows: Row[]
   weight: Map<string, number>
@@ -112,7 +112,7 @@ export function shelfOf(cards: readonly Card[]): Shelf {
     }
     const past = new Map<string, number>()
     for (const a of card.ask) facts(a, past)
-    return { card, phrases, count, past, must: card.must ? new Set(card.must.map((w) => same(stem(plain(w))))) : null }
+    return { card, phrases, count, past, must: card.must ? { stems: new Set(card.must.filter((w) => !w.endsWith('*')).map((w) => same(stem(plain(w))))), heads: card.must.filter((w) => w.endsWith('*')).map((w) => plain(w.slice(0, -1))) } : null }
   })
   const n = Math.max(cards.length, 40)
   const weight = new Map<string, number>()
@@ -225,6 +225,7 @@ export function find(shelf: Shelf, text: string, keep: (c: Card) => boolean = ()
     for (const s of q) whole += w(s)
     if (!k) full = whole
     const near = lettersOf(shelf, part)
+    const said = words(plain(part))
     const seen = new Set<number>()
     for (const s of q) for (const i of shelf.byWord.get(s) ?? []) seen.add(i)
     for (const [i, v] of near) if (v > 0.3) seen.add(i)
@@ -233,8 +234,8 @@ export function find(shelf: Shelf, text: string, keep: (c: Card) => boolean = ()
       if (!keep(row.card)) continue
       if (row.must) {
         let has = false
-        for (const s of q) if (row.must.has(s)) has = true
-        if (!has) continue
+        for (const s of q) if (row.must.stems.has(s)) has = true
+        if (!has && !row.must.heads.some((head) => said.some((word) => word.startsWith(head)))) continue
       }
       let bag = 0
       let mass = 0

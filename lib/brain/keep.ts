@@ -23,7 +23,8 @@ const KEPT = 160
 /** «Меня зовут Аня», «зови меня Макс»: раньше просьб позвать, иначе «зови меня» читается как напоминание */
 export function named(k: Talk): Reply | null {
   const { t, ask, said } = k
-  const name = NAME.exec(said)
+  // «меня Саша зовут»
+  const name = NAME.exec(said.replace(/^(\s*(?:а\s+)?меня\s+)(?!все|друзья|мам|пап|как|так|куда|на\s|опять|сегодня|завтра|часто|иногда|дома)(\p{L}[\p{L}-]{1,20})\s+зовут/iu, '$1зовут $2'))
   if (name && !NOT_NAME.test(name[1]) && (/^\p{Lu}/u.test(name[1]) || !/\p{L}/u.test(name[2]))) {
     const father = FATHER.exec(name[2])?.[1]
     if (father) {

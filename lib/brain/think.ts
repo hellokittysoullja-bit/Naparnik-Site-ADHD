@@ -35,7 +35,7 @@ import type { Ask, Reply } from './types'
 import { units } from './units'
 import { aboutWorld, isQuestion, outside, unknown } from './unknown'
 import { draftFor, draftOn, wantsText } from './write'
-import { begun, goodMemory, talkBack, whyHere } from './back'
+import { askedAgain, begun, goodMemory, inHospital, talkBack, whyHere } from './back'
 import { putAway } from './put'
 import { elsewhere } from './zones'
 import { fromTranslit } from '@/lib/translit'
@@ -176,7 +176,7 @@ function aloudInside(k: Talk): Reply {
   if (n <= 4 && !/(?<!\p{L})(?:не|нет|без|есть|только|уже|ещё|еще|как|что)(?!\p{L})/u.test(detail) && !words(detail).some(isPast)) {
     const shown = said.trim().replace(/[\s.,!…]+$/u, '').replace(/^(?:ну|а|да|и|вот)\s+/iu, '')
     const then = t.deal!.steps[t.at + 1]
-    if (then && n <= 3 && !/\d|^(?:в|на|до|к|по|через|с|со|за|от|из|для|у|без)\s/u.test(detail) && !DUE.test(detail) && /^(?:определить|выбрать|решить|придумать)(?!\p{L})/u.test(plain(s.text))) {
+    if (then && n <= 3 && !/\d|^(?:в|на|до|к|по|через|с|со|за|от|из|для|у|без)\s/u.test(detail) && !DUE.test(detail) && /^(?:определить|выбрать|придумать)(?!\p{L})/u.test(plain(s.text)) && !/(?<!\p{L})(?:живу|работаю|я|мне|у)(?!\p{L})|(?:аю|яю|ую|ешь|ишь)(?!\p{L})/u.test(detail)) {
       t.at++
       return { text: `*${cap(shown)}*, отлично, одно уже решено. Дальше: ${stepWords(then.text)}.`, kind: 'step', key: 'chosen' }
     }
@@ -201,7 +201,7 @@ function lost(k: Talk): Reply {
   if (aboutWorld(said)) return { text: own + pick('world', ['Этого *не знаю*, а сочинять не буду. Вставь те же слова в поиск, минуты хватит, а потом расскажи мне.', 'Тут честно *не знаю*: без интернета у меня только своя полка. Поиск ответит за минуту.']), kind: 'unknown', key: 'lost' }
   if (isQuestion(said) || k.h.asks) {
     // «как подать на вычет»: ответа нет, а разложить на шаги можно
-    const how = dealsIn(p.replace(/^.*?(?<!\p{L})(?:как|где|когда|можно\s+ли|надо\s+ли|стоит\s+ли)\s+(?:мне\s+|правильно\s+|лучше\s+|быстро\s+|можно\s+)*/u, ''))[0]
+    const how = dealsIn(p.replace(/^.*?(?<!\p{L})(?:что\s+делать\s+(?:если|когда|с)|как|где|когда|можно\s+ли|надо\s+ли|стоит\s+ли)\s+(?:мне\s+|правильно\s+|лучше\s+|быстро\s+|можно\s+)*/u, ''))[0]
     if (how && how.steps.length > 1) {
       t.offer = how
       return { text: `${own}Точно *не скажу*, а гадать не буду. Могу разложить на маленькие шаги, их тут ${how.steps.length}. Разложить?`, kind: 'unknown', key: 'lost' }
@@ -383,6 +383,8 @@ const BYE_ALONE = /^(?:(?:ну|ладно|все|всё|ок|окей)[\s,]+)*(?
 
 function answer(k: Talk, bot: boolean | 'here'): Reply {
   const { t, ask, said, p, pick } = k
+  const ward = inHospital(k)
+  if (ward) return ward
   // беда, срочное, горе, лекарства, «напомни»: раньше любой нити и любого совпадения слов
   const care = careOf(said) ?? (struck(p) ? careByKey('harm') : null)
   if (care) {
@@ -455,6 +457,20 @@ function answer(k: Talk, bot: boolean | 'here'): Reply {
   if (when) return reply(when, 'date')
   // «ура, получилось» посреди дела — сделанный шаг, а не просто радость
   // «не помогло», «а дальше?» — о том, что уже начато, даже если для этих слов есть и своя карточка
+  // «сколько варить яйца» — «а перепелиные»: вопрос прежний, предмет новый
+  const again = askedAgain(k, (q, added, old) => {
+    const h = heard(q)
+    // новое слово учтено, и от прежнего вопроса что-то осталось: «а до москвы» после «сколько лететь до сочи» — не история Москвы
+    const good = (left: readonly string[]) => !left.some((w) => added.includes(w)) && old.some((w) => w.length > 3 && !/^(?:сколько|как(?:ой|ая|ое|ие|ого|ую)|когда|почему|зачем|которы\p{L}+|откуда|куда)$/u.test(w) && !left.includes(w))
+    const fact = factOf(h, h.p)
+    if (fact && good(fact.left)) return takeFact(k, fact.text)
+    const { keyed, keys } = shelfOfAll()
+    const hit = match(keys, h)
+    if (hit && good(hit.left) && keyed[hit.row] !== t.card) return takeCard(k, keyed[hit.row])
+    const city = /столиц/u.test(q) ? capital(`какая столица ${added.join(' ')}`) : null
+    return city ? { ...reply(city, 'fact'), key: 'fact' } : null
+  })
+  if (again) return again
   if (exact && !saysDone(k) && !continues(k) && !heeds(k)) return exact()
 
   // привет — отдельно, остальное слушаем как обычно и здороваемся одним словом

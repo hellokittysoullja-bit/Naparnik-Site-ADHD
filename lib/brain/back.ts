@@ -1,7 +1,8 @@
 import { ANSWERS } from './answers.generated'
 import { dealsIn } from './deal'
 import { follow } from './follow'
-import { heard } from './heard'
+import { heard, isAsked } from './heard'
+import { mine } from './mine'
 import { stepAt, stepWords, takeCard, takeDeal } from './reply'
 import type { Talk } from './thread'
 import { cap, plain, small, words } from './text'
@@ -182,7 +183,32 @@ export function talkBack(k: Talk): Reply | null {
   if (CLOCK.test(p) && t.card && !t.deal) return say(`*${cap(said.trim().replace(/[.!)\s]+$/u, ''))}*! Понимаю, почему так задевает. ${t.card.step ? `Попробуй вот что: ${stepWords(t.card.step)}.` : 'Что из этого злит сильнее всего?'}`, 'clock')
   if (t.lastKind === 'remind' && /^(?:а\s+)?кто\s+(?:тогда\s+)?(?:может|сможет|напомнит)/u.test(p)) return say('*Телефон*: будильник или календарь. Поставь прямо сейчас, это десять секунд. А я помогу начать, когда прозвенит.', 'who-reminds')
   if (!t.deal && /^(?:напомни\s+)?(?:мне\s+)?(?:что|на\s+ч[её]м|чем)\s+(?:я|мы)\s+(?:там\s+)?(?:делал|занимал|остановил|закончил)\p{L}*/u.test(p.replace(/^(?:кот\p{L}*|а|ну)\s+/u, ''))) return say('Тут дело *ещё не звучало*. Назови его одной строкой, и начнём с маленького шага. А начатые дела лежат в «Делах».', 'no-deal-yet')
+  // «какая погода завтра» — «а послезавтра»
+  if (/погод/u.test(plain(users(k, 2).join(' '))) && /^(?:а\s+|и\s+)?(?:в\s+|на\s+)?(?:послезавтра|завтра|сегодня|выходн\p{L}*|неделю|вечером|утром|понедельник|вторник|среду|четверг|пятницу|субботу|воскресенье)[\s?!.]*$/u.test(p)) return say('И этого *не вижу*, честно: из окна у меня только костёр. В телефоне прогноз сразу на неделю вперёд.', 'weather')
+  // «забудь всё» — «точно удалил?»
+  if (/^Забыл/u.test(t.lastCat) && /(?<!\p{L})(?:точно|правда|уверен|реально)(?!\p{L})/u.test(p)) return say('Да, *точно*. Твои слова и привычки стёрты на этом устройстве. Остались только дела и остров: они сделаны твоими руками.', 'forgot-sure')
+  // «ну плиз»
+  if (t.card && /^(?:ну\s+)*(?:плиз|плз|пж|пжлст|пожалуйста|очень\s+надо|прошу|умоляю)[\s!.)]*$/u.test(p)) return say('Очень *хочется помочь*. Давай так: пришли сюда одну строку, самую первую, и я разложу её на шаги.', 'please')
+  // «одна ближе, другая денежнее» — «наверно денежнее»
+  const leaning = /^(?:наверн\p{L}*|скорее(?:\s+всего)?|пожалуй|думаю|кажется)\s+(?:вс[её][-\s]таки\s+)?(\p{L}[\p{L}\s]{2,40})[.!)]*$/u.exec(p)?.[1]
+  if (leaning && /reshen|vybor|vybrat/u.test(t.card?.id ?? '')) return say(`Похоже, ты *уже выбираешь*: «${leaning.trim()}». Поживи с этим ответом до завтра. Если утром станет легче, значит, он твой.`, 'leaning')
+  // «назвать одно дело» — «учить биологию»
+  if (t.deal && /^назвать\s/u.test(plain(stepAt(t.deal, t.at).text)) && !question) {
+    const verb = /(?<!\p{L})\p{L}{3,}(?:ть|ти|чь)(?:ся)?\s+\p{L}.*$/u.exec(p)?.[0]
+    const own = verb ? dealsIn(verb)[0] : undefined
+    if (own && own.title !== t.deal.title) return takeDeal(k, own)
+  }
   if (!t.deal || t.card) {
+    // «что сказать?» после совета: слова к тому, о чём речь
+    if (!t.deal && !t.draft && /^(?:а\s+|и\s+)?(?:что|как|ч[её])\s+(?:мне\s+|(?:им|ей|ему)\s+)?(?:сказать|ответить|написать)(?:\s+(?:им|ей|ему|начальник\p{L}*))?[\s?!.]*$/u.test(p)) {
+      const topic = users(k, 3).join(' ')
+      const d = draftOn(topic)
+      if (d) {
+        t.draft = d
+        t.topic = topic
+        return { text: d.text + (d.hint ? ` ${d.hint}` : ''), kind: 'draft', key: 'draft' }
+      }
+    }
     // «напиши ей за меня»: о чём писать, сказано репликой раньше
     if (WRITE_IT.test(p) && t.draft) return say('Он уже выше: *копируй* и отправляй. Сделать короче или теплее?', 'draft-here')
     if (WRITE_IT.test(p)) {
@@ -209,17 +235,70 @@ export function talkBack(k: Talk): Reply | null {
   return null
 }
 
+const users = (k: Talk, n: number) => k.ask.turns.filter((x) => x.who === 'user').slice(-n).map((x) => x.text)
+const WARD = r(`(?:в|из)\\s+(?:\\p{L}+\\s+)?(?:больниц|реанимац|стационар|госпитал)|(?:увезли|забрали)\\s+(?:на|в)\\s+(?:скор|больниц)|положили\\s+в`)
+const ILL = r(`(?<!\\p{L})(?:инсульт|инфаркт|аппендицит|перитонит|перелом|пневмони|воспалени|операци|онкологи|рак(?!\\p{L})|тромб|ковид|сердц|давлени)\\p{L}*`)
+/** «бабушка в больнице» — «инсульт»: врачи уже рядом, звать скорую не надо */
+export function inHospital(k: Talk): Reply | null {
+  const all = plain(`${users(k, 2).join('. ')}. ${k.said}`)
+  if (!ILL.test(k.p) || words(k.p).length > 7 || !WARD.test(all) || /(?<!\p{L})(?:мне|у\s+меня|я|сейчас|только\s+что|вызвать)(?!\p{L})/u.test(k.p)) return null
+  const card = ANSWERS.find((c) => c.id === 'lv-v-bolnice')
+  if (card) {
+    k.t.card = card
+    k.t.cardAt = k.t.turn
+  }
+  return say('Ох, *страшное слово*. Но врачи уже рядом, и это главное. Спроси у них одно: «что нам делать на этой неделе?». Остальные дела подождут. Ты как?', 'in-hospital')
+}
+
+const SMALL_TALK = r(`^(?:ок\\p{L}*|спасиб\\p{L}*|спс|ладно|понятно|ясно|хорошо|да|нет|ага|угу|пон|круто|класс|супер|ого|вау|еще|ещ[её]|ч[её]|что|почему|зачем|точно|правда|серь[её]зно|и\\s+вс[её]|вс[её])(?![\\p{L}])`)
+/** «сколько варить яйца» — «а перепелиные»: прежний вопрос с новым словом. Ищет точный ответ, где это слово учтено */
+export function askedAgain(k: Talk, find: (q: string, added: readonly string[], old: readonly string[]) => Reply | null): Reply | null {
+  const { t, p } = k
+  const added = words(p.replace(/^(?:(?:а|и|ну|тогда)\s+)*(?:если\s+)?/u, ''))
+  if (t.deal || t.turn < 2 || !added.length || added.length > 3 || SMALL_TALK.test(p) || t.hot) return null
+  const asked = users(k, 3).findLast((x) => isAsked(x) || /\?/.test(x))
+  if (!asked || plain(asked) === p) return null
+  const q = asked.replace(/[?!.\s]+$/u, '')
+  // «какая столица франции» — «а италии»: новое слово встаёт на место последнего
+  const less = q.replace(/\s+(?:(?:в|на|до|из|от|для)\s+)?\S+$/u, '')
+  const head = q.split(/\s+/).slice(0, 2).join(' ')
+  const tail = added.join(' ')
+  for (const from of [q, less, head]) {
+    const r = find(`${from} ${tail}`, added, words(plain(from)))
+    if (r) return r
+  }
+  // и это неизвестно: говорим так же честно, а не рассказываем похожее по словам
+  return /(?<!\p{L})не\s+(?:знаю|скажу|подскажу)(?!\p{L})/u.test(plain(t.lastCat)) && /^а\s/u.test(p) ? say('И этого *не знаю*, честно. Поиск ответит быстрее, а я пока погрею тебе место у костра.', 'dont-know') : null
+}
+
 /** после горя человек вспоминает хорошее («он меня на рыбалку возил»): слушать, а не искать, «что давит» */
 export function goodMemory(k: Talk): Reply | null {
   // «кошка не ест второй день» — «пьёт»: это о кошке, а не о человеке
   if (k.t.deal?.from === 'urgent' && /(?<!\p{L})(?:кош|кот|соба|п[её]с|щен|хомя|кроли|попуг)/u.test(plain(k.t.deal.title)) && /^(?:(?:но|а|да|воду)\s+)*(?:пь[её]т|вод[уы]\s+пь[её]т)(?:\s+(?:воду|нормально|хорошо))*[\s.!)]*$/u.test(k.p)) return say('*Пьёт*, уже легче. А ветеринару всё равно позвони: он спросит как раз про это, и голове станет спокойнее.', 'pet-drinks')
   // «что приготовить» — «курица и рис»: это продукты на ужин, а не список в магазин
-  if (!k.t.deal && /^(?:n?kul-)/u.test(k.t.card?.id ?? '') && words(k.p).length <= 8 && (k.p.match(FOOD)?.length ?? 0) > 0 && !/\?/.test(k.said) && k.h.ask === null) {
+  if (!k.t.deal && /^(?:n?kul-)/u.test(k.t.card?.id ?? '') && /(?<!\p{L})(?:приготов|ужин|обед|завтрак|поесть|съесть|перекус)/u.test(plain(users(k, 2).join(' '))) && words(k.p).length <= 8 && (k.p.match(FOOD)?.length ?? 0) > 0 && !/\?/.test(k.said) && k.h.ask === null) {
     const both = MEAT.test(k.p) && GRAIN.test(k.p)
     return say(both ? 'Это уже *ужин*: мясное кусочками на сковороду минут на пятнадцать, рядом свари крупу или макароны. Соль, капля масла, и можно звать к столу.' : '*Этого хватит*: всё на одну сковороду, соль, крышка, минут пятнадцать. Первым клади то, что готовится дольше.', 'from-this')
   }
+  // «как варить рис» — «а сколько?»: время уже есть в ответе
+  if (!k.t.deal && /^(?:n?kul-)/u.test(k.t.card?.id ?? '') && /^(?:а\s+|и\s+)?(?:сколько|долго|как\s+долго)(?:\s+(?:минут|времени|варить|жарить|по\s+времени|это))*[\s?!.]*$/u.test(k.p)) {
+    const time = k.t.card!.say[0].split(/(?<=[.!?])\s+/u).find((x) => /минут|час/u.test(x.toLowerCase()))
+    if (time) return say(time, k.t.card!.id)
+  }
   // «ему пять»: сколько лет ребёнку
   if (!k.t.deal && /rebenok|deti|isterik/u.test(k.t.card?.id ?? '') && AGE.test(k.p)) return say('В этом возрасте работает *коротко и рядом*: одна фраза, один шаг, и ты поблизости. Долгие объяснения лучше днём, когда все сытые.', 'age')
+  if (/^(?:а\s+|ну\s+)?как\s+меня\s+зовут/u.test(k.p)) return mine(k)
+  // «она ушла» — второй раз о том же: не повторять тех же слов
+  if ((k.t.hot?.key === 'расставание' || /rasstal/u.test(k.t.card?.id ?? k.t.lastKey ?? '')) && /^(?:и\s+|а\s+)?(?:он|она|муж|жена|парень|девушка)\s+(?:(?:уже|просто|вчера|сегодня)\s+)*(?:уш[её]л|ушла|уехал|съехал|собрал|забрал)/u.test(k.p)) return say('Пустое место рядом *шумит громче всего*. Сегодня ничего не надо понимать: поешь хоть немного и позови кого-то живого, хоть по телефону. Я посижу тут.', 'she-left')
+  // «бабушка в больнице» — «поеду к ней завтра»
+  if (k.t.card?.id === 'lv-v-bolnice' && k.t.card.next && /(?<!\p{L})(?:поед|пойд|навещ|навест|съезж)/u.test(k.p)) return say(k.t.card.next, 'lv-v-bolnice')
+  // «выбрать тему поста» — «про кофе»
+  const d = k.t.deal
+  const then = d?.steps[k.t.at + 1]
+  if (d && then && /(?<!\p{L})тем[уы]/u.test(plain(stepAt(d, k.t.at).text)) && /^(?:про|о|об|обо)\s+(?!что|чего|ч[её]м|как|это)\p{L}{3,}(?:\s+\p{L}+){0,3}[.!)]*$/u.test(k.p)) {
+    k.t.at++
+    return { text: `*${cap(k.said.trim().replace(/[.!)\s]+$/u, ''))}*, тема есть! Дальше: ${stepWords(then.text)}.`, kind: 'step', key: 'chosen' }
+  }
   // «не знаю почему» — «просто вот так»
   if (!k.t.deal && k.t.card && JUST_SO.test(k.p)) return say('Так тоже бывает, *без причины*. Посижу рядом, огонь греет.', 'just-so')
   if (k.t.hot?.key !== 'горе' || /\?/.test(k.said) || words(k.p).length < 4 || !WARM.test(k.p) || /(?<!\p{L})(?:умер|погиб|не\s+стало|бил|ненавид)/u.test(k.p)) return null
