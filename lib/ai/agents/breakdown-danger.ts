@@ -230,7 +230,10 @@ export function dangerKind(task: string): Danger | null {
   const kind = TASKS.find(([, r]) => r.test(t))?.[0] ?? dangerStep(task)
   return kind && kind !== 'height' && kind !== 'pit' && CLEANING.test(t) && !/ газов\p{L}* /u.test(t) ? null : kind && whose(kind, t)
 }
+/** «удалить зуб пациенту», «починить холодильник клиенту» — так пишет сам мастер или врач: к мастеру его не отправляют */
+const PRO = /(?:^|[^а-яё])(?:пациент|клиент|заказчик|абонент)[а-яё]*/iu
 export function dangerPlan(task: string): { steps: string[]; minutes: number[]; kind: Danger } | null {
+  if (PRO.test(task)) return null
   const kind = dangerKind(task)
   return kind ? { ...safePlan(kind), kind } : null
 }
