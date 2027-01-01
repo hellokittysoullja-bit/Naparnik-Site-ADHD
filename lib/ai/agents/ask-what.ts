@@ -43,6 +43,11 @@ const ASK = `
 застелить: кровать, диван
 заправить: кровать, машину, принтер
 купить: продукты, подарок, билеты
+сделать, делать: домашку, уборку, зарядку
+подарить: цветы, книгу, конфеты
+взять: отпуск, кредит, зонт
+одолжить: деньги, дрель, книгу
+решить: задачу, примеры, тест
 завести: кота, машину, блог
 заказать: еду, лекарства, такси
 выбрать: подарок, фильм, отель
@@ -251,6 +256,8 @@ export function askWhich(task: string, known: (task: string) => boolean): { ques
   let found = INSIDE.nounAt(ws, 0)
   while ((!found || found.to < ws.length) && from < ws.length - 1 && DESCRIBES.test(ws[from])) found = INSIDE.nounAt(ws, ++from)
   if (!found || found.to !== ws.length) return null
+  // «дело» стало словом базы ради «выиграть дело», «бросить это дело»: само по себе оно ничего не называет
+  if (/^дел(?:о|а|ом|ами|ах|у|ам)$/.test(ws[ws.length - 1]) && ws.length === 1) return null
   const named = found.nouns.map((noun) => ({ noun, like: noun.classes.map((c) => askedOf().get(c)).find(Boolean) }))
   const { noun, like } = named.find((x) => x.like) ?? named[0]
   const name = cap(said.split(' ').slice(at[0], at.at(-1)! + 1).join(' ').replace(/[^\p{L}\d]+$/u, ''))

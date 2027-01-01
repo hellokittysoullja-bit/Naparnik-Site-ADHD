@@ -351,8 +351,11 @@ classes = []
 # nouns-live.txt — предметы из планов для настоящих фраз людей (live-01-01/tools/rows.py): отдельным списком, их база смотрит
 # вторым заходом (compose.ts, widely), поэтому старый словарь от них не меняется ни на слово
 LIVE_FILE = '../live-01-01/nouns-live.txt'
+# nouns-fix.txt — предметы из исправлений (plans/fix.txt): их знают оба захода; слову из старого словаря ничего не добавляют
+FIX_FILE = '../live-01-01/nouns-fix.txt'
+fixes = set()
 late = set()
-for name, line in [(name, l) for name in ('nouns.txt', 'nouns-rows.txt', LIVE_FILE) for l in open(os.path.join(HERE, '..', name), encoding='utf-8')]:
+for name, line in [(name, l) for name in ('nouns.txt', 'nouns-rows.txt', FIX_FILE, LIVE_FILE) for l in open(os.path.join(HERE, '..', name), encoding='utf-8')]:
     line = line.strip()
     if not line or line.startswith('#'):
         continue
@@ -403,8 +406,10 @@ for name, line in [(name, l) for name in ('nouns.txt', 'nouns-rows.txt', LIVE_FI
         key = tuple(table)
         if name == LIVE_FILE and key not in entries:
             late.add(key)
+        if name == FIX_FILE and key not in entries:
+            fixes.add(key)
         if key in entries:
-            if cls not in entries[key]['classes'] and (name != LIVE_FILE or key in late):
+            if cls not in entries[key]['classes'] and (name not in (LIVE_FILE, FIX_FILE) or key in late or key in fixes):
                 entries[key]['classes'].append(cls)
         else:
             entries[key] = {'classes': [cls], 'g': g, 'anim': anim, 'head': head, 'raw': raw}

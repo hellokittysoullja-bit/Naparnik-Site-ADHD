@@ -12,6 +12,7 @@ import { FRAMES_ROWS_B } from '@/lib/ai/agents/frames-rows-b'
 import { FRAMES_ROWS_C } from '@/lib/ai/agents/frames-rows-c'
 import { FRAMES_ROWS_D } from '@/lib/ai/agents/frames-rows-d'
 import { FRAMES_ROWS_E } from '@/lib/ai/agents/frames-rows-e'
+import { FRAMES_ROWS_F } from '@/lib/ai/agents/frames-rows-f'
 import { digit, packWords, pieces, RADIX, readPieces, tokens, wordCode, type Sizes } from '@/lib/ai/agents/pack'
 import { ALL_TEMPLATES } from '@/lib/templates'
 
@@ -74,9 +75,9 @@ export const NOWHERE: readonly string[] = ${JSON.stringify(nowhere)}
 ${text('WORDS', 'слова планов и названий: частые, средние, редкие', lists.map(packWords).join(''))}${text('PLAN_CODES', 'название, шаги, у каждого шага — номер его минут', packedPlans)}${text('ALIAS_CODES', 'номер дела и его синонимы', packedAliases)}${text('FORMS', 'глагол и его формы', verbs(VERB_FORMS))}${text('FORMS_LEAD', 'формы, которые бывают и не глаголом: только первым словом', verbs(VERB_FORMS_LEAD))}`
 }
 
-/** строки рамок — номерами слов (frame-store.ts); порядок файлов — как их читает compose.ts, последний — второй заход */
+/** строки рамок — номерами слов (frame-store.ts); порядок файлов — как их читает compose.ts: первый — исправления (главнее всех), последний — второй заход */
 export function packFrames(): string {
-  const files = [FRAMES_HOME, FRAMES_LIFE, FRAMES_ANY, FRAMES_MORE, FRAMES_NEW, FRAMES_ROWS_A, FRAMES_ROWS_B, FRAMES_ROWS_C, FRAMES_ROWS_D, FRAMES_ROWS_E].map((text) =>
+  const files = [FRAMES_ROWS_F, FRAMES_HOME, FRAMES_LIFE, FRAMES_ANY, FRAMES_MORE, FRAMES_NEW, FRAMES_ROWS_A, FRAMES_ROWS_B, FRAMES_ROWS_C, FRAMES_ROWS_D, FRAMES_ROWS_E].map((text) =>
     text
       .split('\n= ')
       .slice(1)

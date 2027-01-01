@@ -14,7 +14,7 @@ verbs = {}
 # глаголы, которые есть только в планах для живых фраз (frames-rows-e.ts), — отдельным списком: их знает второй заход (compose.ts, widely)
 LIVE_FILE = 'frames-rows-e.ts'
 late = set()
-for name in ('frames-home.ts', 'frames-life.ts', 'frames-any.ts', 'frames-more.ts', 'frames-new.ts', 'frames-rows-a.ts', 'frames-rows-b.ts', 'frames-rows-c.ts', 'frames-rows-d.ts', 'frames-rows-e.ts'):
+for name in ('frames-rows-f.ts', 'frames-home.ts', 'frames-life.ts', 'frames-any.ts', 'frames-more.ts', 'frames-new.ts', 'frames-rows-a.ts', 'frames-rows-b.ts', 'frames-rows-c.ts', 'frames-rows-d.ts', 'frames-rows-e.ts'):
     for line in open(os.path.join(LIB, name), encoding='utf-8'):
         # SAME_ACTS: «позвонить: отзвониться, …»
         if name == 'frames-new.ts' and re.match(r'[а-яё ]+: [а-яё, ]+$', line.strip()):

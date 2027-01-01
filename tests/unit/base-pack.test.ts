@@ -81,7 +81,7 @@ describe('вес', () => {
     expect(files.filter((f) => heavy.test(readFileSync(f, 'utf8')))).toEqual([])
   })
   it('строки рамок читаются буква в букву: заголовки и планы — как в frames-*.ts', () => {
-    const files = ['home', 'life', 'any', 'more', 'new', 'rows-a', 'rows-b', 'rows-c', 'rows-d', 'rows-e']
+    const files = ['rows-f', 'home', 'life', 'any', 'more', 'new', 'rows-a', 'rows-b', 'rows-c', 'rows-d', 'rows-e']
     expect(FRAME_FILES).toBe(files.length)
     files.forEach((name, i) => {
       const source = readFileSync(join(AGENTS, `frames-${name}.ts`), 'utf8')

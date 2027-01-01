@@ -10,7 +10,7 @@ import { build } from "rolldown";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 /** строки рамок: лежат в файле номерами слов, как и планы (frame-store.ts) */
-const FRAMES = ["home", "life", "any", "more", "new", "rows-a", "rows-b", "rows-c", "rows-d", "rows-e"].map((f) => `frames-${f}`);
+const FRAMES = ["rows-f", "home", "life", "any", "more", "new", "rows-a", "rows-b", "rows-c", "rows-d", "rows-e"].map((f) => `frames-${f}`);
 const SOURCES = ["breakdown-goblin", "breakdown-minutes", "breakdown-aliases", "breakdown-verb-forms", "pack", ...FRAMES].map((f) => `lib/ai/agents/${f}.ts`).concat("lib/templates.ts", "scripts/build-base.entry.ts");
 
 export const sourcesHash = () => {

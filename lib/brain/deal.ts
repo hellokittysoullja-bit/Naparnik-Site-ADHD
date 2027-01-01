@@ -223,6 +223,8 @@ export function dealOf(piece: string, said = piece): Deal | null {
   if (nameless(title) && !blankTitle(title)) return null
   if (MISSED.test(plain(said)) && !NEED.test(plain(said))) return null
   if (complains(title) || isFeeling(title)) return null
+  // «хочу приготовить что-нибудь на ужин»: в разговоре об этом спрашивают («что есть дома?»), а не режут на шаги
+  if (many < 8 && /(?:^|\s)(?:что|чего|куда|где|кого)-(?:то|нибудь)(?:\s|$)/iu.test(title)) return null
   const verb = isInfinitive(first) && first !== 'двести'
   // «не могу выбрать, с какой задачи начать» — вопрос, а не дело
   if (verb && /^(?:выбрать|решить|понять|определиться|знать|узнать)$/u.test(first) && /^(?:с|что|кого|какой|какую|какое|какие|как|куда|между|за|чем)$/u.test(second) && !exactTitle(title)) return null

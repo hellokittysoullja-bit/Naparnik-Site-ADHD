@@ -36,6 +36,7 @@ def top(text, sep):
 
 
 VERB = re.compile(r'^[а-яё][а-яё -]*(?: \([а-яё, -]+\))?$')
+RAW = re.compile(r'^~(?:@?[а-яё_]+|[а-яё]+\*)$')  # «~врач», «~@человек», «~золот*»: класс, группа или начало слова, а не сам предмет
 THING = re.compile(r'^[a-zA-Zа-яёА-ЯЁ0-9][a-zA-Zа-яёА-ЯЁ0-9 .+&/«»-]*$')
 # «должен быть результат», «самому старшему» — о вещи и о другом человеке, это можно
 MALE = re.compile(r'(?<![а-яё])(?:готов|рад|уверен|ты|твой|тебе|тебя)(?![а-яё])')
@@ -77,11 +78,13 @@ if os.path.exists(os.path.join(HOME, 'binds.txt')):
                 BINDS[v][o].add(h)
 
 
-blocks = collections.OrderedDict()
-things = collections.OrderedDict()
+# fix.txt — исправления: их строки база смотрит первыми и в обоих заходах (frames-rows-f.ts), поэтому план отсюда главнее любого старого
+SETS = {True: (collections.OrderedDict(), collections.OrderedDict()), False: (collections.OrderedDict(), collections.OrderedDict())}
 rows = pairs = 0
 seen = set()
-for path in sorted(glob.glob(os.path.join(HOME, 'plans', '*.txt'))):
+FIX = os.path.join(HOME, 'plans', 'fix.txt')
+for path in [p for p in [FIX] if os.path.exists(p)] + [p for p in sorted(glob.glob(os.path.join(HOME, 'plans', '*.txt'))) if p != FIX]:
+    blocks, things = SETS[path == FIX]
     for line in open(path, encoding='utf-8'):
         line = line.rstrip('\n').strip()
         if not line.startswith('+'):
@@ -97,11 +100,16 @@ for path in sorted(glob.glob(os.path.join(HOME, 'plans', '*.txt'))):
                 verbs.append(v)
             else:
                 complain('глагол', f'{v} :: {line}')
+        # в fix.txt предлог у одного последнего глагола — общий для всех: «лечь, ложиться, попасть (в, на)»
+        if path == FIX and verbs and '(' in verbs[-1] and not any('(' in v for v in verbs[:-1]):
+            verbs = [v if '(' in v else v + ' ' + verbs[-1][verbs[-1].index('('):] for v in verbs]
         objs = []
         for o in top(m[2], ','):
             o = re.sub(r'\s+', ' ', o.strip().strip('«»').replace('«', '').replace('»', ''))
             if o in ('-', '—', '–'):
                 objs.append('-')
+            elif path == FIX and RAW.match(o):
+                objs.append(o)
             elif THING.match(o) and len(o.split()) <= 5:
                 objs.append(o)
             else:
@@ -132,6 +140,8 @@ for path in sorted(glob.glob(os.path.join(HOME, 'plans', '*.txt'))):
         if '-' in objs and any('{' in s and not s.startswith('{') and re.search(r'\{[ирдвтп]\}', s) for s in steps):
             objs = [o for o in objs if o != '-']
         # «рисовать акварелью», «учить химии»: предмет стоит не в винительном. С предлогом в заголовке это просто предмет, без предлога — слово рядом («- + т =акварель»)
+        raw = [o for o in objs if o.startswith('~')]
+        objs = [o for o in objs if not o.startswith('~')]
         ahead = [(m2[1].lower(), nominal(m2[2])[0]) for m2 in (LED.match(o) for o in objs if o.lower() not in AS_HOW) if m2]
         objs = [o for o in objs if not LED.match(o) and o.lower() not in AS_HOW]
         cased = nominals(list(dict.fromkeys(objs)))
@@ -162,6 +172,8 @@ for path in sorted(glob.glob(os.path.join(HOME, 'plans', '*.txt'))):
             else:
                 parts.append(([f'{v} ({h})' for v in plain_verbs], mine, None))
         took = False
+        if raw:
+            parts.append((verbs, raw, None))
         for vs, mine, case in parts:
             # одно и то же «глагол + предмет» второй раз не нужно: первый план остаётся
             fresh = []
@@ -175,18 +187,27 @@ for path in sorted(glob.glob(os.path.join(HOME, 'plans', '*.txt'))):
                 continue
             took = True
             pairs += len(vs) * len(fresh)
-            marks = ', '.join(o if o == '-' else f'={o}' for o in fresh)
+            marks = ', '.join(o if o == '-' else o[1:] if o[0] == '~' else f'={o}' for o in fresh)
             blocks.setdefault(', '.join(headed(vs)), []).append((f'- + {case} {marks}' if case else marks, '; '.join(steps)))
             for o in fresh:
-                if o != '-':
+                if o != '-' and o[0] != '~':
                     things.setdefault(o.lower(), o)
         if not took:
             complain('повтор', line)
             continue
         rows += 1
-new = [o for low, o in things.items() if low.replace('ё', 'е') not in known]
-text = '\n'.join(f'= {h}\n' + '\n'.join(f'{who}: {steps}' for who, steps in rs) for h, rs in blocks.items())
-assert '`' not in text and '${' not in text
+blocks, things = SETS[False]
+fixed = [o for low, o in SETS[True][1].items() if low.replace('ё', 'е') not in known]
+fixed_names = set(plain(o) for o in fixed)
+new = [o for low, o in things.items() if low.replace('ё', 'е') not in known and plain(o) not in fixed_names]
+printed = lambda bs: '\n'.join(f'= {h}\n' + '\n'.join(f'{who}: {steps}' for who, steps in rs) for h, rs in bs.items())
+text = printed(blocks)
+front = printed(SETS[True][0])
+assert '`' not in text + front and '${' not in text + front
+open(os.path.join(LIB, 'frames-rows-f.ts'), 'w', encoding='utf-8').write(
+    '// СГЕНЕРИРОВАНО research/27-breakdown/live-01-01/tools/rows.py из plans/fix.txt: править там, не здесь.\n'
+    '/** Исправления: эти строки база смотрит раньше всех остальных и в обоих заходах (compose.ts), план отсюда главнее старого (01.01) */\n'
+    f'export const FRAMES_ROWS_F = `\n{front}\n`\n')
 open(os.path.join(LIB, 'frames-rows-e.ts'), 'w', encoding='utf-8').write(
     '// СГЕНЕРИРОВАНО research/27-breakdown/live-01-01/tools/rows.py из plans/*.txt: править там, не здесь.\n'
     '/** Планы для того, что люди правда пишут: фразы из открытых русских текстов, которым база отвечала общими словами (01.01) */\n'
@@ -200,6 +221,15 @@ for l in open(os.path.join(HOME, 'nouns-classes.txt'), encoding='utf-8'):
             if w and plain(w) not in known:
                 kinds.setdefault(c, []).append(w)
 named = set(plain(w) for ws in kinds.values() for w in ws)
+class_of = {plain(w): c for c, ws in kinds.items() for w in ws}
+with open(os.path.join(HOME, 'nouns-fix.txt'), 'w', encoding='utf-8') as f:
+    f.write('# СГЕНЕРИРОВАНО tools/rows.py: предметы из plans/fix.txt, которых не было в словаре; их знают оба захода\n')
+    by = collections.OrderedDict()
+    for o in fixed:
+        by.setdefault(class_of.get(plain(o), 'узкое'), []).append(o)
+    for c, ws in by.items():
+        for i in range(0, len(ws), 40):
+            f.write(f'{c}: ' + ', '.join(ws[i:i + 40]) + '\n')
 with open(os.path.join(HOME, 'nouns-live.txt'), 'w', encoding='utf-8') as f:
     f.write('# СГЕНЕРИРОВАНО tools/rows.py: предметы из plans/*.txt и nouns-classes.txt, которых не было в словаре. «Узкое» — только для своих строк, общие («*») его не видят.\n')
     for c, ws in kinds.items():
@@ -207,5 +237,6 @@ with open(os.path.join(HOME, 'nouns-live.txt'), 'w', encoding='utf-8') as f:
     new = [o for o in new if plain(o) not in named]
     for i in range(0, len(new), 40):
         f.write('узкое: ' + ', '.join(new[i:i + 40]) + '\n')
+print(f'исправлений: блоков {len(SETS[True][0])}, новых предметов {len(fixed)}')
 print(f'строк {rows}, блоков {len(blocks)}, пар глагол×предмет {pairs}, предметов {len(things)}, новых {len(new) + len(named)}, из них с видом {len(named)}; замечаний {dict(bad)}')
 print('без рода', len(nokind), ', '.join(f'{k} {n}' for k, n in nokind.most_common()))

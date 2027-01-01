@@ -15,6 +15,7 @@ import { refused } from '@/lib/refuse'
 import { startsWithVerb } from '@/lib/infinitive'
 import { coresOf } from '@/lib/lines'
 import { knowsVerb, simpleFiner, simplePlan } from '@/lib/simple-plan'
+import { verbOwn } from './verb-own'
 import { unstretch } from '@/lib/stretch'
 import { ALL_TEMPLATES } from '@/lib/templates'
 import { urgentIn, urgentPlan } from '@/lib/urgent'
@@ -128,6 +129,13 @@ export function knownPlan(said: string): KnownPlan | null {
 const SAID_AS: readonly (readonly [RegExp, string])[] = [
   [/^(?:надо\s+)?(?:пойти|сходить|пойду|иду|идти)\s+(?:поем|поесть|покушаю|покушать|перекушу)$/iu, 'поесть'],
   [/^(?:про|по)стить\s+прощени[яе]/iu, 'попросить прощения'],
+  // номер из учебника — домашнее задание, а не зарядка: «упражнение 245 по русскому»
+  [/^(сделать|выполнить|написать|решить|доделать)\s+(?:упр(?:ажнени[ея])?|номера?|задани[ея]|задачи?|параграф)\.?\s*№?\s*\d[\d,\s-]*(?:\s+и\s+\d+)?\s*по\s+/iu, '$1 домашку по '],
+  // «печь» читалась глаголом: «сложить печь» — печка, а не выпечка
+  [/^((?:сложить|построить|поставить|разобрать|сломать|снести|почистить|прочистить|топить|затопить|растопить|протопить|побелить|починить|купить|заложить|переложить)\s+(?:старую\s+|русскую\s+)?)печь(?=\s|$)/iu, '$1печку'],
+  // цифра и латиница внутри слова: «1с» распадалось на число и предлог
+  [/(^|\s)1\s?[сc](?=\s|$|[:.,])/giu, '$11с-бухгалтерию'],
+  [/(^|\s)(?:qr|кьюар|куар|кюар)[\s-]*код/giu, '$1куар-код'],
   [/^(?:поехать|приехать|доехать|добраться|пойти|идти|уйти|уехать|дойти|ехать|прийти|собраться)\s+(?:домой|до\s+дома)$/iu, 'вернуться домой'],
 ]
 const ON_SALE = /(^|\s)по акци(?:и|ям)(?=\s|$)/giu
@@ -303,7 +311,10 @@ export function withoutModel(input: BreakInput): BreakdownResult {
   const word = simpleKind(task) === 'general' && makesSense(task) ? askWord(input.task) : null
   if (word) return { kind: 'unclear', question: word }
   const p = makesSense(task) ? simplePlan(task) : null
-  return p ? { kind: 'steps', ...p, source: 'simple', title: ownWords(input.task) } : { kind: 'unclear' }
+  if (!p) return { kind: 'unclear' }
+  // у глагола есть свои шаги со словами человека («Получить выигрыш и проверить на месте») — они лучше общих для вида дела
+  const { steps, minutes } = (p.plain && verbOwn(task)) || p
+  return { kind: 'steps', steps, minutes, source: 'simple', title: ownWords(input.task) }
 }
 
 export type BreakInput = {

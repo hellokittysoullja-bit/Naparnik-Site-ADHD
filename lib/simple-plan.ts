@@ -13,7 +13,7 @@ export { urgentPlan }
  * телефоне (lib/break-client.ts, грузится отдельным куском заранее). Порядок: опасное — через мастера или врача,
  * остальное — по глаголу, незнакомое — общий путь до конца дела. Набор букв («фывапр») и слова без дела («что-то») — null: кот просит написать словами.
  */
-export type SimplePlan = { steps: string[]; minutes: number[] }
+export type SimplePlan = { steps: string[]; minutes: number[]; /** план только по глаголу: ничего опасного и срочного в деле не узнали */ plain?: true }
 
 /** Простой план не знает подробностей дела: руками рядом с током, газом и высотой — только мастер, даже когда правило
  * опасного не узнало дело («зашаманить проводку»). Купить провод или позвонить газовщикам это не мешает */
@@ -56,7 +56,7 @@ export function simplePlan(said: string): SimplePlan | null {
   if (!readable(task) || nameless(task)) return null
   // «Кухня: помыть плиту» — план по делу внутри записи с меткой
   const p = anyPlan([task, ...coresOf(task)].find(knowsVerb) ?? task)
-  return { steps: p.map((s) => s.text), minutes: p.map((s) => s.minutes) }
+  return { steps: p.map((s) => s.text), minutes: p.map((s) => s.minutes), plain: true }
 }
 
 /** «Ещё мельче» без нейросети: большой шаг — по глаголу или по пять минут; маленький мельче не делаем — null */
