@@ -99,6 +99,9 @@ function candidates(w: string): readonly (readonly [string, number])[] {
   if (w.length > 2 && w.length < 23 && !isWord(w)) {
     const all = new Map<string, number>()
     oneSlip(w, all)
+    // «резьуме», «йаблоко»: звук записан двумя буквами
+    const sound = w.replace(/[ьй]у/g, 'ю').replace(/[ьй]а/g, 'я').replace(/[ьй][оэ]/g, 'е')
+    if (sound !== w && isWord(sound)) price.set(sound, 0.2)
     // «убрацца», «памыца»: конец глагола слышится одинаково
     const verb = w.replace(/(?:тьс|тс|дс|цц|ц|тьц|тц)[ая]$/, 'ться')
     for (const [v, c] of all) if (isWord(v)) price.set(v, c)
@@ -123,6 +126,8 @@ function candidates(w: string): readonly (readonly [string, number])[] {
  * исправить стоит, даже когда план нашёлся без этого слова: «пойти в детскиий сад» читалось как «пойти в сад» — полоть
  */
 export function respelled(text: string): { text: string; sure: boolean; plain: boolean }[] {
+  const open = unmasked(text)
+  if (open !== text) return [{ text: open, sure: true, plain: true }, ...respelled(open)]
   const parts = text.split(/([а-яё]+)/iu)
   const slips: { at: number; to: readonly (readonly [string, number])[] }[] = []
   parts.forEach((said, at) => {
@@ -150,6 +155,16 @@ export function respelled(text: string): { text: string; sure: boolean; plain: b
     })
     .filter((x) => x.sure || (clear && !noise))
 }
+
+/** «п3р3в3сти д3ньги», «отч*т», «сд@ть»: буквы заменены цифрами и звёздочками — возвращаем те, с которыми выходит слово */
+const LETTER: Readonly<Record<string, string>> = { '3': 'ез', '0': 'о', '4': 'ч', '6': 'б', '1': 'ил', '@': 'а', $: 'с', '*': ABC }
+const unmasked = (text: string): string =>
+  text.replace(/[а-яё][а-яё0346@$*]*[0-46@$*][а-яё0346@$*]*[а-яё]|[346@$*][а-яё]{2,}[а-яё0346@$*]*/giu, (word) => {
+    if ((word.match(/[а-яё]/giu)?.length ?? 0) < 2 || (word.match(/\*/g)?.length ?? 0) > 2) return word
+    let all = ['']
+    for (const c of word.toLowerCase().replace(/ё/g, 'е')) all = all.flatMap((s) => [...(LETTER[c] ?? c)].map((x) => s + x)).slice(0, 1200)
+    return all.find((v) => OFTEN.has(v)) ?? all.find((v) => inBase(v)) ?? all.find((v) => lemmas(v).size > 0) ?? word
+  })
 
 /** приставка, которую оторвали от слова: «за писаться к врачу», «по мыть посуду». Предлог с неопределённой формой в русском не стоит никогда */
 const TORN = /(?<![а-яё])(за|по|на|от|до|об|под|про|при|пере|раз|рас|вы|у|с|со|в|из|ис)\s+([а-яё]{2,}(?:ть|ться|ти|тись|чь|чься))(?![а-яё])/giu

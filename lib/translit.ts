@@ -31,6 +31,16 @@ const RUSSIAN = new Set(
 /** английские слова, похожие на русский глагол: «submit», «format» */
 const LOAN = /^(?:format|submit|visit|credit|limit|audit|profit|reddit|orbit|commit|transit|habit|deposit|summit|benefit|recruit|wallet|market|target|ticket|internet|budget|reset|tablet|widget|gadget|basket|outlet|planet|packet|pocket|rocket|sunset|asset|diet|quiet|bullet|outfit|repeat|combat|habitat|layout|checkout|workout|about|output|input|donut|debut|chat|heat|great|meat|beat|seat|treat|flat|exit|unit|edit|tweet|sheet|street)$/
 
+const KEYS = new Map([..."qwertyuiop[]asdfghjkl;'zxcvbnm,.`"].map((k, i) => [k, 'йцукенгшщзхъфывапролджэячсмитьбюё'[i]]))
+/** «rebnm [kt,» — «купить хлеб»: забыли переключить раскладку. null — это не она */
+export function fromLayout(text: string): string | null {
+  const t = text.toLowerCase()
+  if (/[а-яё]/.test(t) || (t.match(/[a-z]/g)?.length ?? 0) < 5) return null
+  const russian = [...t].map((c) => KEYS.get(c) ?? c).join('')
+  // русское слово видно по окончанию глагола или по самому слову: «submit report» так не читается
+  return (russian.match(/[а-яё]+/g) ?? []).some((w) => RUSSIAN.has(w) || /[аеиыуюя](?:ть|ти)(?:ся)?$/.test(w)) ? russian : null
+}
+
 /** null — это не русский текст латиницей */
 export function fromTranslit(text: string): string | null {
   const t = text.toLowerCase().replace(/[’`]/g, "'")

@@ -65,7 +65,16 @@ def raw(steps: list, mins: list) -> list:
     if work <= 3:
         return mins
     up = (work / 0.94) ** (1 / 0.93) / work
-    return [m if WAITS.search(s) else max(1, round(m * up)) for s, m in zip(steps, mins)]
+    return [m if WAITS.search(s) else near(m * up) for s, m in zip(steps, mins)]
+
+
+# разных значений минут в базе помещается 91 (один знак на шаг, scripts/build-base.entry.ts), поэтому свои — по общей сетке; на экране
+# время всё равно встаёт в красивую сетку (nice в step-time.ts), и 31 вместо 30 ничего не меняло
+SCALE = [*range(1, 16), 17, 20, 22, 25, 28, 30, 35, 40, 45, 50, 60, 70, 90, 105, 120, 150, 180, 240, 300, 360, 480, 600, 720, 960, 1440, 2880, 4320, 7200, 10080, 20160, 43200]
+
+
+def near(m: float) -> int:
+    return min(SCALE, key=lambda x: abs(x - m))
 
 
 def cut(text: str) -> str:

@@ -10,7 +10,7 @@ import { bareQuestion, questionPlan } from './questions'
 import { lemmas } from './russian-words'
 import { trimmed } from './trim'
 import { VERB_FORMS_LIVE, VERB_FORMS_PACK } from './verbs-pack'
-import { isPast } from '@/lib/infinitive'
+import { isInfinitive, isPast } from '@/lib/infinitive'
 import { timeIn } from '@/lib/when'
 
 /**
@@ -528,7 +528,8 @@ type Fit = { row: Row; noun: Noun; by?: Group; second?: Noun }
 /** слово рядом, которого ждёт строка: «уши + @питомец» */
 function beside(near: NonNullable<Row['near']>, groups: readonly Group[]): { by: Group; second?: Noun } | null {
   for (const x of groups) {
-    if (near.preps && !x.topic && !(x.hint && !x.prep) && !near.preps.has(prepOf(x)) && !(near.preps.has('т') && !x.found && prepOf(x) === 'д' && /[ое]й$/.test(x.word))) continue
+    // «съездить на дачу полить цветы»: тема без предлога подходит любая, а сказанный предлог спорить с строкой не может
+    if (near.preps && !((x.topic || x.hint) && !x.prep) && !near.preps.has(prepOf(x)) && !(near.preps.has('т') && !x.found && prepOf(x) === 'д' && /[ое]й$/.test(x.word))) continue
     const second = x.found?.nouns.find((n) => suits(near, n))
     if (second || near.any === '*' || near.stems.some((s) => x.word.startsWith(s) || x.found?.nouns.some((n) => n.words.length > 1 && n.name.split(' ').some((w) => w.startsWith(s))))) return { by: x, second }
   }
@@ -790,7 +791,8 @@ function groupsIn(toks: readonly Tok[], ws: readonly string[], from: number, to:
       // «позвонить маме Егора»: звонят маме, а не Егору
       const kins = !!last && !last.prep && !!last.found && toWhom(last.found) && last.found.nouns.some((n) => n.classes.includes('родные')) && found.nouns.some((n) => n.classes.includes('имя'))
       const owns = kins || (last && !last.prep && last.found && !last.found.nouns.some(isAlive) && found.nouns.some(isAlive)) ? (1 << 3) | (1 << 9) : 0
-      const text = last?.found?.nouns.every((n) => n.classes.some((c) => TEXTUAL.has(c))) ? (1 << 3) | (1 << 6) | (1 << 9) : 0
+      // «конспект биографии»: у слов на -ия родительный совпал с дательным, но вещам ничего не «дают»
+      const text = last?.found?.nouns.every((n) => n.classes.some((c) => TEXTUAL.has(c))) ? (1 << 3) | (1 << 6) | (1 << 9) | (found.nouns.some(isAlive) ? 0 : (1 << 2) | (1 << 5)) : 0
       const both = !!last?.found && isFood(last.found) && isFood(found) && (last.found.mask & ((1 << 1) | (1 << 7))) !== 0
       if (!prep && !both && last && last.to === i - adj.length && !toks[last.to].cut && found.mask & ((1 << 1) | (1 << 7)) && !(found.mask & ~((1 << 1) | (1 << 7) | owns | text)) && (kins || last.prep || !last.found || last.found.mask & (OBJECT | INSTRUMENTAL))) {
         last.kin.push({ prep: null, gen: true, found, from: i, to: Math.min(found.to, to), odd: adj.some((w) => !isPlainAdj(w)), word: t.w, adj, kin: [] })
@@ -849,7 +851,7 @@ function groupsIn(toks: readonly Tok[], ws: readonly string[], from: number, to:
 /** именительный, винительный или родительный: то, с чем делают. «Маме» и «тряпкой» — кому и чем */
 const isFood = (f: Found) => f.nouns.every((n) => n.classes.some((c) => FOOD.has(c)))
 /** «слова песни», «тема урока», «план статьи»: за этими словами родительный — о чём они */
-const TEXTUAL = set('наизусть инфа код рабдок план контент файлы')
+const TEXTUAL = set('наизусть инфа код рабдок план контент файлы конспект работа_письм рисунок дизайн')
 const OBJECT = 0b001011001011
 /** винительный и родительный: точно предмет действия */
 const STRICT = 0b001010001010
@@ -1272,7 +1274,7 @@ const changeTable = () =>
     return { who: new Set(who.split(', ')), preps: preps.split(' '), sel: detailSel(what) }
   }))
 /** «чертёж гайки», «макет молекулы», «фото улья»: что на нём, дела не меняет */
-const IMAGE = /^(?:черт[её]ж|рисун|макет|модел|схем|фото|портрет|эскиз|план|проект|описани|обзор|список|карт[аы] |график|диаграмм|таблиц|иллюстраци|картин|набросок|раскрас|наклейк|этикет|трафарет)/
+const IMAGE = /^(?:черт[её]ж|рисун|макет|модел|схем|фото|портрет|эскиз|план|проект|описани|обзор|список|конспект|саммари|выжимк|пересказ|реферат|доклад|презентац|эссе|сочинени|рецензи|анализ|перевод|краткое|биографи|карт[аы] |график|диаграмм|таблиц|иллюстраци|картин|набросок|раскрас|наклейк|этикет|трафарет)/
 /** чем делают: «отпаривателем», «содой», «шваброй» */
 const TOOL = set('быттех инструмент хозтовар химия кухмел посуда канцтовар косметика аксессуар')
 /** подробность, которой нет в списках, но дело с ней то же: «паутину в углах», «суп с имбирём», «посылку курьером». Предмет без предлога — не подробность, а ещё одно дело */
@@ -1294,6 +1296,7 @@ const numbered = (head: string, g: Group): boolean =>
   !!g.counted && (UNIT.test(g.word) || (g.counted === 'after' && !g.prep && !/^(?:купля|кухня|дать)$/.test(kindOf(head)) && !g.found?.nouns.some(isAlive) && /(?:ов|ев|ок|ек|ей|ий|ых|их|ь|[бвгдзклмнпрстфхцчшщ])$/.test(g.word)))
 /** планы второго захода написаны поимённо: из слов, о которых строка не знает, дела не меняет только место и случай — «скрабом пройтись по телу» не прогулка */
 const PLACE = /^(?:в|на|у|при|около|возле|перед|после)$/
+const LATIN = /^[a-z][a-z\d-]*$/i
 /** слово фразы, которого план не учёл; всё учтено — null. shown — предметы плана, seen — слова человека, стоящие в шагах */
 function unsaid(head: string, object: Noun | null, groups: readonly Group[], shown: readonly Group[], seen: Said | null, more: Group[] = []): string | null {
   let prev: Group | undefined
@@ -1307,9 +1310,13 @@ function unsaid(head: string, object: Noun | null, groups: readonly Group[], sho
     // «до приезда из роддома», «на собрание жильцов»: слово при том, что уже учтено
     const tied: boolean = fine && !own && !!prev && (!!prev.prep || (!g.prep && !shown.includes(prev))) && prev.to === g.from && (g.prep ? !!prev.found?.nouns.some((n) => n.classes.includes('событие') || n.classes.includes('поездка')) || /^(?:приезд|отъезд|выход|приход|возвращен)/.test(prev.word) : !!g.found && !!(g.found.mask & ((1 << 1) | (1 << 7))))
     if (!own && !inside && changes(head, g)) return `${g.prep ?? ''} ${g.word}`.trim()
-    fine = inside || own || tied || numbered(head, g) || fits(head, g, object, shown.includes(prev!) || (!!seen && !!prev && prev.to === seen.to))
+    // «прочитать harry potter»: название из двух слов латиницей
+    const latin: boolean = fine && !!prev && !g.prep && prev.to === g.from && LATIN.test(prev.word) && LATIN.test(g.word)
+    // «купить пряжу мохер», «сыр маасдам»: сорт сразу за покупкой
+    const sort: boolean = !g.prep && kindOf(head) === 'купля' && !!prev && shown.includes(prev) && prev.to === g.from && !(g.found && (g.found.nouns.some(isAlive) || !(g.found.mask & 1)))
+    fine = inside || own || tied || latin || sort || numbered(head, g) || fits(head, g, object, shown.includes(prev!) || (!!seen && !!prev && prev.to === seen.to))
     if (!fine) {
-      if (!mild(head, g, object, sure) || (wide && !PLACE.test(prepOf(g)))) return `${g.prep ?? ''} ${g.word}`.trim()
+      if (!mild(head, g, object, sure) || (wide && !PLACE.test(prepOf(g)) && !(prepOf(g) === 'р' && object && IMAGE.test(object.name)))) return `${g.prep ?? ''} ${g.word}`.trim()
       fine = true
       more.push(g)
     }
@@ -1971,7 +1978,8 @@ const ABOUT = set('бумага речь учёба')
 function besides(toks: readonly Tok[], ws: readonly string[], from: number, to: number, head = ''): Group[] {
   // «старый лопнул», «мать просила», «шатается»: рассказ, почему
   for (let i = from; i < to; i++) if (CLAUSE.has(ws[i]) || (!toks[i].kind && isStory(ws[i]))) return []
-  const groups = groupsIn(toks, ws, from, to)
+  // «съездить на дачу полить цветы»: «съездить» — действие, а не тема
+  const groups = groupsIn(toks, ws, from, to).filter((g) => g.found || g.prep || !isInfinitive(g.word))
   // «вытяжку, фильтр жёлтый уже»: утверждение, а не ещё один предмет
   const first = groups[0]
   if (from > 0 && first && !first.prep && first.found && first.found.mask & 0b1000001 && (first.adj.length > 0 || groups.length > 1 || toks.slice(first.to, to).some((t) => !t.kind))) return []
@@ -2288,6 +2296,7 @@ function basket(toks: readonly Tok[], ws: readonly string[], start: number): Com
   if (groups.length > 2 && /^(?:список|покупки|продукты)$/.test(ws[groups[0].from]) && groups[0].to - groups[0].from === 1) groups.shift()
   const list: string[] = []
   let things = 0
+  let goods = 0
   for (const [i, g] of groups.entries()) {
     // «2 батона», «творог 2 пачки»: число стоит при своей вещи
     const begin = (x: Group) => (x.prep ? Math.max(x.from - 1, 0) : x.from > start && toks[x.from - 1].kind === 'num' && !toks[x.from].cut ? x.from - 1 : x.from)
@@ -2302,11 +2311,13 @@ function basket(toks: readonly Tok[], ws: readonly string[], start: number): Com
     else if (g.found) {
       if (!g.found.nouns.some((n) => n.classes.some((c) => BASKET.has(c)))) return null
       things++
+      if (g.found.nouns.some((n) => n.classes.some((c) => SHOP.has(c)))) goods++
       list.push(text)
     } else if (list.length && /\d/.test(text)) add()
     else return null
   }
-  if (things < 2 || list.length > 12) return null
+  // «аккредитация, тесты»: без «купить» покупки узнаём по тому, что среди них есть товар
+  if (things < 2 || list.length > 12 || (!start && !goods)) return null
   via.push('купить | список')
   return {
     steps: ['Проверить, чего из списка правда нет дома', 'Дописать то, что ещё кончилось', 'Дойти до магазина или открыть доставку', `Взять по списку: ${list.join(', ')}`, 'Оплатить покупку', 'Разложить всё по местам'],
@@ -2381,7 +2392,9 @@ function withoutVerb(toks: readonly Tok[], ws: readonly string[]): Composed | nu
   const hasTime = toks.some((t) => t.kind === 'time')
   for (const noun of g.found.nouns) {
     const own = USUAL_WORD[noun.name]
-    const usually = own ? [own] : USUAL.filter(([c]) => noun.classes.includes(c)).map(([, v]) => v)
+      const byClass = USUAL.filter(([c]) => noun.classes.includes(c)).map(([, v]) => v)
+    const rare = own || byClass.length || (groups.length < 2 && noun.words.length < 2) ? undefined : ownVerb(noun.name)
+    const usually = own ? [own] : rare ? [rare] : byClass
     // «хлеб», «яйца» одним словом — список покупок, а не готовка
     const usual = way ?? (groups.length === 1 && noun.classes.includes('продукт') ? ['купить', ...usually] : usually)
     for (const v of usual) {
@@ -2416,7 +2429,21 @@ function withoutVerb(toks: readonly Tok[], ws: readonly string[]): Composed | nu
 
 const MEDICAL = /^(?:кров[ьи]|мочи|моча|кала|на|и|в|во|из|для|перед|завтра|сегодня|утром|щитовидки|гормонов|ребенка|ребенку|кота|кошки|собаки)$/
 /** слово, у которого обычное дело не то, что у его класса: «гости в 7» — встретить, «инвентаризация в магазине» — провести */
-const USUAL_WORD: Readonly<Record<string, string>> = { скакалка: 'попрыгать на', батарейки: 'купить', лампочки: 'купить', чехол: 'купить', памперсы: 'купить', подгузники: 'купить', прокладки: 'купить', тампоны: 'купить', 'фильтр для воды': 'купить', 'фильтры для воды': 'купить', салфетки: 'купить', 'влажные салфетки': 'купить', гости: 'встретить', инвентаризация: 'провести', переучет: 'провести', согласие: 'оформить', 'согласие на поездку ребенка': 'оформить', доверенность: 'оформить', цветы: 'купить', ветпаспорт: 'оформить', инвента: 'провести', передержка: 'найти', 'слуховой аппарат': 'подобрать', 'родительский контроль': 'включить', авансовый: 'сдать', 'авансовый отчет': 'сдать', 'капли от клещей': 'капнуть', 'капли от блох': 'капнуть', 'маршрут экскурсии': 'составить', 'согласие на выезд': 'получить', 'согласие на выезд ребенка': 'получить', туалетка: 'купить', фейри: 'купить', газель: 'заказать', грузотакси: 'заказать', плесень: 'убрать', 'черная плесень': 'убрать', 'кредитная история': 'проверить', очки: 'купить', 'план урока': 'составить', др: 'организовать', 'карточка товара': 'сделать' }
+/** «капчу на сайт», «арабская вязь буквы»: слово, которое знает только своя строка исправлений, — её глагол и есть привычный */
+let rowVerbs: Map<string, string> | undefined
+function ownVerb(name: string): string | undefined {
+  if (!rowVerbs) {
+    rowVerbs = new Map()
+    for (const { names, read } of fileHeads(0))
+      for (const line of read().split('\n'))
+        for (const word of line.slice(0, line.indexOf(': ')).split(' + ')[0].split(',')) {
+          const w = plain(word.trim())
+          if (w[0] === '=' && !rowVerbs.has(w.slice(1))) rowVerbs.set(w.slice(1), names[0].name)
+        }
+  }
+  return rowVerbs.get(name)
+}
+const USUAL_WORD: Readonly<Record<string, string>> = { аккредитация: 'сдать', кассация: 'подать', апелляция: 'подать', капча: 'поставить', чекап: 'пройти', патчи: 'наложить', дрон: 'запустить', скетч: 'нарисовать', тариф: 'сменить', скакалка: 'попрыгать на', батарейки: 'купить', лампочки: 'купить', чехол: 'купить', памперсы: 'купить', подгузники: 'купить', прокладки: 'купить', тампоны: 'купить', 'фильтр для воды': 'купить', 'фильтры для воды': 'купить', салфетки: 'купить', 'влажные салфетки': 'купить', гости: 'встретить', инвентаризация: 'провести', переучет: 'провести', согласие: 'оформить', 'согласие на поездку ребенка': 'оформить', доверенность: 'оформить', цветы: 'купить', ветпаспорт: 'оформить', инвента: 'провести', передержка: 'найти', 'слуховой аппарат': 'подобрать', 'родительский контроль': 'включить', авансовый: 'сдать', 'авансовый отчет': 'сдать', 'капли от клещей': 'капнуть', 'капли от блох': 'капнуть', 'маршрут экскурсии': 'составить', 'согласие на выезд': 'получить', 'согласие на выезд ребенка': 'получить', туалетка: 'купить', фейри: 'купить', газель: 'заказать', грузотакси: 'заказать', плесень: 'убрать', 'черная плесень': 'убрать', 'кредитная история': 'проверить', очки: 'купить', 'план урока': 'составить', др: 'организовать', 'карточка товара': 'сделать' }
 const GONE = /^(?:нет|нету|кончил(?:ся|ась|ось|ись)|закончил(?:ся|ась|ось|ись)|заканчива(?:ется|ются)|кончается|кончаются)$/
 const STUDY = set('предмет навык')
 const STUDY_WORK = set('работа_письм задание конспект экзамен наизусть рабдок')

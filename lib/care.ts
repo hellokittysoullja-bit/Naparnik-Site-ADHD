@@ -1,4 +1,4 @@
-import { fromTranslit } from './translit'
+import { fromLayout, fromTranslit } from './translit'
 import { dangerOf } from './ai/guards/input'
 import { onEdge } from './ai/guards/life'
 import { careVariants, mend } from './ai/guards/mend'
@@ -48,7 +48,7 @@ const STEP_BACK = 'Отойди, пожалуйста, туда, где безо
 export function careOf(text: string): Care | null {
   const own = careIn(text)
   if (own) return own
-  const russian = fromTranslit(text)
+  const russian = fromTranslit(text) ?? fromLayout(text)
   return russian ? careIn(russian) : null
 }
 
