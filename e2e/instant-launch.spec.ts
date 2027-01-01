@@ -204,3 +204,23 @@ test('кусок кода исчез вместе с прошлой версие
     expect(await page.evaluate(() => (window as unknown as { same?: number }).same)).toBe(1)
   })
 })
+
+test('полчаса на Доме, а сеть еле дышит: «Разломать на шаг» открывает Фокус, не дожидаясь сервера', async ({ browser, baseURL }) => {
+  const ctx = await browser.newContext({ baseURL: baseURL!, viewport: { width: 390, height: 844 }, locale: 'ru-RU', serviceWorkers: 'block' })
+  const page = await ctx.newPage()
+  await page.clock.install({ time: new Date('2027-01-01T12:00:00') })
+  await page.goto('/app')
+  await page.clock.resume()
+  const go = page.getByRole('link', { name: /Разломать на шаг/ })
+  await expect(go).toBeVisible()
+  await page.waitForLoadState('networkidle') // соседние страницы уже приехали
+  await page.clock.fastForward('30:00')
+  await page.route(/_rsc=/, async (r) => {
+    await new Promise((d) => setTimeout(d, 9000))
+    await r.continue().catch(() => {})
+  })
+  await page.locator('textarea, input').first().fill('помыть посуду')
+  await go.click()
+  await expect(page).toHaveURL(/\/app\/session/, { timeout: 5000 })
+  await ctx.close()
+})
