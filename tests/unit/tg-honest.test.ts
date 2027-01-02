@@ -1,4 +1,7 @@
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import PrivacyPage from '@/app/privacy/page'
 import { handleUpdate, T, type CatReply, type Deps } from '@/lib/tg/bot'
 import { canCall, idleCommands } from '@/lib/tg/ready'
 import { MemoryStore } from '@/lib/tg/store'
@@ -205,5 +208,27 @@ describe('сайт обещает «напишу», только когда ча
     expect(botCalls()).toBe(false)
     withState(undefined)
     expect(botCalls()).toBe(false)
+  })
+})
+
+describe('страница о данных называет то хранилище бота, которое подключено', () => {
+  afterEach(() => vi.unstubAllEnvs())
+  const text = () => renderToStaticMarkup(createElement(PrivacyPage)).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
+
+  it('канал: файл в закрытом канале и очередь напоминаний, Upstash не упомянут', () => {
+    vi.stubEnv('TG_STORE_CHAT_ID', '-1001234567890')
+    expect(text()).toContain('зашифрованный файл в закрытом канале')
+    expect(text()).toContain('очередь напоминаний')
+    expect(text()).not.toContain('Upstash')
+  })
+  it('Upstash: он и назван, даже если номер канала остался', () => {
+    vi.stubEnv('TG_STORE_CHAT_ID', '-1001234567890')
+    vi.stubEnv('KV_REST_API_URL', 'https://kv.test')
+    vi.stubEnv('KV_REST_API_TOKEN', 't')
+    expect(text()).toContain('Upstash Inc.')
+    expect(text()).not.toContain('закрытом канале')
+  })
+  it('ничего не подключено: хранить негде, и страница этого не обещает', () => {
+    expect(text()).not.toMatch(/закрытом канале|Upstash|очеред/)
   })
 })

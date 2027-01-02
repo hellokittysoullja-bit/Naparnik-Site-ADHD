@@ -392,17 +392,21 @@ describe('две недели жизни', () => {
         const s = any()
         const work = w.ring(s, b).then(() => true, () => false)
         if (rand() < 0.05) void w.kill(s, rand() * 5 * SEC)
-        if (await run(Promise.race([work, s.death]))) return
+        if (await run(Promise.race([work, s.death]))) return void (b.k === 'round' && rounds.push(Date.now()))
         await vi.advanceTimersByTimeAsync(MIN)
       }
     }
     const talks: Promise<unknown>[] = []
     const vanished: Bell[] = []
+    /** когда обход дошёл и закончился */
+    const rounds: number[] = []
     let silent = 0
+    /** разговоры, которые ещё идут: они вот-вот заведут письма, и время тогда нельзя прокручивать далеко вперёд */
+    let open = 0
     const end = T0 + 14 * DAY
     let nextTalk = T0 + MIN
     while (Date.now() < end) {
-      const at = Math.min(nextTalk, end, ...w.clock.letters.map((l) => l.at))
+      const at = Math.min(nextTalk, end, open ? Date.now() + 5 * SEC : Infinity, ...w.clock.letters.map((l) => l.at))
       await vi.advanceTimersByTimeAsync(Math.max(0, at - Date.now()))
       for (const b of w.clock.take()) {
         // письмо пропало совсем (сама очередь такого не делает): подберёт обход
@@ -418,7 +422,8 @@ describe('две недели жизни', () => {
         const hour = new Date(Date.now() + 3 * HOUR).getUTCHours()
         if (hour >= 8 && hour < 23 && Date.now() < end - 11 * DAY + 8 * DAY * rand()) {
           const s = any()
-          const one = (rand() < 0.2 ? cancel : ask)(s, 1 + Math.floor(rand() * 8))
+          open++
+          const one = (rand() < 0.2 ? cancel : ask)(s, 1 + Math.floor(rand() * 8)).finally(() => open--)
           if (rand() < 0.01) void w.kill(s, rand() * 3 * SEC)
           talks.push(one)
           if (rand() < 0.7) await run(one)
@@ -434,10 +439,11 @@ describe('две недели жизни', () => {
       const got = w.came.filter((m) => m.chat === p.chat && m.text.includes(`«${step}»`) && m.at >= p.at - MIN && /договорились|обещал|просил|на месте|напоминаю/i.test(m.text))
       // написал и умер, не успев отметить: придёт ещё раз. Других причин для двух сообщений нет
       const halfway = got.length > 1 && got.slice(0, -1).every((m) => w.deaths.some((t) => t >= m.at && t - m.at < 6 * SEC))
-      // две беды сразу. Письмо с обещанием пропало, и сервер умер, не успев записать его в память, или пропал и ближайший обход
+      // две беды сразу. Письмо с обещанием пропало, и сервер умер, не успев записать его в память, или следом пропали и обходы:
+      // напоминает первый, который дошёл
       const noLetter = vanished.some((b) => b.k === 'ring' && b.c === p.chat && b.at === p.at)
       if (noLetter && !got.length && w.deaths.some((t) => t >= p.made && t - p.made < MIN)) continue
-      if (noLetter && got.length === 1 && vanished.some((b) => b.k === 'round' && b.at > p.at && b.at < got[0].at)) continue
+      if (noLetter && got.length === 1 && !rounds.some((t) => t > p.at && t < got[0].at)) continue
       if (halfway) twice++
       else if (got.length !== 1) problems.push(`«${step}» пришло ${got.length} раз`)
       else if (got[0].at - p.at > 20 * MIN) problems.push(`«${step}» опоздало на ${Math.round((got[0].at - p.at) / MIN)} минут`)

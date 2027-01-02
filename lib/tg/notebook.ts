@@ -142,7 +142,9 @@ function prune(p: Page, now: number) {
       keep(marks, ([, at]) => now - at < 2 * CLAIM)
       row.marks = some(marks)
     }
-    if (row.u.history?.some((h) => now - h.at >= HISTORY_TTL_MS)) row.u = withHistory(row.u, now)
+    // с запасом: следующая запись может быть только через час с лишним, а разговор обещано хранить не дольше суток
+    const next = now + 2 * HOUR
+    if (row.u.history?.some((h) => next - h.at >= HISTORY_TTL_MS)) row.u = withHistory(row.u, next)
   }
   keep(p.devices, ([chat, at]) => now - at <= (chat ? USER_TTL_S * SECOND : HOUR))
   keep(p.links, (l) => l.until > now)

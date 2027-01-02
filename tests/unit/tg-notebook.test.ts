@@ -338,7 +338,8 @@ describe('с каналом что-то случилось', () => {
     await book.saveUser(person(1, { history: [{ who: 'user', text: 'мне грустно', at: Date.now() }] }))
     await book.saveUser(person(2, { task: 'Отчёт' }))
     await run(book.flush())
-    await settle(DAY + MIN)
+    // обещано «не дольше суток», а следующая запись может быть и через час с лишним: убираем заранее
+    await settle(DAY - 100 * MIN)
     await book.saveUser(person(3))
     await run(book.flush())
     expect(pageOf(tg).users[1].u.history).toBeUndefined()
