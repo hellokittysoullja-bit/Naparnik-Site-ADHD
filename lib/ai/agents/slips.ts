@@ -1,4 +1,4 @@
-import { lemmas } from './russian-words'
+import { isForm } from './russian-words'
 
 /**
  * Описки (01.01). «Нйти иголку», «писаь в скайп», «помыть галаву», «убрацца в комноте»: у редкого дела одна не та буква отнимала план — поиск готовых
@@ -61,7 +61,7 @@ let inBase = (w: string): boolean => w === ''
 export function wordsOf(known: (w: string) => boolean): void {
   inBase = known
 }
-const isWord = (w: string) => lemmas(w).size > 0 || inBase(w)
+const isWord = (w: string) => inBase(w) || isForm(w)
 /** с чего чаще всего начинают дело: «купмть» — купить, а не купать */
 const OFTEN = new Set(
   `купить сделать найти помыть приготовить написать позвонить сходить съездить записаться выучить прочитать убрать убраться разобрать постирать погладить
@@ -163,7 +163,7 @@ const unmasked = (text: string): string =>
     if ((word.match(/[а-яё]/giu)?.length ?? 0) < 2 || (word.match(/\*/g)?.length ?? 0) > 2) return word
     let all = ['']
     for (const c of word.toLowerCase().replace(/ё/g, 'е')) all = all.flatMap((s) => [...(LETTER[c] ?? c)].map((x) => s + x)).slice(0, 1200)
-    return all.find((v) => OFTEN.has(v)) ?? all.find((v) => inBase(v)) ?? all.find((v) => lemmas(v).size > 0) ?? word
+    return all.find((v) => OFTEN.has(v)) ?? all.find((v) => inBase(v)) ?? all.find(isForm) ?? word
   })
 
 /** приставка, которую оторвали от слова: «за писаться к врачу», «по мыть посуду». Предлог с неопределённой формой в русском не стоит никогда */

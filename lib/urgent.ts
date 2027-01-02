@@ -2,6 +2,7 @@ import { careVariants } from './ai/guards/mend'
 import { once, rule, word } from './ai/guards/rule'
 import { isTopic, reader, real, role, sentences, type Frame } from './ai/guards/said'
 import { startsWithVerb } from './infinitive'
+import { recall } from './quick'
 
 /**
  * Случилось, а не задумано (29.12, №51, 164): «укусила собака», «разбил градусник», «кот отравился», «опаздываю на поезд».
@@ -1491,7 +1492,7 @@ const rules = once(() => ({
 /** «завёл бы крысу», «отключил бы интернет», «перевёл бы зарплату» — хочет сделать, а не случилось */
 const WISH = /(?<=^|\s)\p{L}+л(?:а|о|и)?(?:с[яь])?\s+бы?(?=\s|$)/gu
 /** что случилось — ключ ситуации; дело, тема или незнакомое — null */
-export function urgentIn(task: string): UrgentKey | null {
+export const urgentIn: (task: string) => UrgentKey | null = recall((task) => {
   const { cases, filler, address, helps } = rules()
   // «купить мазь от ожогов», «позвонить маме, она упала» — дело, а не то, что случилось: у него считается только строка `deal`
   const verb = startsWithVerb(task)
@@ -1515,7 +1516,7 @@ export function urgentIn(task: string): UrgentKey | null {
     }
   }
   return null
-}
+})
 
 export type UrgentPlan = {
   key: UrgentKey

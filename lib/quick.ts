@@ -258,3 +258,18 @@ export class Quick {
 export const lazy = (source: string, flags = ''): RegExp => new Quick(source, flags) as unknown as RegExp
 /** то же правило, записанное обычным выражением: «lazyOf(/…/iu)» */
 export const lazyOf = (re: RegExp): RegExp => lazy(re.source, re.flags)
+
+/**
+ * Ответ о том же тексте — из памяти. Одну фразу база читает несколько раз подряд: обычными словами, словами живых фраз, по частям, — а время
+ * и срочное в ней от этого не меняются (02.01). Только для того, что зависит от одного текста и чего никто потом не правит
+ */
+export function recall<T>(read: (text: string) => T): (text: string) => T {
+  const known = new Map<string, T>()
+  return (text) => {
+    if (known.has(text)) return known.get(text)!
+    const said = read(text)
+    if (known.size > 99) known.clear()
+    known.set(text, said)
+    return said
+  }
+}

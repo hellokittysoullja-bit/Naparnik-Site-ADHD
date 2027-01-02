@@ -43,6 +43,18 @@ describe('чего исправитель не трогает', () => {
     for (const t of ['отдать на печать', 'спрятать под кровать', 'выйти в сеть', 'лечь на кровать', 'накопить на мечту']) expect(sewn(t)).toBe(t)
     expect(sewn('за писаться к врачу')).toBe('записаться к врачу')
   })
+  // 02.01: на «убрать вазовский восьмиклапанник» перебор написаний занимал 45 мс — на телефоне это четверть секунды
+  it('незнакомое слово перебирается быстро (на стенде около 20 мс)', () => {
+    knownPlan('помыть посуду')
+    const syllables = 'вас кой зо ми кла пан ник гу бо ка бле спи дер ябл дро шел пра гон стру ку фен дил'.split(' ')
+    let n = 5
+    const next = () => syllables[(n = (n * 7 + 3) % 1009) % syllables.length]
+    const said = Array.from({ length: 40 }, () => `убрать ${next()}${next()}${next()}${next()}`)
+    respelled(said[0])
+    const from = performance.now()
+    for (const t of said) respelled(t)
+    expect((performance.now() - from) / said.length).toBeLessThan(200)
+  })
   it('слово в тысячу букв не вешает базу', () => {
     const from = performance.now()
     respelled('ахах'.repeat(450))

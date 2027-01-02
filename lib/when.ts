@@ -1,4 +1,4 @@
-import { Quick } from './quick'
+import { Quick, recall } from './quick'
 import { isNight, nextDay, plusDays, wallKey, wallOf } from './plan-when'
 
 /**
@@ -416,7 +416,7 @@ let atoms: [Quick, (m: RegExpMatchArray) => Found | null][] | undefined
 const low = (t: string) => t.toLowerCase().replace(/ё/g, 'е')
 
 /** Всё про время в тексте, по порядку */
-export function timeIn(text: string): TimePiece[] {
+export const timeIn: (text: string) => readonly TimePiece[] = recall((text) => {
   atoms ??= WORDS.map(([re, read]) => [new Quick(`(?:${re})${EDGE}`, 'uy'), read])
   const t = low(text)
   const live = atoms.filter(([re]) => re.may(t))
@@ -433,7 +433,7 @@ export function timeIn(text: string): TimePiece[] {
     }
   }
   return out
-}
+})
 
 /** Соседние куски — одно «когда»: «завтра, в 10», «в пятницу вечером», «завтра и послезавтра» */
 export function runsIn(text: string): { from: number; to: number; pieces: TimePiece[] }[] {
@@ -599,7 +599,7 @@ export function onlyTime(text: string): boolean {
   const pieces = timeIn(text)
   if (!pieces.length) return false
   let rest = text
-  for (const p of pieces.reverse()) rest = `${rest.slice(0, p.from)} ${rest.slice(p.to)}`
+  for (const p of [...pieces].reverse()) rest = `${rest.slice(0, p.from)} ${rest.slice(p.to)}`
   return (rest.replace(FILL, ' ').match(/[\p{L}\d]/gu)?.length ?? 0) < 2
 }
 
@@ -644,7 +644,7 @@ export function planDate(when: string | undefined, now = new Date(), said?: stri
 export function whenToday(startTime?: string): string {
   let t = startTime ?? ''
   // «через час» было сказано вчера или утром: сейчас это уже неправда
-  for (const p of timeIn(t).reverse()) if (isDay(p.found)) t = `${t.slice(0, p.from)} ${t.slice(p.to)}`
+  for (const p of [...timeIn(t)].reverse()) if (isDay(p.found)) t = `${t.slice(0, p.from)} ${t.slice(p.to)}`
   t = t.replace(/^[\s,]+|[\s,]+$/g, '').replace(/\s+/g, ' ')
   if (!t) return ''
   return /^\d/.test(t) ? ` в ${t}` : ` ${t.charAt(0).toLowerCase()}${t.slice(1)}`

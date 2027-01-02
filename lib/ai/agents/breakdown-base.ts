@@ -72,7 +72,7 @@ function planOf(deal: number): Ready {
 }
 const SHELF = baseShelf(planOf)
 const READY = matcherOn<Ready>(SHELF, { understand: true })
-const inBase = (w: string) => SHELF.has(w) || inFrames(w) || widely(() => inFrames(w))
+const inBase = (w: string) => SHELF.has(w) || inFrames(w)
 wordsOf(inBase)
 /** «расстались с парнем», «развелась»: уже случилось — это горе, а не дело «расстаться» (01.01) */
 const GRIEF = /(?:^|\s)(?:расстал|развел)(?:ся|ась|ись)(?=\s|$|[.,!])/iu

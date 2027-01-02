@@ -18,7 +18,7 @@ vi.mock('@/lib/quick', async (original) => {
 })
 import { answerWithoutModel } from '@/lib/ai/agents/breakdown-base'
 import { talkReply } from '@/lib/brain/answer'
-import { lazy, needs, shorter } from '@/lib/quick'
+import { lazy, needs, recall, shorter } from '@/lib/quick'
 import { remindIn } from '@/lib/remind-ask'
 import { GOLDEN } from '../fixtures/breakdown-golden'
 import { TROUBLE } from '../fixtures/trouble'
@@ -85,6 +85,16 @@ describe('быстрые выражения отвечают так же, как
     expect(needs('(кот)\\1')).toEqual(['кот'])
     expect(needs('\\u043a')).toBeNull()
     expect(needs('кот|.')).toBeNull()
+  })
+
+  it('об одном и том же тексте не думаем дважды, а забыли — думаем заново', () => {
+    const asked: string[] = []
+    const size = recall((t) => (asked.push(t), t.length || null))
+    expect([size('кот'), size(''), size('кот'), size('')]).toEqual([3, null, 3, null])
+    expect(asked).toEqual(['кот', ''])
+    for (let i = 0; i < 300; i++) expect(size('а'.repeat(i + 4))).toBe(i + 4)
+    expect(size('кот')).toBe(3)
+    expect(asked.filter((t) => t === 'кот')).toHaveLength(2)
   })
 
   it('короткий набор букв: только целиком \\p{L} и \\p{N}', () => {

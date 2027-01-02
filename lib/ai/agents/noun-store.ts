@@ -138,6 +138,43 @@ export function startsWith(w: string, wide: boolean): readonly Start[] {
   return out
 }
 
+/** основа → как склоняются предметы из одного этого слова; −1 — никак */
+const alone = new Map<number, ReadonlyMap<string, readonly number[]>>()
+function aloneOn(key: number): ReadonlyMap<string, readonly number[]> {
+  const was = alone.get(key)
+  if (was) return was
+  const out = new Map<string, readonly number[]>()
+  for (const [stem, rows] of shelf(key) ?? []) {
+    const kinds = new Set<number>()
+    for (const at of rows) {
+      const [pack, from] = packOf(at)
+      let to = from + stem.length
+      let kind = -1
+      if (pack.charCodeAt(to) === 126) {
+        const start = ++to
+        while (!isEnd(pack.charCodeAt(to))) to++
+        kind = parseInt(pack.slice(start, to), 36)
+      }
+      // дальше пробел — предмет из нескольких слов
+      if (pack.charCodeAt(to) === 58) kinds.add(kind)
+    }
+    if (kinds.size) out.set(stem, [...kinds])
+  }
+  alone.set(key, out)
+  return out
+}
+/** Есть ли предмет из одного этого слова, хоть среди слов живых фраз. То же, что найти его через startsWith, но сами предметы не раскрываются:
+ *  у слова с опиской так перебирают тысячу написаний, и почти все — не слова (02.01) */
+export function isNoun(w: string): boolean {
+  const on = (key: number, stem: string) => {
+    for (const kind of aloneOn(key).get(stem) ?? []) if (kind < 0 ? stem === w : tail(kind).masks.has(w.slice(stem.length))) return true
+    return false
+  }
+  const a = w.charCodeAt(0)
+  for (let cut = w.length; cut > 1; cut--) if (on(a * 65536 + w.charCodeAt(1), w.slice(0, cut))) return true
+  return (w !== '' && on(a * 65536, w[0])) || on(0, '')
+}
+
 /** все предметы на эту букву, чья основа подходит, — в порядке словаря: для слова с ошибкой */
 export function nounsOn(letter: string, wide: boolean, fits: (stem: string) => boolean): Noun[] {
   const found: number[][] = []

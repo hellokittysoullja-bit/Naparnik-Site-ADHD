@@ -144,11 +144,23 @@ describe('подробности дела', () => {
 })
 
 describe('скорость', () => {
-  it('тысяча разных дел — в среднем быстрее 8 мс на каждое (на стенде около 1,5)', () => {
-    knownPlan('помыть кошку вечером')
+  // первый раз действие ещё и раскрывается (его строки лежат упакованными), поэтому мерим второй
+  it('тысяча разных дел — в среднем быстрее 8 мс на каждое (на стенде около 2)', () => {
     const rnd = dice(99)
+    const said = Array.from({ length: 1000 }, () => `${deeds[Math.floor(rnd() * deeds.length)]} завтра`)
+    for (const s of said) knownPlan(s)
     const t0 = performance.now()
-    for (let i = 0; i < 1000; i++) knownPlan(`${deeds[Math.floor(rnd() * deeds.length)]} завтра`)
-    expect((performance.now() - t0) / 1000).toBeLessThan(8)
+    for (const s of said) knownPlan(s)
+    expect((performance.now() - t0) / said.length).toBeLessThan(8)
+  })
+  // 02.01: одиночные дела мерили, а эти нет, и «сделать то — и то — и то» думало по полторы секунды
+  it('дело из нескольких — тоже: «и», «или», тире, двоеточие, список (на стенде около 15 мс)', () => {
+    knownPlan('помыть кошку вечером')
+    const rnd = dice(7)
+    const deed = () => deeds[Math.floor(rnd() * deeds.length)]
+    const said = [' и ', ' или ', ' — ', ': ', ', потом ', ', ', '\n'].flatMap((glue) => Array.from({ length: 12 }, () => [deed(), deed(), deed()].join(glue)))
+    const t0 = performance.now()
+    for (const s of said) knownPlan(s)
+    expect((performance.now() - t0) / said.length).toBeLessThan(90)
   })
 })

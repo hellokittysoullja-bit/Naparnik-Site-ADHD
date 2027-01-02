@@ -13,7 +13,7 @@ export type Flat = { words: ReadonlySet<string>; classes: ReadonlySet<string> }
 export type Sel = Flat & { wide: readonly Flat[]; not: ReadonlySet<string>; less: readonly Flat[]; stems: readonly string[]; any?: '*' | '-' | 'both' | '?' }
 /** near — строка годится, только если рядом стоит такое слово: «=уши + @питомец», «=бельё + из =стиралка»; preps — с каким предлогом */
 export type Row = Sel & { near?: Sel & { preps: Set<string> | null }; steps?: string; go?: string; who: string; head: string }
-export type Block = { head: string; read: () => string; rows?: Row[] }
+export type Block = { at: number; head: string; read: () => string; rows?: Row[]; verbs?: readonly string[] }
 /** одно написание действия: слова, предлоги, которыми оно управляет предметом (пусто — без предлога), рамки */
 /** fix — строка из файла исправлений (plans/fix.txt): планы там для отдельных предметов, главным блоком глагола она не бывает */
 export type Act = { words: string[]; preps: readonly string[]; block: Block; both: boolean; rank?: number; fix?: true }
@@ -35,16 +35,21 @@ const namesAt = (at: number): Names =>
 /** «отзвониться» — это «позвонить»: те же рамки под другим словом. Порядок строк важен: строка видит только то, что записано выше */
 type Same = { line: number; name: string; base: string }
 let sames: Map<string, Same[]> | undefined
+/** те же строки с другого конца: какие действия записаны «тем же», что это */
+let based: Map<string, Same[]> | undefined
 function sameActs(first: string): readonly Same[] {
   if (!sames) {
     sames = new Map()
+    based = new Map()
     SAME_ACTS.split('\n').forEach((text, line) => {
       const colon = text.indexOf(': ')
       if (colon < 0) return
       const base = plain(text.slice(0, colon))
       for (const name of text.slice(colon + 2).split(',').map((x) => plain(x).trim())) {
         const key = name.split(' ')[0]
-        sames!.set(key, [...(sames!.get(key) ?? []), { line, name, base }])
+        const same = { line, name, base }
+        sames!.set(key, [...(sames!.get(key) ?? []), same])
+        based!.set(base, [...(based!.get(base) ?? []), same])
       }
     })
   }
@@ -65,7 +70,7 @@ export class Acts {
   }
   private block(at: number): Block {
     let b = this.blocks.get(at)
-    if (!b) this.blocks.set(at, (b = { head: namesAt(at)[0].name, read: () => rowsAt(at) }))
+    if (!b) this.blocks.set(at, (b = { at, head: namesAt(at)[0].name, read: () => rowsAt(at) }))
     return b
   }
   /** как записано в рамках, без строк «то же самое» */
@@ -113,12 +118,21 @@ export class Acts {
     sameActs('')
     return [...new Set([...[...by].filter(([, list]) => this.wide || list[0] < last).map(([w]) => w), ...sames!.keys()])]
   }
-  /** первые слова всех действий, у которых эти рамки: «помыть», «вымыть» */
-  verbsOf(block: Block): string[] {
-    return this.keys().filter((w) => this.holds(w, block))
-  }
-  private holds(first: string, block: Block): boolean {
-    return !!this.get(first)?.some((a) => a.block === block)
+  /** Первые слова всех действий, у которых эти рамки: «помыть», «вымыть». Идём от самих рамок: заголовок и «то же самое» к нему. Искать их
+   *  среди всех глаголов — значит развернуть весь словарь: «сделать то — и то — и то» думало по секунде (02.01) */
+  verbsOf(block: Block): readonly string[] {
+    if (block.verbs) return block.verbs
+    sameActs('')
+    // с какой строки «то же самое» действие знает эти рамки: строка видит только то, что выше неё
+    const since = new Map(namesAt(block.at).map((n) => [n.name, -1]))
+    const next = [...since.keys()]
+    for (const name of next)
+      for (const s of based!.get(name) ?? [])
+        if (s.line > since.get(name)! && s.line < (since.get(s.name) ?? Infinity)) {
+          since.set(s.name, s.line)
+          next.push(s.name)
+        }
+    return (block.verbs = [...new Set([...since.keys()].map((n) => n.split(' ')[0]))])
   }
   /** блоки исправлений */
   fixes(): Block[] {
@@ -153,6 +167,20 @@ function formRows() {
       list.push({ verb, stem, tails: `,${row.slice(b + 1)},` })
     }
   return (rows = { list, live: VERB_FORMS_PACK.split(';').length, by })
+}
+/** есть ли такое действие или форма глагола хоть в одном из заходов */
+export const isAct = (first: string): boolean => frameIndex().by.has(first) || sameActs(first).length > 0
+export function isVerbForm(form: string): boolean {
+  const { list, live, by } = formRows()
+  const known = TO_CAT.test(form) ? live : list.length
+  for (let cut = form.length; cut >= 0; cut--)
+    for (const n of by.get(form.slice(0, cut)) ?? []) {
+      if (n >= known) continue
+      const { tails } = list[n]
+      const end = `${form.slice(cut)},`
+      if (tails.includes(`,${end}`) || tails.includes(`,!${end}`)) return true
+    }
+  return false
 }
 /** «помой», «помою», «помыл» → «помыть»; weak — форма, которая бывает и другим словом */
 export class VerbForms {

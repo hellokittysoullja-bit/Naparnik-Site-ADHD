@@ -1,11 +1,11 @@
 import { KINDS_LIVE } from './frames-live'
-import { Acts, VerbForms, type Act, type Block, type Flat, type Row, type Sel } from './act-store'
+import { Acts, isAct, isVerbForm, VerbForms, type Act, type Block, type Flat, type Row, type Sel } from './act-store'
 import { DETAILS_NEW, KINDS_NEW } from './frames-new'
 import { FRAME_BANS } from './frame-bans'
 import { CHANGES, DETAILS, KINDS, PLAIN_ADJ, SHIFT_ADJ } from './frame-details'
 import { GROUPS } from './frame-groups'
 import { isFiller } from './breakdown-match'
-import { ALL, formOf, maskOf, nounsOn, plain, startsWith, type Noun } from './noun-store'
+import { ALL, formOf, isNoun, maskOf, nounsOn, plain, startsWith, type Noun } from './noun-store'
 import { NOUN_CLASSES } from './nouns-pack'
 import { bareQuestion, questionPlan } from './questions'
 import { lemmas } from './russian-words'
@@ -2390,8 +2390,8 @@ export function bareAction(task: string): string[] | null {
   return [...new Set(names)]
 }
 
-/** знают ли рамки такое слово: действие или предмет; в словаре русских слов его может и не быть («выгулять», «посудомойка») */
-export const inFrames = (w: string): boolean => actions().byWord.has(w) || actions().forms.has(w) || nounAt([w], 0) !== null
+/** знают ли рамки такое слово хоть в одном заходе: действие или предмет; в словаре русских слов его может и не быть («выгулять», «посудомойка») */
+export const inFrames = (w: string): boolean => isAct(w) || isVerbForm(w) || isNoun(w)
 export const INSIDE = {
   /** «мытьё», «стирка»: слово само называет действие */
   namesAct: (w: string) => w in NOUN_ACTS,
