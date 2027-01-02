@@ -229,7 +229,7 @@ function planSaid(raw: string): KnownPlan | null {
   // «черчение доделать чертёж гайки», «на рынок за творогом», «солянку сборную забацать»: сказано не по порядку (rephrase.ts)
   // «связать внуку носочки», «сварить супчик»: ласковое слово вместо обычного (small-words.ts)
   const small = grown(raw, inBase)
-  for (const t of [...rephrased(raw), ...(small ? [small, ...rephrased(small)] : [])])
+  for (const t of widely(() => [...rephrased(raw), ...(small ? [small, ...rephrased(small)] : [])]))
     for (const v of [t, ...otherVerbs(t)]) {
       const other = askWhat(v) ? null : twice(v)
       if (other && !other.loose && !other.typo) return { ...other, title: ownWords(raw) }
@@ -421,7 +421,7 @@ export function withoutModel(input: BreakInput): BreakdownResult {
   const p = makesSense(task) ? simplePlan(task) : null
   if (!p) return { kind: 'unclear' }
   // у глагола есть свои шаги со словами человека («Получить выигрыш и проверить на месте») — они лучше общих для вида дела
-  const { steps, minutes } = (p.plain && (partPlan(task) ?? verbOwn(task))) || p
+  const { steps, minutes } = (p.plain && (partPlan(task) ?? verbOwn(saidAs(task)))) || p
   return { kind: 'steps', steps, minutes, source: 'simple', title: ownWords(input.task) }
 }
 
