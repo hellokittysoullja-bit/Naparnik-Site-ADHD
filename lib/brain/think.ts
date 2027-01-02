@@ -23,12 +23,12 @@ import { choose, cityMove, guessNumber, linkWord, riddle, solved } from './play'
 import { praise } from './praise'
 import { guessed, halfHeard } from './guess'
 import { heard, type Heard } from './heard'
-import { isPast, startsWithVerb } from '@/lib/infinitive'
+import { isInfinitive, isPast, startsWithVerb } from '@/lib/infinitive'
 import { dealsReply, placeOf, reply, startCard, TOGETHER, stepAt, stepWords, takeCard, takeDeal, takeFact, themeReply } from './reply'
 import { deedOf, dunno, inside as insideDeed, onAdvice } from './inside'
 import { idleThing } from './situation'
 import { bye, greet, hello, scrap, thanks, welcome, luckFor, night, sleeps } from './small'
-import { cap, plain, small, words } from './text'
+import { cap, gist, plain, small, words } from './text'
 import { fresh, search, shelfOfAll, sift, themeOf, type Talk, type Thread } from './thread'
 import { sums } from './sums'
 import type { Ask, Reply } from './types'
@@ -229,6 +229,26 @@ const BY_TIME = /(?<!\p{L})(?:завтра|сегодня|через|после�
 /** «не могу сесть за …», «никак не возьмусь за …», «не могу заставить себя …» */
 const TO_WRITE = /^.*?(?<!\p{L})(?:начать|начну|сесть\s+за|взяться\s+за|засесть\s+за|приступить\s+к)\s+(?=(?:письм|сообщени|отзыв|пост(?!\p{L}{3})|стать|текст|резюме|эссе|сочинени|рассказ|сценари))/u
 const STUCK_ON = /(?<!\p{L})(?:не\s+могу|никак\s+не)\s+(?:никак\s+|себя\s+)?(?:сесть|взяться|возьмусь|начать|начну|приступить|приступлю|заставить(?:\s+себя)?|засесть|сяду)(?!\p{L})\s+\p{L}/u
+/** дело, названное после «не могу начать» */
+function stuckOn(k: Talk): Deal | undefined {
+  const named = k.deals().filter((d) => d.from !== 'general')
+  if (named.length === 1) return named[0]
+  // «не могу начать письмо клиенту»: письмо пишут
+  const paper = named.length ? k.p : k.p.replace(TO_WRITE, 'написать ')
+  return paper !== k.p ? dealsIn(paper)[0] : undefined
+}
+/** «открыть файл», «достать тетрадь» — первый шаг того же дела, а не другое дело */
+const A_STEP = /^(?:открыть|включить|достать|взять|найти|встать|подойти|вылезти|выйти|лечь)(?!\p{L})/u
+/** названо другое дело, а не то же самое или его кусок: «не могу начать мыть» у посуды, «взяться за уборку» у «Убраться дома» — о том же */
+function isOther(named: Deal, now: Deal | null): boolean {
+  const title = plain(named.title)
+  const things = gist(words(title).filter((w) => !isInfinitive(w)).join(' '))
+  if (!things.length || A_STEP.test(title)) return false
+  if (!now) return true
+  const here = new Set(gist([now.title, ...now.steps.map((s) => s.text)].join(' ')))
+  const first = new Set(gist(now.steps[0]?.text ?? ''))
+  return !things.some((g) => here.has(g)) && gist(named.steps[0]?.text ?? '').filter((g) => first.has(g)).length < 2
+}
 const WHY_FIRST = /^(?:(?:а|и|ну|вот|кот\p{L}*)\s+)*(?:почему|зачем|отчего)(?!\p{L})/u
 /** так называют новое дело посреди другого */
 const NEW_DEAL = /(?<!\p{L})(?:ещ[её]|надо|нужно|пора|стоп|забыл\p{L}*|сначала|вообще|лучше|теперь|давай|потом|должен|должна|придется|хочу|разбей|раздроби|разломай|помоги|а\s+если\s+я)(?!\p{L})|^(?:(?:а|и|ну|так|ладно)\s+)*\p{L}{3,}(?:ть|ти|чь)(?:ся)?(?!\p{L})/u
@@ -544,6 +564,13 @@ function answer(k: Talk, bot: boolean | 'here'): Reply {
   }
   const back = talkBack(k)
   if (back) return back
+  // «не могу начать писать отчёт» посреди посуды или совета: названо другое дело. Берёмся за него, прежнее ждёт
+  const turn = (t.deal || t.card) && STUCK_ON.test(p) ? stuckOn(k) : undefined
+  if (turn && isOther(turn, t.deal)) {
+    const had = t.deal
+    const got = takeDeal(k, turn)
+    return had ? { ...got, text: `${got.text} А «${small(had.title)}» я придержу.` } : got
+  }
   const lies = pickUp(k)
   if (lies) return lies
   const more = follow(k) ?? whyHere(k)
@@ -650,12 +677,8 @@ function answer(k: Talk, bot: boolean | 'here'): Reply {
   if (clean && (words(p).length <= 3 || (words(p).length <= 6 && (/!\s*$/u.test(said) || /(?<!\p{L})(?:взяли|приняли)\s+на\s+работу/u.test(p))))) return well
   // «не могу сесть за отчёт», «никак не начну уборку»: дело названо, нужен первый шаг, а не совет о похожем вечере
   if (!word && !t.deal && STUCK_ON.test(p)) {
-    const stuck = k.deals().filter((d) => d.from !== 'general')
-    if (stuck.length === 1) return takeDeal(k, stuck[0])
-    // «не могу начать письмо клиенту»: письмо пишут
-    const paper = stuck.length ? p : p.replace(TO_WRITE, 'написать ')
-    const write = paper !== p ? dealsIn(paper)[0] : undefined
-    if (write) return takeDeal(k, write)
+    const stuck = stuckOn(k)
+    if (stuck) return takeDeal(k, stuck)
   }
   // «чай или кофе»: просят выбрать, а не рассказать про кофе
   const fork = !word && !t.deal && EITHER.test(p) && !ABOUT_LIFE.test(p) ? choose(said, k.luck) : null
