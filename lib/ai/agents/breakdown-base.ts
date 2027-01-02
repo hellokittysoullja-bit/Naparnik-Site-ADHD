@@ -212,7 +212,9 @@ function inTurn(said: string): KnownPlan | null {
 }
 function planSaid(raw: string): KnownPlan | null {
   const one = planOnce(raw)
-  if (one && !one.loose && !one.kind) return one
+  // «собраться на ужин»: на вид «когда», а на деле «куда» — тогда решает чтение, где «ужин» остался предметом
+  const where = /(?:^|\s)(?:на|в|во|к|ко|до)\s/iu.test(raw) && headsFor(raw)
+  if (one && !one.loose && !one.kind && !where) return one
   // «переехать в Краснодар»: строка «куда угодно» есть всегда, а строка про город — только среди живых слов
   const two = askWhat(raw) && !headsFor(raw) ? null : widely(() => planOnce(raw))
   // «спросить номер»: строка про сам предмет точнее строки про весь его род
@@ -237,7 +239,9 @@ function planSaid(raw: string): KnownPlan | null {
 /** план этих слов; нашёлся только общий («связаться с кем угодно») — фраза читается ещё раз, со словами из живых фраз */
 function twice(task: string): KnownPlan | null {
   const near = planOnce(task)
-  return near && !near.loose ? near : (widely(() => planOnce(task)) ?? near)
+  if (near && !near.loose) return near
+  const wide = widely(() => planOnce(task))
+  return wide && !wide.loose ? wide : (near ?? wide)
 }
 const ON_SALE = /(^|\s)по акци(?:и|ям)(?=\s|$)/giu
 function planOnce(said: string): KnownPlan | null {
@@ -424,6 +428,8 @@ export function withoutModel(input: BreakInput): BreakdownResult {
 /** «окучить гектар картохи» — план про «окучить»-то с чем-то знакомым: начало фразы база знает, а целиком её — нет (rephrase.ts) */
 export function partPlan(task: string): { steps: string[]; minutes: number[] | undefined; of: string } | null {
   for (const t of shorter(saidAs(task))) {
+    // «учиться» — сесть за уроки, а «учиться мастерству», «заниматься доставкой» — совсем другое
+    if (/^(?:учиться|заниматься)$/iu.test(t)) continue
     const part = askWhat(t) ? null : planSaid(t)
     if (part && !part.loose && !part.typo && !careOf(part.title)) return { steps: [...part.steps], minutes: part.minutes as number[] | undefined, of: t }
   }

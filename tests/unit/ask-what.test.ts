@@ -46,6 +46,17 @@ describe('действие без предмета: кот спрашивает,
   it('дело целиком, уже сделанное, чувство и чужое слово — не вопрос', () => {
     for (const t of ['помыть посуду', 'купить хлеб', 'купил', 'помыла', 'помыть кракозябру', 'постирать', 'поспать', 'устал', 'не хочу жить', 'мытьё', 'посуда', 'созвониться', '', 'дело']) expect(q(t), t).toBeNull()
   })
+  it('«научиться играть», «пойти поговорить»: одни действия — просим договорить, а ответ встаёт к ним (02.01)', () => {
+    for (const task of ['научиться играть', 'пойти поговорить', 'надо попробовать сделать', 'ограничивать']) {
+      const r = answerWithoutModel({ task })
+      expect(r, task).toMatchObject({ kind: 'unclear', question: expect.stringContaining('пару слов') })
+    }
+    const half = (answerWithoutModel({ task: 'хочу научиться играть' }) as { half?: { verb: string } }).half
+    expect(half).toEqual({ verb: 'научиться играть' })
+    expect(wholeOf(half, 'На гитаре', (t) => !!knownPlan(t))).toBe('научиться играть на гитаре')
+    // план у двух действий есть — не вопрос
+    for (const task of ['пойти поесть', 'научиться плавать', 'лечь спать', 'заставить себя встать']) expect(answerWithoutModel({ task })?.kind, task).toBe('steps')
+  })
   it('сервер и телефон отвечают вопросом сразу и одинаково, без нейросети', async () => {
     for (const task of ['помыть', 'надо купить', 'сдать']) {
       const r = await breakdown(breakInput({ task }))

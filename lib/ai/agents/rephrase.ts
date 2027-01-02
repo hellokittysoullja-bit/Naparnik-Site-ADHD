@@ -72,6 +72,32 @@ function fights(said: string): string[] {
   return out
 }
 
+/** «выйти за тебя замуж», «отдать ему должное», «попросить тебя об одолжении»: кому — на шаги не влияет */
+const WHO =
+  /(?:^|\s)(?:(?:со?|за|от|к|ко|у|для|об?|на|при|из-за)\s+)?(?:тобой|тебя|тебе|вас|вам|вами|него|ним|ними|ней|неё|нее|них|нас|нам|нами|меня|мне|мной|ему|ей|им|его|её|ее|их)(?=\s|$)/giu
+/** «разобраться с проводами», «разобраться с кладовкой»: вещи и места разбирают, а не изучают */
+function sortsOut(said: string): string[] {
+  const ws = said.match(/^(?:раз|поразби)(?:обраться|бираться|раться) со? (.+)$/)?.[1].split(' ')
+  const found = ws && INSIDE.nounAt(ws, 0)
+  if (!found || found.to !== ws.length || INSIDE.isAlive(found.nouns[0])) return []
+  const noun = found.nouns[0]
+  const many = noun.gender === 'p' || !(found.mask & 0b111111) ? 6 : 0
+  const [whom, inside] = [3, 5].map((c) => INSIDE.formOf(noun, c + many))
+  const room = noun.classes.some((c) => c === 'помещение' || c === 'хранилище' || c === 'рабместо')
+  return [...(whom ? [`разобрать ${whom}`, `убрать ${whom}`] : []), ...(room && inside ? [`навести порядок в ${inside}`] : [])]
+}
+
+/** «сделать приятно маме» — порадовать маму, а не «Сделать маме что?» */
+function pleases(said: string): string[] {
+  const m = said.match(/^(?:с?делать|доставить) (?:(?:что-?(?:то|нибудь)|чего-?нибудь) )?(?:приятн(?:о|ое)|радость|хорошо|удовольствие) (.+)$/)
+  const ws = m?.[1].split(' ')
+  const found = ws && INSIDE.nounAt(ws, 0)
+  if (!found || found.to !== ws.length || !INSIDE.isAlive(found.nouns[0])) return []
+  const noun = found.nouns[0]
+  const whom = INSIDE.formOf(noun, 3 + (noun.gender === 'p' || !(found.mask & 0b111111) ? 6 : 0))
+  return whom ? [`порадовать ${whom}`] : []
+}
+
 export function rephrased(task: string): string[] {
   const out: string[] = []
   const add = (t: string) => {
@@ -90,7 +116,9 @@ export function rephrased(task: string): string[] {
   const low = ws.map(plain)
   // «есть расписание», «нет времени» — это о том, что есть, а не дело
   if (ws.length < 2 || ws.length > 14 || /^(?:есть|нет|нету|это|как|почему|зачем)$/.test(low[0])) return out
-  for (const t of fights(low.join(' '))) add(t)
+  for (const t of [...fights(low.join(' ')), ...sortsOut(low.join(' ')), ...pleases(low.join(' '))]) add(t)
+  // «у меня кот» — рассказ о себе: без действия слова о людях не убираем
+  if (low.some(isInfinitive)) add(said.replace(WHO, ''))
   // «намылится и ополоснуться»: мягкий знак забыли
   if (/[аяеиоуы]тся$/.test(low[0])) add(ws.map((w, i) => (i ? w : w.replace(/тся$/iu, 'ться'))).join(' '))
   const joins = (i: number) => i < low.length && !SMALL.has(low[i]) && !isInfinitive(low[i]) && !/^\d/.test(low[i]) && !/[,.;:!?]$/.test(ws[i - 1])

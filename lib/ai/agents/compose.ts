@@ -2302,7 +2302,9 @@ function withoutVerb(toks: readonly Tok[], ws: readonly string[]): Composed | nu
   for (const noun of g.found.nouns) {
     const own = USUAL_WORD[noun.name]
       const byClass = USUAL.filter(([c]) => noun.classes.includes(c)).map(([, v]) => v)
-    const rare = own || byClass.length || (groups.length < 2 && noun.words.length < 2) ? undefined : ownVerb(noun.name)
+    // «бывший муж» — человек, а не дело: что с ним делать, по одной строке не решают
+    const person = isAlive(noun) || !!nounAt([noun.name.split(' ').pop()!], 0)?.nouns.some(isAlive)
+    const rare = own || byClass.length || person || (groups.length < 2 && noun.words.length < 2) ? undefined : ownVerb(noun.name)
     const usually = own ? [own] : rare ? [rare] : byClass
     // «хлеб», «яйца» одним словом — список покупок, а не готовка
     const usual = way ?? (groups.length === 1 && noun.classes.includes('продукт') ? ['купить', ...usually] : usually)
