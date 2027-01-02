@@ -12,6 +12,7 @@
 Потом — node scripts/build-step-minutes.mjs && node scripts/build-base.mjs
 """
 import json
+import subprocess
 import re
 import sys
 
@@ -61,24 +62,13 @@ def read():
     return out, errs
 
 
-WAITS = re.compile(r'^(?:Дождаться|Подождать|Ждать|Дать )|духовк', re.I)
-
-
-def raw(steps: list, mins: list) -> list:
-    work = sum(m for s, m in zip(steps, mins) if not WAITS.search(s))
-    if work <= 3:
-        return mins
-    up = (work / 0.94) ** (1 / 0.93) / work
-    return [m if WAITS.search(s) else near(m * up) for s, m in zip(steps, mins)]
-
-
-# разных значений минут в базе помещается 91 (один знак на шаг, scripts/build-base.entry.ts), поэтому свои — по общей сетке; на экране
-# время всё равно встаёт в красивую сетку (nice в step-time.ts), и 31 вместо 30 ничего не меняло
-SCALE = [*range(1, 16), 17, 20, 22, 25, 28, 30, 35, 40, 45, 50, 60, 70, 90, 105, 120, 150, 180, 240, 300, 360, 480, 600, 720, 960, 1440, 2880, 4320, 7200, 10080, 20160, 43200]
-
-
-def near(m: float) -> int:
-    return min(SCALE, key=lambda x: abs(x - m))
+def stored(plans: list) -> list:
+    """настоящие минуты → минуты базы: что приложение сожмёт, а что нет, знает только оно само (tools/stored.mts)"""
+    run = subprocess.run(['npx', 'tsx', '--tsconfig', 'tsconfig.json', 'research/27-breakdown/live-01-01/tools/stored.mts'],
+                         input=json.dumps([{'steps': s, 'mins': m} for s, m in plans], ensure_ascii=False), capture_output=True, text=True)
+    if run.returncode or not run.stdout.startswith('['):
+        print(run.stderr[-600:]); sys.exit(1)
+    return json.loads(run.stdout)
 
 
 def cut(text: str) -> str:
@@ -117,8 +107,8 @@ def main() -> None:
     deals = [tuple(v) for v in one.values()]
     new_gob, new_ali, fixed, taken = [], [], 0, set()
     dump = lambda v: json.dumps(v, ensure_ascii=False)
-    for name, also, steps, real_mins in deals:
-        mins = raw(steps, real_mins)
+    ready = stored([(s, m) for _, _, s, m in deals])
+    for (name, also, steps, _), mins in zip(deals, ready):
         # дело листа «Готовые шаги»: план там, здесь ему добавляют только слова
         if not steps and key(name) in sheet:
             name = sheet[key(name)]

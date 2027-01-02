@@ -176,6 +176,8 @@ function peel(text: string, list: readonly Rule[], end = false): { rest: string;
     const n = end ? flat.slice(0, m.index).split(' ').length : m[0].trim().split(' ').filter(Boolean).length
     if (n === 0 || n >= ws.length) continue
     const rest = (end ? text.slice(0, ws[n - 1].index! + ws[n - 1][0].length) : text.slice(ws[n].index)).replace(EDGE, '')
+    // «уборка план» — просьба дать план уборки, а «готовить план» — само дело
+    if (n === 1 && m[0] === ' план' && startsWithVerb(rest)) continue
     if (rest && !(soft === 'г' && !startsWithVerb(rest) && !ACTS.test(flat.split(' ')[n]))) return { rest, c, soft }
   }
   return null
