@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { callAt, FAR_DAYS, isSlot, usual, type Miss, type Slot } from '@/lib/tg/call'
 import { newUser } from '@/lib/tg/bot'
 import { daysTo, wallAt, wallKey } from '@/lib/plan-when'
@@ -73,6 +73,27 @@ describe('«напомни …»: день и час из слов', () => {
     ['08:00', 'каждый день до пятницы в 9', '2026-11-03 9:00 /1 до 2026-11-06'],
     ['08:00', 'по будням в 10', '2026-11-03 10:00 один раз'],
   ])('в %s: «%s» → %s', (now, words, when) => expect(say(callAt(words, at(TUE + now), MSK, { from: 'ask' }))).toBe(when))
+
+  describe('свой будильник (канал): минута в минуту, без четвертей', () => {
+    beforeEach(() => vi.stubEnv('TG_STORE_CHAT_ID', '-1001234567890'))
+    afterEach(() => vi.unstubAllEnvs())
+    it.each([
+      [1, 'через минуту', '2026-11-03 8:01'],
+      [29, 'через 1 минуту', '2026-11-03 8:01'],
+      [31, 'через 1 минуту', '2026-11-03 8:02'],
+      [1, 'через 2 минуты', '2026-11-03 8:02'],
+      [20, 'через 5 минут', '2026-11-03 8:05'],
+      [0, 'через 20 минут', '2026-11-03 8:20'],
+      [0, 'в 10:40', '2026-11-03 10:40'],
+      [0, 'завтра в 23:50', '2026-11-04 23:50'],
+    ])('в 08:00 и %i с: «%s» → %s', (sec, words, when) => {
+      const now = at(`${TUE}08:00`) + sec * 1000
+      const got = callAt(words, now, MSK, { from: 'ask' })
+      expect(say(got)).toBe(when)
+      // письмо ещё успеет встать в очередь
+      if (isSlot(got)) expect(at(`${got.day}T${String(got.hour).padStart(2, '0')}:${String(got.minute).padStart(2, '0')}`) - now).toBeGreaterThanOrEqual(29_000)
+    })
+  })
 
   it('час, который назвал человек, — с 6 до 23: и в просьбе, и в плане; своё приглашение бота — с 9 до 21', () => {
     const now = at(`${TUE}00:30`)

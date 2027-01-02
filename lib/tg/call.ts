@@ -82,7 +82,8 @@ export function callAt(words: string | undefined, now: number, tz: number, known
   if (w.inMinutes !== null) {
     if (w.inMinutes < soonMin()) return { why: 'soon' }
     let at = Math.round((nowMs + w.inMinutes * MIN) / grain()) * grain()
-    if (at - nowMs < soonMin() * MIN) at += grain()
+    // рассылка по четвертям раньше не успеет, а свой будильник зовёт в ближайшую минуту: «через минуту» — это не через две
+    if (!toTheMinute() && at - nowMs < soonMin() * MIN) at += grain()
     const s = slotAt(at)
     return awake(s.hour) || (whose === 'said' && w.inMinutes <= UP_NOW) ? { ...s, ...rhythm } : { why: 'night', day: s.day, ...rhythm }
   }
