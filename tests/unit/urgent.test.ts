@@ -74,7 +74,7 @@ describe('планы на эту минуту', () => {
     }
   })
   it('где может стать хуже, есть строка «Если …, звонить»', () => {
-    const body = ['bite', 'sting', 'sunburn', 'heat', 'burn', 'cut', 'fracture', 'kidFall', 'elderFall', 'head', 'fall', 'kidVomit', 'kidFever', 'vomit', 'hangover', 'pressureHigh', 'pressureLow', 'dizzy', 'belly', 'headache', 'tooth', 'boneInThroat', 'spine', 'allergy', 'eye', 'nose', 'fever', 'cold'] as const
+    const body = ['bite', 'sting', 'sunburn', 'heat', 'burn', 'cut', 'fracture', 'kidFall', 'elderFall', 'head', 'fall', 'kidVomit', 'kidFever', 'runs', 'vomit', 'hangover', 'pressureHigh', 'pressureLow', 'dizzy', 'belly', 'headache', 'tooth', 'boneInThroat', 'spine', 'allergy', 'eye', 'nose', 'fever', 'cold'] as const
     for (const key of body) expect(URGENT[key].steps.at(-1)![0], key).toMatch(/^Если .+ звонить 103$/)
   })
   it('совет «Если …, звонить 103» не открывает помощь вместо шага', () => {
