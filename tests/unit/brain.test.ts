@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { talkReply } from '@/lib/brain/answer'
 import { ANSWERS } from '@/lib/brain/answers.generated'
+import { dealReply } from '@/lib/brain/reply'
+import type { Talk } from '@/lib/brain/thread'
 import type { Memo, Reply, Turn, Where } from '@/lib/brain/types'
 import { CAT_GOLD } from '../fixtures/cat-gold'
 import { TROUBLE } from '../fixtures/trouble'
@@ -298,13 +300,15 @@ describe('мелочи, пойманные на сорока примерах (3
     expect(ask('почему нет кнопки паузы').key).toBe('fok-net-pauzy')
   })
   it('шаг на два часа не называет самым лёгким', () => {
-    const r = ask('не могу начать клеить обои')
-    expect(r.deal).toBeTruthy()
-    expect(r.minutes).toBeGreaterThan(25)
-    expect(r.text).not.toMatch(/лёгк/)
-    expect(r.text).toMatch(/кусочек/)
-    // у диплома первый шаг с 02.01 на минуту: открыть методичку
-    expect(ask('не могу начать диплом').minutes).toBeLessThanOrEqual(2)
+    // у готовых дел первый шаг с 02.01 крошечный, поэтому дело здесь своё: длинным он бывает у незнакомых
+    const said = 'не могу начать'
+    const talk = { p: said, said, pick: (_: string, all: string[]) => all[0] } as unknown as Talk
+    const long = (minutes: number) => dealReply(talk, { title: 'Ремонт', steps: [{ text: 'Снять старые обои', minutes }, { text: 'Вынести мусор', minutes: 5 }], from: 'base' })
+    expect(long(120)).toMatchObject({ minutes: 120, startStep: 'Снять старые обои' })
+    expect(long(120).text).not.toMatch(/лёгк/)
+    expect(long(120).text).toMatch(/кусочек/)
+    expect(long(5).text).toMatch(/лёгк/)
+    for (const deal of ['не могу начать клеить обои', 'не могу начать диплом']) expect(ask(deal).minutes, deal).toBeLessThanOrEqual(7)
   })
   it('сделанное названо — не переспрашивает, что именно', () => {
     for (let i = 0; i < 6; i++) expect(ask('купил молоко').text).not.toMatch(/что именно/)

@@ -117,7 +117,7 @@ export function withExtras<P extends { steps: readonly string[]; minutes?: reado
   if (said && said.length <= 40 && stem) {
     for (let i = 0; i < steps.length; i++) {
       const s = steps[i]
-      if (s.length + said.length > 90 || !(actions().byWord.get(plain(s.split(' ')[0])) ?? []).some((a) => blocks.has(a.block))) continue
+      if (s.length + said.length > 90 || !(actions().byWord.get(plain(s.split(' ')[0])) ?? []).some((a) => a.words.length === 1 && blocks.has(a.block))) continue
       const m = plain(s).match(new RegExp(`(?<=^[а-я-]+ (?:[а-я-]+ )?)${stem}[а-я-]*(?= и | с |,|$)`))
       if (!m) continue
       const end = m.index! + m[0].length
@@ -1253,7 +1253,8 @@ function addTo(steps: string[], block: Block, name: string, more: readonly Group
   if (!text || text.length > 40 || !name) return steps
   const at = steps.findIndex((s) => {
     const verb = plain(s.split(' ')[0])
-    return s.toLowerCase().includes(` ${name.toLowerCase()}`) && !!actions().byWord.get(verb)?.some((a) => a.block === block || a.block.head === block.head)
+    // «открыть сбор» стоит среди действий «собрать», но «Открыть чемодан» — ещё не сбор
+    return s.toLowerCase().includes(` ${name.toLowerCase()}`) && !!actions().byWord.get(verb)?.some((a) => a.words.length === 1 && (a.block === block || a.block.head === block.head))
   })
   if (at < 0 || steps[at].length + text.length > 90) return steps
   const s = steps[at]

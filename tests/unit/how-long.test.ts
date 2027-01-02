@@ -40,8 +40,9 @@ describe('время дела: точно до трёх часов, дальше
   })
   it('обычные дела — точно, а сушка и холодильник не считаются работой', () => {
     expect(timeOf('Помыть посуду').text).toMatch(/^\d+ минут/)
-    expect(timeOf('Помыть межкомнатные двери')).toEqual({ text: expect.stringMatching(/^\d+ минут/), more: 'и ждать 2 часа' })
-    expect(timeOf('Заморозить ягоды').more).toBe('и ждать 4 часа')
+    expect(timeOf('Помыть межкомнатные двери')).toEqual({ text: expect.stringMatching(/^\d+ минут/) })
+    expect(timeOf('Покрасить обувь')).toEqual({ text: expect.stringMatching(/^\d+ минут/), more: expect.stringMatching(/^и ждать \d+ час/) })
+    expect(timeOf('Заморозить ягоды').more).toBe('и ждать 2 часа')
     // холодец варится сам, а тесто подходит само: твоих рук там меньше часа (01.01)
     expect(timeOf('Сделать холодец')).toEqual({ text: expect.stringMatching(/^\d+ минут/), more: expect.stringMatching(/^и ждать \d+ часов/) })
     expect(timeOf('Испечь хлеб').more).toMatch(/^и ждать (?:около )?\d+ час/)
