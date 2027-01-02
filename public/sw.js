@@ -227,10 +227,10 @@ async function keepPages(paths) {
   for (const path of paths) {
     try {
       const had = await pages.match(path)
-      const fresh = had && !olderThan(had, 12 * HOUR)
-      if (fresh && had.headers.has(WHOLE)) continue
-      const res = fresh ? had : await askPage(path)
-      if (!fresh && (!res.ok || res.type !== 'basic' || res.redirected || !isPage(res))) continue
+      if (had?.headers.has(WHOLE) && !olderThan(had, 12 * HOUR)) continue
+      // копия без метки могла остаться от прошлой версии сайта (02.01): целой делаем только ту страницу, что сейчас на сервере
+      const res = await askPage(path)
+      if (!res.ok || res.type !== 'basic' || res.redirected || !isPage(res)) continue
       if (!swept) await Promise.all([sweep(files), sweep(pages)])
       swept = true
       await keepWhole(path, res, await res.text(), pages, files)

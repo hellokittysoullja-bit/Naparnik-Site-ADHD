@@ -86,10 +86,11 @@ def nominals(objs):
 
 
 if __name__ == '__main__':
-    import glob, collections
-    S = '/tmp/claude-0/s/612750372483/scratchpad/real'
+    # проверка глазами: cases.py <папка со строками «+ глагол | предмет: шаги» (out-*.txt)>
+    import collections, glob, sys
+    S = sys.argv[1]
     seen = collections.OrderedDict()
-    for p in sorted(glob.glob(S + '/gap/out-*.txt')):
+    for p in sorted(glob.glob(S + '/out-*.txt')):
         for l in open(p, encoding='utf8'):
             q = re.match(r'^\+\s*([^|]+)\|([^:]+?):\s*(.+)$', l.strip())
             if not q:

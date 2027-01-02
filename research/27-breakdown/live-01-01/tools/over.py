@@ -1,6 +1,6 @@
 # дописать в deals.txt строки из stdin и убрать те же дела из deals-rows/deals-top/прежних строк deals.txt
-import re,sys,glob
-L='/tmp/claude-0/s/612750372483/scratchpad/wt/tb/research/27-breakdown/live-01-01/plans/'
+import glob,os,re,sys
+L=os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','plans','')
 key=lambda t: re.sub(r'\s+',' ',re.sub(r'[^а-яa-z0-9 ]',' ',t.lower().replace('ё','е'))).strip()
 new=[l.rstrip('\n') for l in sys.stdin if l.strip()]
 T={}

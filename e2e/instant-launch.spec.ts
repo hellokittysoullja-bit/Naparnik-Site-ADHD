@@ -141,6 +141,25 @@ test.describe('экран открывается с телефона', () => {
     })
   })
 
+  // 02.01, проверка перехода со старой версии: экран, который человек открывал до обновления, ещё раз открывался старым
+  test('экран остался от прошлой версии: после обновления открывается новым', async ({ browser, baseURL }) => {
+    await site(browser, new URL(baseURL!), async (page, { url }) => {
+      await page.goto(`${url}/app`)
+      await whole(page, ['/app', '/app/deals'])
+      // так его оставил воркер прошлой версии: свежий, без метки
+      await page.evaluate(async () => {
+        const pages = await caches.open('naparnik-pages-v1')
+        const html = (await (await pages.match('/app/deals'))!.text()).replace('name="сборка" content="1"', 'name="сборка" content="прошлая"')
+        await pages.put('/app/deals', new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8', date: new Date().toUTCString() } }))
+      })
+      await page.goto(`${url}/app`)
+      await whole(page, ['/app/deals'])
+      await page.goto(`${url}/app/deals`, { waitUntil: 'commit' })
+      await expect(page.locator('#dump')).toBeVisible()
+      expect(await builds(page)).toBe('111')
+    })
+  })
+
   test('сайт переехал: копия уходит, следующий запуск идёт к серверу', async ({ browser, baseURL }) => {
     await site(browser, new URL(baseURL!), async (page, { url, asked, lose }) => {
       await page.goto(`${url}/app`)
