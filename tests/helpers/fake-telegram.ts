@@ -11,6 +11,17 @@ export type Fault = 'down' | 'lost' | { wait: number } | null
 type File = { id: string; tag: string; data: Buffer }
 type Message = { id: number; by: 'bot' | 'owner'; text?: string; file?: File; caption?: string; changed: number; before?: File }
 
+/**
+ * Прожить несколько случайных «жизней» и собрать все неудачи разом. SEEDS=7001-7040 — другие и больше, чем обычно: так правку
+ * памяти проверяют сотнями (lib/ai/README.md)
+ */
+export async function lives(usual: number, live: (seed: number) => Promise<void>): Promise<string[]> {
+  const [from, to] = (process.env.SEEDS ?? `1-${usual}`).split('-').map(Number)
+  const bad: string[] = []
+  for (let seed = from; seed <= to; seed++) await live(seed).catch((e: unknown) => void bad.push(`${seed}: ${e instanceof Error ? e.message : e}`))
+  return bad
+}
+
 const wait = (ms: number) => (ms > 0 ? new Promise<void>((r) => setTimeout(r, ms)) : Promise.resolve())
 const GONE = 'Bad Request: message to edit not found'
 

@@ -3,7 +3,7 @@ import { callKey } from '@/lib/tg/merge'
 import { Notebook, type Page } from '@/lib/tg/notebook'
 import { seal, unseal } from '@/lib/tg/seal'
 import type { Call, TgUser } from '@/lib/tg/store'
-import { FakeClock, FakeTelegram, rng, run } from '../helpers/fake-telegram'
+import { FakeClock, FakeTelegram, lives, rng, run } from '../helpers/fake-telegram'
 
 /**
  * Своя память бота (lib/tg/notebook.ts): один зашифрованный файл в закрытом канале. Проверяем то, чего человек не должен заметить:
@@ -497,7 +497,7 @@ describe('два сервера сразу', () => {
   })
 
   it('буря: три сервера, двенадцать человек, задержки и сбои — ни одно обещание не пропало и ни одно отменённое не вернулось', async () => {
-    for (let seed = 1; seed <= 40; seed++) await storm(seed)
+    expect(await lives(40, storm)).toEqual([])
   })
 
   /** Люди пишут вперемешку, отвечает то один сервер, то другой. Что им сказали — записываем и в конце сверяем с файлом */

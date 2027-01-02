@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { momentOf } from '@/lib/tg/call'
 import { REACH, type Bell } from '@/lib/tg/clock'
 import { BotWorld, type Server } from '../helpers/bot-world'
-import { rng, run } from '../helpers/fake-telegram'
+import { lives, rng, run } from '../helpers/fake-telegram'
 
 /**
  * Свой будильник и своя память вместе (lib/tg/bell.ts, clock.ts, notebook.ts): обещанное приходит в ту самую минуту, один раз, и не
@@ -334,7 +334,7 @@ describe('обещать можно, только пока будильник п
 
 describe('две недели жизни', () => {
   it('люди просят, передумывают, пропадают; серверы меняются, Telegram и очередь сбоят: всё обещанное пришло, вовремя и один раз', async () => {
-    for (let seed = 1; seed <= 3; seed++) await fortnight(seed)
+    expect(await lives(3, fortnight)).toEqual([])
   })
 
   async function fortnight(seed: number) {
