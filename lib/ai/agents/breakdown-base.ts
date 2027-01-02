@@ -264,7 +264,9 @@ function planOnce(said: string): KnownPlan | null {
     // «пора завязывать со сладким», «надо написать начальнику, что я заболел»: сказано иначе и внутри рассказа
     const plan = planAs(saidAs(deed))
     if (!plan || (plan.typo && spelled(deed)) || (whole && plan.made && !inside.happened?.includes(deed))) continue
-    return { ...plan, said: inside.command ? deed : undefined, ...(inside.command ? {} : { title: ownWords(task), typo: false }) }
+    // «погулять 2 часа», «почитать 3 часа»: сняли как время на часах, а это сколько длится дело
+    const long = plan.from === 'base' && task.toLowerCase().startsWith(`${deed.toLowerCase()} `) && !/[,.;]/.test(task) ? timeBox(task, plan) : plan
+    return { ...long, said: inside.command ? deed : undefined, ...(inside.command ? {} : { title: ownWords(task), typo: false }) }
   }
   return whole ?? (inside.command ? planAs(task) : null)
 }
