@@ -151,7 +151,8 @@ test('вибрация — через Telegram (на iPhone в окне Telegram
 test('ссылки наружу: t.me открывает сам Telegram, остальные — внешний браузер; окно сайта остаётся на месте', async ({ page }) => {
   await asTelegram(page)
   await page.goto('/app' + HASH())
-  await expect.poll(async () => (await events(page)).some((e) => e[0] === 'web_app_ready')).toBe(true)
+  // ссылки ловит код мини-аппа, а он приезжает следом за страницей: «готово» ещё не значит, что он уже здесь
+  await expect.poll(() => last(page, 'web_app_setup_closing_behavior'), { timeout: 15_000 }).toEqual({ need_confirmation: false })
   const here = page.url()
   await page.evaluate(() => {
     for (const [id, href, top] of [['a1', 'https://t.me/naparnik_bot?start=island', '0'], ['a2', 'https://example.com/page', '60px']]) {
