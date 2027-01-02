@@ -61,7 +61,10 @@ describe('чувство посреди дела', () => {
   for (const [said, want] of FEELINGS) {
     it(said, () => {
       expect(DEEDS.length).toBeGreaterThan(15)
-      expect(DEEDS.map((deed) => [deed, played([deed, said])[1].text]).filter(([, text]) => !want.test(text))).toEqual([])
+      const told = DEEDS.map((deed) => [deed, played([deed, said])[1].text])
+      expect(told.filter(([, text]) => !want.test(text))).toEqual([])
+      // человеку плохо — о деле не напоминают. «Переезд тяжёлый» — ответ о самом деле
+      if (said !== 'нет настроения') expect(told.filter(([, text]) => text.includes('И обратно') && !text.includes('Переезд'))).toEqual([])
     })
   }
 })

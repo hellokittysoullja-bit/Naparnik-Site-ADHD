@@ -177,6 +177,9 @@ export function shelveDeal(k: Talk) {
 /** «я спать», «побежала», «отстань», «проехали»: разговор о деле закончен, и напоминать о нём нельзя */
 const LEAVES = /^nam-(?:spat|poshel|uvidimsya|kladu-telefon|otvali|proehali|ne-uchi)$/u
 
+/** слёзы, обида, одиночество, паника: дело подождёт молча. «Плачь, это можно. И обратно: собрать посуду» — не поддержка */
+const HURTS = /^(?:zhizn-slezy|zlost-obida|trev-panika|odin(?:-|$)|lv-(?:ya-ne-plachu|nikem|rebenku-o-))/u
+
 export function takeCard(k: Talk, c: Card): Reply {
   const { t } = k
   if (t.deal) {
@@ -192,7 +195,7 @@ export function takeCard(k: Talk, c: Card): Reply {
       t.tried = 0
     }
     // просто слово («ха-ха», «спасибо») — не повод напоминать о деле
-    return c.part === 'chat' ? out : { ...out, text: out.text + pointer(k, out.text) }
+    return c.part === 'chat' || HURTS.test(c.id) ? out : { ...out, text: out.text + pointer(k, out.text) }
   }
   t.card = c
   t.tried = 0
