@@ -345,7 +345,7 @@ test.describe('без сервис-воркера: он достал бы кус
     await open(page, { deals: [deal('a', 'Отчёт', [step('Собрать данные', 25), step('Сдать', 10)])], task: 'Собрать данные', deal: 'a' })
     await expect(page.getByRole('timer')).toBeVisible()
     let broken = true
-    await page.route('**/_next/static/chunks/**', (route) => (broken ? route.abort() : route.continue()))
+    await page.route('**/_next/static/**/chunks/**', (route) => (broken ? route.abort() : route.continue()))
     await button(page, 'Сделал').click()
     await expect(button(page, /Следующий шаг · 10 мин.*Сдать/)).toBeVisible()
     await page.waitForTimeout(1500)

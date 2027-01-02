@@ -67,7 +67,7 @@ const builds = (page: Page) => page.evaluate(() => sessionStorage.getItem('сб�
 /** экраны целиком на телефоне: страница с кодом и всем, что он подгрузит */
 const whole = (page: Page, paths: string[]) =>
   expect
-    .poll(() => page.evaluate(async (all) => (await Promise.all(all.map(async (p) => (await (await caches.open('naparnik-pages-v1')).match(p))?.headers.has('x-naparnik-whole-2')))).every(Boolean), paths), { timeout: 30_000 })
+    .poll(() => page.evaluate(async (all) => (await Promise.all(all.map(async (p) => (await (await caches.open('naparnik-pages-v1')).match(p))?.headers.has('x-naparnik-whole-3')))).every(Boolean), paths), { timeout: 30_000 })
     .toBe(true)
 
 test.describe('экран открывается с телефона', () => {
@@ -148,6 +148,7 @@ test.describe('экран открывается с телефона', () => {
   // 02.01, проверка перехода со старой версии: экраны, которые лежали на телефоне до обновления, ещё раз открывались старыми
   const LEFT: [string, Record<string, string>][] = [
     ['целая, с меткой прошлого воркера', { 'x-naparnik-whole': '1' }],
+    ['целая, но собранная без листов', { 'x-naparnik-whole-2': '1' }],
     ['которую человек открывал сам', {}],
   ]
   for (const [kind, mark] of LEFT) {
@@ -231,7 +232,7 @@ test('кусок кода исчез вместе с прошлой версие
     const again = page.waitForEvent('load', { timeout: 15_000 })
     await page.evaluate(() => {
       const s = document.createElement('script')
-      s.src = '/_next/static/chunks/prezhnyaya-versiya.js'
+      s.src = '/_next/static/immutable/chunks/prezhnyaya-versiya.js'
       document.head.append(s)
     })
     await again
@@ -240,7 +241,7 @@ test('кусок кода исчез вместе с прошлой версие
     await page.evaluate(() => {
       ;(window as unknown as { same: number }).same = 1
       const s = document.createElement('script')
-      s.src = '/_next/static/chunks/prezhnyaya-versiya.js'
+      s.src = '/_next/static/immutable/chunks/prezhnyaya-versiya.js'
       document.head.append(s)
     })
     await page.waitForTimeout(2500)
