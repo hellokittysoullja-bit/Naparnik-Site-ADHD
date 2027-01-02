@@ -107,6 +107,7 @@ export async function unlink(store: Store, token: unknown): Promise<boolean> {
   await store.bindDevice(u.device!, null)
   u.device = undefined
   await store.saveUser(u)
+  await store.flush?.()
   return true
 }
 
@@ -122,5 +123,7 @@ export async function linkWebApp(d: Deps, chatId: number, plan: SitePlan, token?
     const u = (await d.store.getUser(chatId)) ?? newUser(chatId, d.now())
     await link(d, u, { ...cleanPlan(plan), device })
   })
+  // сайт сразу же переспросит, связан ли он, и ответить может другой сервер
+  await d.store.flush?.()
   return { token: own, ...(await linkStatus(d.store, own, d.now())) }
 }

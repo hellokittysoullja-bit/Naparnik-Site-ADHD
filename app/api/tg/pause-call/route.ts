@@ -1,4 +1,5 @@
-import { liveDeps, siteOf } from '@/lib/tg/deps'
+import { siteOf } from '@/lib/tg/address'
+import { callingDeps } from '@/lib/tg/calling'
 import { callBack, CallBody } from '@/lib/tg/pause'
 import { verifyQStash } from '@/lib/tg/qstash'
 
@@ -12,6 +13,6 @@ export async function POST(req: Request) {
   const call = CallBody.safeParse(JSON.parse(body))
   if (!call.success) return new Response(null, { status: 400 })
   // не дошло (бота заблокировали) — не повторяем: зов о паузе через час уже ни к чему
-  await callBack(liveDeps(site), call.data)
+  await callBack(await callingDeps(site), call.data)
   return Response.json({ ok: true })
 }

@@ -1,5 +1,6 @@
 import { dayName, daysTo, plusDays, wallAt, wallKey, weekdayOf } from '@/lib/plan-when'
 import { readWhen, type Part } from '@/lib/when'
+import { ownStore } from './config'
 import type { Asking, Call, TgUser, Topic } from './store'
 
 /**
@@ -13,8 +14,13 @@ import type { Asking, Call, TgUser, Topic } from './store'
 const MIN = 60_000
 const HOUR = 60 * MIN
 export const DAY = 24 * HOUR
-/** рассылка ходит раз в четверть часа (qstash.ts): точнее обещать нельзя */
 const QUARTER = 15 * MIN
+/**
+ * Как точно ходят часы бота. Свой будильник звонит в названную минуту (clock.ts), рассылка QStash — раз в четверть часа
+ * (qstash.ts), и точнее обещать нельзя
+ */
+export const toTheMinute = ownStore
+const grain = () => (toTheMinute() ? MIN : QUARTER)
 /** Своё приглашение — с 9 до 21 по местному времени: тихие часы 22–9 */
 export const HOUR_MIN = 9
 export const HOUR_MAX = 21
@@ -30,8 +36,8 @@ const inHours = (hour: number, whose: Whose = 'own') => hour >= WINDOW[whose][0]
 const UP_NOW = 3 * 60
 /** дальше не загадываем: запись о человеке живёт полгода после последнего касания */
 export const FAR_DAYS = 150
-/** «через 5 минут» не успеть */
-const SOON_MIN = 10
+/** «через 5 минут» рассылка не успеет, а свой будильник — да */
+const soonMin = () => (toTheMinute() ? 1 : 10)
 const PART: Record<Exclude<Part, 'ночь'>, readonly [number, number]> = { утро: [6, 11], день: [12, 17], вечер: [18, 23] }
 /** «днём» — с часу, «вечером» — с семи: раньше человек ещё обедает и едет домой */
 const FIRST: Record<Exclude<Part, 'ночь'>, number> = { утро: 9, день: 13, вечер: 19 }
@@ -74,9 +80,9 @@ export function callAt(words: string | undefined, now: number, tz: number, known
   const awake = (hour: number) => inHours(hour, whose)
 
   if (w.inMinutes !== null) {
-    if (w.inMinutes < SOON_MIN) return { why: 'soon' }
-    let at = Math.round((nowMs + w.inMinutes * MIN) / QUARTER) * QUARTER
-    if (at - nowMs < SOON_MIN * MIN) at += QUARTER
+    if (w.inMinutes < soonMin()) return { why: 'soon' }
+    let at = Math.round((nowMs + w.inMinutes * MIN) / grain()) * grain()
+    if (at - nowMs < soonMin() * MIN) at += grain()
     const s = slotAt(at)
     return awake(s.hour) || (whose === 'said' && w.inMinutes <= UP_NOW) ? { ...s, ...rhythm } : { why: 'night', day: s.day, ...rhythm }
   }
@@ -131,10 +137,10 @@ export function callAt(words: string | undefined, now: number, tz: number, known
   const exact = wallMs(day ?? today, hour, clock.minute)
   if (exact <= nowMs && day === today && !every) return { why: 'gone', ...kept }
   const named = exact <= nowMs ? exact + DAY : exact
-  // до четверти часа; округление не вправе ни увести в ночь, ни отправить в прошлое
-  let at = Math.round(named / QUARTER) * QUARTER
-  if (!awake(new Date(at).getUTCHours())) at -= QUARTER
-  if (at <= nowMs) at += QUARTER
+  // округление не вправе ни увести в ночь, ни отправить в прошлое
+  let at = Math.round(named / grain()) * grain()
+  if (!awake(new Date(at).getUTCHours())) at -= grain()
+  if (at <= nowMs) at += grain()
   return awake(new Date(at).getUTCHours()) ? { ...slotAt(at), ...rhythm } : { why: 'night', ...kept }
 }
 
@@ -216,7 +222,7 @@ export const comesOn = (c: Call, day: string) => {
 }
 /** «на час позже»: то же напоминание со сдвигом от своего времени */
 export function shifted(c: Call, minutes: number, tz: number, now: number): Slot | Miss {
-  const at = Math.round((wallMs(c.day, c.hour, c.minute) + minutes * MIN) / QUARTER) * QUARTER
+  const at = Math.round((wallMs(c.day, c.hour, c.minute) + minutes * MIN) / grain()) * grain()
   const rhythm = { ...(c.every ? { every: c.every } : {}), ...(c.until ? { until: c.until } : {}) }
   if (at - tz * MIN <= now) return { why: 'gone', day: c.day, ...rhythm }
   const s = slotAt(at)
@@ -342,8 +348,10 @@ export function subject(u: TgUser, now: number): Asking {
   if (!topic?.step || topic.how === 'made' || topic.how === 'deal') return about
   // уже напомнили: «напомни завтра» — в тот же час
   const at = wallAt(topic.at, u.tz)
-  return { ...about, hour: at.getUTCHours(), minute: Math.floor(at.getUTCMinutes() / 15) * 15 }
+  return { ...about, hour: at.getUTCHours(), minute: floorMinute(at) }
 }
+/** минуты, в которые бот правда звонит: рассылка приходит на несколько секунд, а то и минут позже своего времени */
+export const floorMinute = (at: Date) => Math.floor((at.getUTCMinutes() * MIN) / grain()) * (grain() / MIN)
 export const askingOf = ([c, ...more]: Call[]): Asking => ({
   task: c.task,
   step: c.step,

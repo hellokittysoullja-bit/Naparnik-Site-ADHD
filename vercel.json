@@ -1,0 +1,22 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "app/api/tg/bell/route.ts": {
+      "experimentalTriggers": [
+        {
+          "type": "queue/v2beta",
+          "topic": "tg-bell",
+          "retryAfterSeconds": 60,
+          "maxDeliveries": 20,
+          "maxConcurrency": 1
+        }
+      ]
+    }
+  },
+  "schedules": {
+    "tg-bell-round": {
+      "schedule": "*/15 * * * *",
+      "topic": "tg-bell"
+    }
+  }
+}

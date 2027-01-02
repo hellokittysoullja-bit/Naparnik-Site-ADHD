@@ -18,14 +18,15 @@ import { daysTo, plusDays, wallAt, wallKey } from '@/lib/plan-when'
 import { onlyTime, readWhen, runsIn, saidDay, timeIn, timesIn, unsureDay } from '@/lib/when'
 import {
   fromSite,
-  again, askingOf, callAt, clockText, comeBack, comesOn, DAY, distinct, everyText, findCalls, freshTopic, hear, hold, HOUR_MAX, HOUR_MIN,
+  again, askingOf, callAt, clockText, comeBack, comesOn, DAY, distinct, everyText, findCalls, floorMinute, freshTopic, hear, hold, HOUR_MAX, HOUR_MIN,
   intervalDays, isSlot, list, MAX_CALLS, momentOf, nextAt, nextOwn, onWhen, over, planCall, promise, refit, same, shifted, skipDay, soonest, speaksOf,
-  subject, tillText, unpause, usual, type Miss, type Slot,
+  subject, tillText, toTheMinute, unpause, usual, type Miss, type Slot,
 } from './call'
 import { moveIn, type Move } from './move'
-import { HISTORY_MAX, HISTORY_TTL_MS, LINK_TTL_S, type Asking, type Call, type LinkPayload, type Store, type TgUser, type Tone } from './store'
+import { HISTORY_MAX, HISTORY_TTL_MS, LINK_TTL_S, MSK, newUser, type Asking, type Call, type Claimed, type LinkPayload, type Store, type TgUser, type Tone } from './store'
 
 export { hourOf, intervalDays, nextAt } from './call'
+export { newUser } from './store'
 
 /**
  * Логика бота «Напарник» без сети: на вход апдейт Telegram, на выход вызовы API через `send`. Так её можно
@@ -258,12 +259,7 @@ export type TgUpdate = {
   callback_query?: { id: string; data?: string; message?: { chat: { id: number }; message_id: number; text?: string; reply_markup?: unknown } }
 }
 
-const MSK = 180
 const PROMPT_HOURS = [9, 13, 19]
-
-export function newUser(id: number, now: number): TgUser {
-  return { id, createdAt: now, tz: MSK, ignored: 0, lastActive: now, variant: 0 }
-}
 
 /** Местный час для смещения tz (минуты) */
 function localHour(ms: number, tz: number) {
@@ -375,7 +371,9 @@ export const T = {
   askClock: 'Во сколько напомнить? Например, в 10 или в 20.',
   late: 'Сегодня уже поздно. Напиши другой день и час, например: завтра в 10.',
   gone: 'Это время сегодня уже прошло. Напиши другое, например: завтра в 10.',
-  soon: 'Так быстро не успею: я сверяюсь с часами раз в пятнадцать минут. Поставь таймер на телефоне, он не подведёт.',
+  get soon() {
+    return `Так быстро не успею: ${toTheMinute() ? 'мне нужна хотя бы минута' : 'я сверяюсь с часами раз в пятнадцать минут'}. Поставь таймер на телефоне, он не подведёт.`
+  },
   tooFar: 'Так далеко не загадываю, только на пять месяцев вперёд. Поставь это в календарь телефона, там надёжнее.',
   night: 'Ночью я молчу. Напиши час с 6 утра до 23, а на ночь надёжнее будильник в телефоне.',
   tooEarly: 'Разбудить не возьмусь: моё сообщение может и не разбудить. Поставь будильник на телефоне, он надёжнее.',
@@ -455,7 +453,7 @@ export function reminderText(u: TgUser, now: number, call?: Call) {
     return T.overdue(call.step, `${name} в ${clockText(call.hour, call.minute)}`)
   }
   // «позови меня завтра в 10» без дела
-  if (call && !call.step) return `${clockText(localHour(now, u.tz), Math.floor(wallAt(now, u.tz).getUTCMinutes() / 15) * 15)}, как договорились. Я тут.\nС чего начнём?`
+  if (call && !call.step) return `${clockText(localHour(now, u.tz), floorMinute(wallAt(now, u.tz)))}, как договорились. Я тут.\nС чего начнём?`
   const kind = call?.from === 'ask' ? ASKED : REMIND
   const list = u.tone && Object.hasOwn(kind, u.tone) ? kind[u.tone] : kind.soft
   return list[u.variant % list.length](call?.step ?? currentStep(u), greeting(localHour(now, u.tz)))
@@ -1817,31 +1815,38 @@ export async function onGo(d: Deps, chatId: number, step: string): Promise<strin
   return d.site + stepHref(whole, { d: FIRST_MINUTES, src: 'tg' })
 }
 
-/** Раз в 15 минут (QStash): разослать тем, кому пора. Возвращает, сколько сообщений ушло. */
-export async function tick(d: Deps, limit = 100): Promise<number> {
+/**
+ * Разослать тем, кому пора: раз в 15 минут (QStash) или по звонку своего будильника (bell.ts). late — только тем, кого ждали
+ * хотя бы столько назад. Возвращает, сколько сообщений ушло.
+ */
+export async function tick(d: Deps, limit = 100, late = 0): Promise<number> {
   const now = d.now()
-  const ids = await d.store.due(now, limit)
+  const ids = await d.store.due(now - late, limit)
   let sent = 0
-  // пачками по 10: сбой на одном человеке (битая запись, сеть) не останавливает остальных, а сотня не идёт гуськом
-  for (let i = 0; i < ids.length; i += 10) {
-    const results = await Promise.allSettled(ids.slice(i, i + 10).map((id) => remindOne(d, id, now)))
+  // пачками по 10: сбой на одном человеке (битая запись, сеть) не останавливает остальных, а сотня не идёт гуськом.
+  // Своя память перед каждой пачкой пишет в канал и сверяется с ним, поэтому пачка крупнее (Telegram берёт 30 сообщений в секунду)
+  const pack = d.store.claim ? 25 : 10
+  for (let i = 0; i < ids.length; i += pack) {
+    const results = await Promise.allSettled(ids.slice(i, i + pack).map((id) => remindOne(d, id, now)))
     for (const [k, r] of results.entries()) {
       if (r.status === 'fulfilled') sent += r.value
       else {
         console.error('[tg] tick', r.reason)
         // не оставляем человека первым в очереди: иначе каждый следующий запуск спотыкался бы о него же
-        await d.store.schedule(ids[i + k], now + 3_600_000).catch(() => {})
+        await d.store.schedule(ids[i + k], now + (toTheMinute() ? 300_000 : 3_600_000)).catch(() => {})
       }
     }
+    // память не принимает ничего: остальных не трогаем, их позовёт следующий обход
+    if (d.store.claim && results.every((r) => r.status === 'rejected')) break
   }
   return sent
 }
 
 async function remindOne(d: Deps, id: number, now: number): Promise<number> {
-  // человек прямо сейчас пишет боту (чат занят): напоминание не нужно и не должно затереть его запись — через 10 минут
+  // человек прямо сейчас пишет боту (чат занят): напоминание не должно затереть его запись — чуть позже
   const token = await d.store.lock(id, LOCK_TTL_MS)
   if (!token) {
-    await d.store.schedule(id, now + 600_000)
+    await d.store.schedule(id, now + (toTheMinute() ? 60_000 : 600_000))
     return 0
   }
   try {
@@ -1855,7 +1860,7 @@ async function remindOne(d: Deps, id: number, now: number): Promise<number> {
 const asleep = (hour: number) => hour < HOUR_MIN || hour > HOUR_MAX + 1
 /** «напомни в 23», «через двадцать минут», план на восемь утра — час назвал сам человек. Опоздали сильно — тоже утром */
 const HIS_HOUR = 3_600_000
-/** сколько обещанных отправляем за раз; остальные — через четверть часа, а не десятью сообщениями подряд */
+/** сколько обещанных отправляем за раз; остальные — со следующим звонком, а не десятью сообщениями подряд */
 const AT_ONCE = 5
 /** своё приглашение не приходит вплотную к обещанному: одно из двух уже позвало */
 const CLOSE = 3_600_000
@@ -1865,6 +1870,17 @@ async function remindLocked(d: Deps, id: number, now: number): Promise<number> {
   if (!u || u.stopped || u.quiet) {
     await d.store.schedule(id, null)
     return 0
+  }
+  const before = { ...u }
+  /** вычеркнули и записали; о чём зовём именно мы. Не записалось — молчим и возвращаем как было: иначе звали бы при каждом обходе */
+  const ours = async (calls: Call[], own: boolean): Promise<Claimed> => {
+    try {
+      return (await d.store.claim?.(id, calls, own)) ?? { calls, own }
+    } catch (e) {
+      for (const k of Object.keys(u) as (keyof TgUser)[]) if (!(k in before)) delete u[k]
+      await d.store.saveUser(Object.assign(u, before))
+      throw e
+    }
   }
   const night = asleep(localHour(now, u.tz))
   const paused = Boolean(u.pausedUntil && u.pausedUntil > now)
@@ -1888,7 +1904,9 @@ async function remindLocked(d: Deps, id: number, now: number): Promise<number> {
     if (left) dailyOff(u, now)
     else u.quiet = true
     await commit(d, u)
+    if (!(await ours([], true)).own) return 0
     await say(d, id, left ? T.farewellBut(names(u, [left], now), whenIn([comes(u, left)], now, u.tz)) : T.farewell)
+    await d.store.called?.(id)
     return 1
   }
   // сначала вычёркиваем и переносим, потом пишем: повторный или параллельный запуск не пришлёт второе сообщение
@@ -1902,24 +1920,28 @@ async function remindLocked(d: Deps, id: number, now: number): Promise<number> {
   }
   await d.store.saveUser(u)
   await d.store.schedule(id, soonest(u))
+  if (!due.length && !calling) return 0
+  const mine = await ours(due, calling)
+  if (!mine.calls.length && !mine.own) return 0
 
   const failed: Call[] = []
   let topic: TgUser['topic']
   let sent = 0
   // рассылка стояла, и накопилось два часа одних и тех же таблеток: напоминаем один раз
-  for (const c of due.filter((x, i) => due.findIndex((y) => same(y.step, x.step)) === i)) {
+  for (const c of mine.calls.filter((x, i) => mine.calls.findIndex((y) => same(y.step, x.step)) === i)) {
     if (await say(d, id, reminderText(u, now, c), reminderKeyboard(d, u, c))) {
       topic = { task: c.task, step: c.step, at: now, calls: [c.id], how: 'called' }
       sent++
     } else failed.push(c)
   }
-  const called = calling && Boolean(await say(d, id, reminderText(u, now), reminderKeyboard(d, u)))
+  const called = mine.own && Boolean(await say(d, id, reminderText(u, now), reminderKeyboard(d, u)))
   if (called) {
     topic = { task: u.plan?.task ?? u.task ?? '', step: currentStep(u), at: now, how: 'own' }
     sent++
   }
   // пока сообщение шло, человек мог нажать «Стоп» или стереть себя: счётчики кладём в свежую запись, а не поверх неё
   const fresh = await d.store.getUser(id)
+  await d.store.called?.(id)
   if (!fresh) {
     await d.store.schedule(id, null)
     return sent
@@ -1938,7 +1960,7 @@ async function remindLocked(d: Deps, id: number, now: number): Promise<number> {
   if (!fresh.stopped && !fresh.quiet) {
     const retry = failed.filter((c) => now - momentOf(c, u) < DAY)
     if (retry.length) fresh.promised = [...(fresh.promised ?? []).filter((c) => !retry.some((r) => r.id === c.id)), ...retry]
-    if (calling && !called && now - since < 3 * CLOSE) {
+    if (mine.own && !called && now - since < 3 * CLOSE) {
       fresh.next = since
       fresh.ignored = Math.max(0, fresh.ignored - 1)
     }

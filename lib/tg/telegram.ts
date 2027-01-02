@@ -23,16 +23,17 @@ const MAX_RETRY_AFTER_S = 5
  * (до двух раз); 5xx и обрыв сети — один повтор через 400 мс. Ошибки 4xx, кроме 429, не повторяются: запрос
  * неверен (сообщение удалено, бот заблокирован) и повтор ничего не изменит.
  */
-export async function tgCall<T = unknown>(method: string, body: Record<string, unknown>, fetchImpl: typeof fetch = fetch): Promise<TgResult<T>> {
+export async function tgCall<T = unknown>(method: string, body: Record<string, unknown> | FormData, fetchImpl: typeof fetch = fetch, tries = 3): Promise<TgResult<T>> {
   const token = botToken()
   if (!token) return { ok: false, code: 0, description: 'no token' }
   let last: TgResult<T> = { ok: false, code: 0, description: 'not sent' }
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (let attempt = 0; attempt < tries; attempt++) {
+    const again = attempt + 1 < tries
     try {
       const res = await fetchImpl(`${API}/bot${token}/${method}`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(body),
+        // файл едет формой, и границу частей в заголовок ставит сам fetch
+        ...(body instanceof FormData ? { body } : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
         signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
       })
       const json = (await res.json().catch(() => ({}))) as { ok?: boolean; result?: T; description?: string; error_code?: number; parameters?: { retry_after?: number } }
@@ -40,18 +41,18 @@ export async function tgCall<T = unknown>(method: string, body: Record<string, u
       const code = json.error_code ?? res.status
       const retryAfter = json.parameters?.retry_after
       last = { ok: false, code, description: json.description ?? String(res.status), retryAfter }
-      if (code === 429 && attempt < 2 && (retryAfter ?? 1) <= MAX_RETRY_AFTER_S) {
+      if (code === 429 && again && (retryAfter ?? 1) <= MAX_RETRY_AFTER_S) {
         await new Promise((r) => setTimeout(r, (retryAfter ?? 1) * 1000))
         continue
       }
-      if (code >= 500 && attempt === 0) {
+      if (code >= 500 && attempt === 0 && again) {
         await new Promise((r) => setTimeout(r, 400))
         continue
       }
       break
     } catch (e) {
       last = { ok: false, code: 0, description: String(e) }
-      if (attempt === 0) {
+      if (attempt === 0 && again) {
         await new Promise((r) => setTimeout(r, 400))
         continue
       }
@@ -61,6 +62,22 @@ export async function tgCall<T = unknown>(method: string, body: Record<string, u
   // «message is not modified» — правка тем же текстом, не ошибка; остальное пишем в лог без тела запроса
   if (!/not modified/i.test(last.ok ? '' : last.description)) console.error(`[tg] ${method}: ${last.ok ? '' : `${last.code} ${last.description}`}`)
   return last
+}
+
+/** Скачать файл, который лежит в Telegram. null — не вышло. В адресе токен бота, поэтому адрес не попадает ни в журнал, ни в ошибку */
+export async function tgFile(fileId: string, fetchImpl: typeof fetch = fetch): Promise<Buffer | null> {
+  const r = await tgCall<{ file_path?: string }>('getFile', { file_id: fileId }, fetchImpl)
+  if (!r.ok || !r.result.file_path) return null
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const res = await fetchImpl(`${API}/file/bot${botToken()}/${r.result.file_path}`, { signal: AbortSignal.timeout(CALL_TIMEOUT_MS) })
+      if (res.ok) return Buffer.from(await res.arrayBuffer())
+      console.error(`[tg] файл: ${res.status}`)
+    } catch {
+      console.error('[tg] файл: нет ответа')
+    }
+  }
+  return null
 }
 
 /** Человек заблокировал бота или удалил аккаунт: писать ему бессмысленно, напоминания надо снять */
@@ -81,6 +98,12 @@ export async function tg<T = unknown>(method: string, body: Record<string, unkno
 export function webhookSecret(): string | null {
   const token = botToken()
   return token ? createHash('sha256').update(`${token}:webhook`).digest('hex').slice(0, 48) : null
+}
+
+/** Секрет, с которым свой будильник зовёт живой сайт (app/api/tg/bell → app/api/tg/tick) */
+export function bellSecret(): string | null {
+  const token = botToken()
+  return token ? createHash('sha256').update(`${token}:bell`).digest('hex') : null
 }
 
 export function sameSecret(got: string | null, want: string | null): boolean {

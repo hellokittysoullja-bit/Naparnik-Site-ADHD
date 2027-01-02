@@ -171,7 +171,7 @@ describe('умеет ли бот звать, решает одно место', 
   it('нужны токен, память и расписание; без любого из них кнопки «Напоминать в Telegram» нет', async () => {
     for (const missing of [null, ...Object.keys(all)]) {
       for (const [k, v] of Object.entries(all)) vi.stubEnv(k, k === missing ? '' : v)
-      expect(canCall(), String(missing)).toBe(missing === null)
+      expect(await canCall(), String(missing)).toBe(missing === null)
       if (missing) expect(await ask(), missing).toMatchObject({ available: false, linked: false })
     }
   })

@@ -10,9 +10,9 @@ import { savePlanInput } from '@/lib/ai/tools/catalog'
 import { coerceToolInput } from '@/lib/ai/tools/registry'
 import { recentHistory, type CatReply, type Converse, type Deps } from './bot'
 import { dealNow } from './call'
+import { callingDeps } from './calling'
 import { canCall } from './ready'
-import { getStore, type TgUser } from './store'
-import { isGone, sign, tgCall } from './telegram'
+import type { TgUser } from './store'
 
 // у бота база планов уже в памяти (разбивка грузит её статически) — подсказка плана в разговоре сразу готова
 void warmPlans()
@@ -55,7 +55,7 @@ export const converse: Converse = async (u, raw, opts) => {
     // кризис проверяется и в пересланном: ложная тревога стоит одной тёплой реплики, пропуск — несравнимо больше
     userTexts: [...history.filter((m) => m.role === 'user').map((m) => String(m.content)), raw],
     withoutTools: BOT_WITHOUT_TOOLS,
-    reminders: canCall() ? 'on' : 'off',
+    reminders: (await canCall()) ? 'on' : 'off',
     promised: opts?.promised,
   })
   // план забираем из потока по пути: collectReply знает только текст и кнопку старта
@@ -85,54 +85,15 @@ export const botBreakdown: Deps['breakdown'] = async (task) => {
   return { steps: [], fallback: true, care: r.reply.replace(/\*/g, '') }
 }
 
-/**
- * Бот заблокирован: запись остаётся, напоминания снимаются. «Тишина» (quiet), а не «стоп»: разблокирует и напишет —
- * touch() её снимет и напоминания вернутся сами, а «стоп» человек ставил бы только сам
- */
-async function goneUser(chat: number) {
-  const { store } = getStore()
-  const u = await store.getUser(chat)
-  if (!u || u.quiet) return
-  u.quiet = true
-  await store.saveUser(u)
-  await store.schedule(chat, null)
-}
-
-/** Настоящие зависимости бота: Upstash (или память процесса), Telegram API, кот и дробление через обвязку */
-export function liveDeps(site: string): Deps {
+/** Настоящие зависимости бота: чем он пишет (calling.ts), кот и дробление через обвязку */
+export async function liveDeps(site: string): Promise<Deps> {
   return {
-    store: getStore().store,
-    send: async (method, body) => {
-      const r = await tgCall(method, body)
-      // человек заблокировал бота или удалил аккаунт: напоминания снимаем, чтобы не стучаться впустую каждый день
-      if (isGone(r) && typeof body.chat_id === 'number') await goneUser(body.chat_id).catch(() => {})
-      return r.ok ? (r.result ?? true) : null
-    },
-    now: () => Date.now(),
-    site,
+    ...(await callingDeps(site)),
     breakdown: botBreakdown,
     known: (task) => knownPlan(task) !== null,
     converse,
-    sign,
     // та же функция, что у «Оценить время» на сайте и в мини-аппе (/api/estimate)
     estimate: (task, steps) => estimate({ task, steps }),
-    calls: canCall(),
-    keeps: getStore().persistent,
+    calls: await canCall(),
   }
-}
-
-/**
- * Постоянный адрес сайта из окружения, не из запроса: NEXT_PUBLIC_SITE_URL, иначе прод-домен проекта, который Vercel
- * сам кладёт в VERCEL_PROJECT_PRODUCTION_URL. null — вне Vercel и без переменной (локальный запуск).
- */
-export function fixedSite(): string | null {
-  const own = process.env.NEXT_PUBLIC_SITE_URL?.trim().replace(/\/$/, '')
-  if (own) return own
-  const prod = process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim()
-  return prod ? `https://${prod}` : null
-}
-
-/** Адрес сайта для ссылок в сообщениях бота: постоянный, а локально — адрес самого запроса */
-export function siteOf(req: Request) {
-  return fixedSite() ?? new URL(req.url).origin
 }

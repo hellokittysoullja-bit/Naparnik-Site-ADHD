@@ -1,11 +1,12 @@
 import { rateLimit } from '@/lib/api-guard'
-import { canCall, idleCommands } from '@/lib/tg/ready'
-import { getStore } from '@/lib/tg/store'
-import { ensureSchedule } from '@/lib/tg/qstash'
+import { fixedSite } from '@/lib/tg/address'
+import { redisEnv } from '@/lib/tg/config'
+import { own, upstash } from '@/lib/tg/connect'
+import { idleCommands } from '@/lib/tg/ready'
 import { botToken, tg, webhookSecret } from '@/lib/tg/telegram'
-import { fixedSite } from '@/lib/tg/deps'
 
 export const dynamic = 'force-dynamic'
+export const maxDuration = 60
 
 /** надпись на кнопке мини-аппа слева от поля ввода */
 const MINI_APP_TEXT = 'Напарник'
@@ -47,35 +48,23 @@ export async function GET(req: Request) {
   if (!site) {
     return text('Не знаю адрес сайта. В Vercel → Settings → Environment Variables добавь NEXT_PUBLIC_SITE_URL (например, https://adhd-naparnik.vercel.app) и сделай Redeploy.')
   }
-  const me = await tg<{ username: string }>('getMe', {})
+  const me = await tg<{ id: number; username: string }>('getMe', {})
   if (!me) return text('Telegram не принял токен. Проверь, что TELEGRAM_BOT_TOKEN скопирован целиком, и сделай Redeploy.')
   const hook = await tg('setWebhook', {
     url: `${site}/api/tg`,
     secret_token: webhookSecret(),
-    allowed_updates: ['message', 'callback_query'],
+    // my_chat_member — бота добавили в канал: он подскажет его номер (lib/tg/invited.ts)
+    allowed_updates: ['message', 'callback_query', 'my_chat_member'],
   })
-  const { persistent } = getStore()
-  // в меню только то, что бот сейчас правда умеет (lib/tg/ready.ts); подключили память и расписание — открыть ссылку ещё раз
-  const idle = idleCommands(canCall(), persistent)
-  await tg('setMyCommands', { commands: COMMANDS.filter((c) => !idle.includes(c.command)) })
+  lines.push(hook ? `✅ Бот @${me.username} подключён: отвечает на сообщения.` : '❌ Не удалось подключить вебхук: смотри логи Vercel.')
   // кнопка слева от поля ввода во всех чатах бота открывает сайт целиком как мини-апп (21.11)
   const menu = await tg('setChatMenuButton', { menu_button: { type: 'web_app', text: MINI_APP_TEXT, web_app: { url: `${site}/` } } })
-  lines.push(hook ? `✅ Бот @${me.username} подключён: отвечает на сообщения.` : '❌ Не удалось подключить вебхук — смотри логи Vercel.')
-  lines.push(menu ? `✅ Кнопка «${MINI_APP_TEXT}» в боте открывает сайт как мини-апп.` : '❌ Telegram не принял кнопку мини-аппа — смотри логи Vercel.')
-  lines.push(
-    persistent
-      ? '✅ Память бота (Upstash Redis) подключена.'
-      : '⚠️ Памяти нет: бот отвечает, но не помнит время напоминаний. Подключи Upstash Redis в Vercel → Storage.',
-  )
-  const schedule = await ensureSchedule(`${site}/api/tg/tick`)
-  lines.push(
-    schedule === 'ok'
-      ? '✅ Напоминания по расписанию включены (QStash, каждые 15 минут).'
-      : schedule === 'no-token'
-        ? '⚠️ Напоминания не включены: подключи Upstash QStash в Vercel → Storage и открой эту ссылку ещё раз.'
-        : '❌ QStash не принял расписание — смотри логи Vercel.',
-  )
-  lines.push(`\nОткрой бота: https://t.me/${me.username}`)
+  lines.push(menu ? `✅ Кнопка «${MINI_APP_TEXT}» в боте открывает сайт как мини-апп.` : '❌ Telegram не принял кнопку мини-аппа: смотри логи Vercel.')
+  const { lines: more, keeps, calls } = redisEnv() ? await upstash(site) : await own(me)
+  // в меню только то, что бот сейчас правда умеет (lib/tg/ready.ts); подключили память и будильник — открыть ссылку ещё раз
+  const idle = idleCommands(calls, keeps)
+  await tg('setMyCommands', { commands: COMMANDS.filter((c) => !idle.includes(c.command)) })
+  lines.push(...more, calls ? '\nВсё готово: бот умеет напоминать.' : '\nПока бот сам первым не пишет. Что сделать, написано выше.', `\nОткрой бота: https://t.me/${me.username}`)
   return text(lines.join('\n'))
 }
 

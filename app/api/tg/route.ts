@@ -1,6 +1,10 @@
 import { after } from 'next/server'
+import { siteOf } from '@/lib/tg/address'
+import { catchUp } from '@/lib/tg/bell'
 import { handleUpdate, type TgUpdate } from '@/lib/tg/bot'
-import { liveDeps, siteOf } from '@/lib/tg/deps'
+import { liveDeps } from '@/lib/tg/deps'
+import { invited, type Invite } from '@/lib/tg/invited'
+import { insist } from '@/lib/tg/open'
 import { sameSecret, webhookSecret } from '@/lib/tg/telegram'
 
 export const dynamic = 'force-dynamic'
@@ -20,13 +24,23 @@ export async function POST(req: Request) {
   }
   const raw = await req.text().catch(() => '')
   if (!raw || raw.length > 64 * 1024) return new Response(null, { status: 200 })
-  let update: TgUpdate
+  let update: TgUpdate & { my_chat_member?: Invite }
   try {
     update = JSON.parse(raw) as TgUpdate
   } catch {
     return new Response(null, { status: 200 })
   }
-  const deps = liveDeps(siteOf(req))
-  after(() => handleUpdate(update, deps).catch((e) => console.error('[tg] update', e)))
+  const site = siteOf(req)
+  after(async () => {
+    try {
+      // бота добавили в канал: подскажет его номер, если своей памяти ещё нет
+      if (update.my_chat_member) return void (await invited(update.my_chat_member, site))
+      const deps = await insist(() => liveDeps(site))
+      await handleUpdate(update, deps)
+      await catchUp(deps)
+    } catch (e) {
+      console.error('[tg] update', e)
+    }
+  })
   return new Response(null, { status: 200 })
 }

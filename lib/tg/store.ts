@@ -12,7 +12,7 @@ export type Call = {
   task: string
   /** шаг, на который зовём; пусто — «позови меня завтра в 10» без дела */
   step: string
-  /** день и время по часам человека; минуты — четверти часа: чаще рассылка не ходит */
+  /** день и время по часам человека; минуты — с точностью будильника: до минуты или до четверти часа (call.ts, toTheMinute) */
   day: string
   hour: number
   minute: number
@@ -66,7 +66,7 @@ export type TgUser = {
   stepIdx?: number
   /** Своё приглашение «раз в день»: час по местному времени (9–21) или null — «не надо» */
   hour?: number | null
-  /** и минуты, четвертями часа */
+  /** и минуты */
   minute?: number
   /** час выбрал сам человек («раз в день»); нет — он остался от плана и меняется вместе с ним */
   picked?: boolean
@@ -118,12 +118,20 @@ export type TgUser = {
   history?: { who: 'user' | 'cat'; text: string; at: number }[]
 }
 
+/** пока человек не сказал, сколько у него сейчас, — московское время */
+export const MSK = 180
+/** каким бот видит человека, о котором ещё ничего не знает */
+export const newUser = (id: number, now: number): TgUser => ({ id, createdAt: now, tz: MSK, ignored: 0, lastActive: now, variant: 0 })
+
 /** Что сайт передал боту при привязке (живёт LINK_TTL_S секунд, читается один раз) */
 export type LinkPayload = { device: string; task?: string; firstStep?: string; startTime?: string; forDate?: string; tz?: number }
 
 export const HISTORY_MAX = 12
 export const HISTORY_TTL_MS = 24 * 3_600_000
 export const LINK_TTL_S = 15 * 60
+
+/** о чём зовём мы, а не другой сервер */
+export type Claimed = { calls: Call[]; own: boolean }
 
 export interface Store {
   getUser(id: number): Promise<TgUser | null>
@@ -151,6 +159,19 @@ export interface Store {
    */
   lock(id: number, ttlMs: number): Promise<string | null>
   unlock(id: number, token: string): Promise<void>
+  /**
+   * Дождаться, пока записанное ляжет в постоянную память. Своя память (lib/tg/notebook.ts) отвечает сразу, а в канал пишет
+   * следом; там, где порядок важен (вычеркнули — и только потом написали человеку), этого надо дождаться. Упало — не легло.
+   */
+  flush?(): Promise<void>
+  /**
+   * Сейчас напишем этому человеку об этих обещаниях (own — и своё приглашение): записать, что они вычеркнуты, и узнать, о чём из
+   * этого в ту же секунду не зовёт другой сервер. Не записалось — исключение: тогда и писать нельзя. Нет метода — чат заперт на
+   * все серверы (lock), и зовём обо всём
+   */
+  claim?(id: number, calls: Call[], own: boolean): Promise<Claimed>
+  /** написали. Не отметились — значит, сервер умер на полуслове, и due вернёт эти обещания в список */
+  called?(id: number): Promise<void>
 }
 
 const KEY = (id: number) => `tg:u:${id}`
@@ -160,7 +181,7 @@ const DUE = 'tg:due'
 export const USER_TTL_S = 180 * 86_400
 
 /** реплики моложе суток; срок ключа — до конца суток самой старой из них: ни одна не переживёт 24 часа */
-function freshHistory(u: TgUser, now: number) {
+export function freshHistory(u: TgUser, now: number) {
   const fresh = (u.history ?? []).filter((h) => now - h.at < HISTORY_TTL_MS).slice(-HISTORY_MAX)
   const ttlS = fresh.length ? Math.max(1, Math.ceil((fresh[0].at + HISTORY_TTL_MS - now) / 1000)) : 0
   return { fresh, ttlS }
@@ -238,6 +259,10 @@ export class RedisStore implements Store {
     // SET NX: null — ключ уже был, значит апдейт приходил
     return (await this.cmd<string>('SET', `tg:upd:${updateId}`, '1', 'NX', 'EX', 3600)) === null
   }
+  /** сделать один раз за всю жизнь базы: true — первый */
+  async once(what: string) {
+    return (await this.cmd<string>('SET', `tg:once:${what}`, '1', 'NX')) === 'OK'
+  }
   async lock(id: number, ttlMs: number) {
     const token = crypto.randomUUID()
     return (await this.cmd<string>('SET', `tg:lock:${id}`, token, 'NX', 'PX', ttlMs)) === 'OK' ? token : null
@@ -248,7 +273,7 @@ export class RedisStore implements Store {
   }
 }
 
-/** Память без базы: для локальной проверки и тестов. На проде без Upstash бот отвечает, но напоминаний нет. */
+/** Память без базы: для локальной проверки и тестов. Нет ни Upstash, ни своего канала — бот отвечает, но напоминаний нет. */
 export class MemoryStore implements Store {
   users = new Map<number, TgUser>()
   dueAt = new Map<number, number>()
@@ -312,13 +337,4 @@ export class MemoryStore implements Store {
     this.updates.add(updateId)
     return false
   }
-}
-
-const memory = new MemoryStore()
-
-export function getStore(): { store: Store; persistent: boolean } {
-  const url = process.env.KV_REST_API_URL ?? process.env.UPSTASH_REDIS_REST_URL
-  const token = process.env.KV_REST_API_TOKEN ?? process.env.UPSTASH_REDIS_REST_TOKEN
-  if (url && token) return { store: new RedisStore(url, token), persistent: true }
-  return { store: memory, persistent: false }
 }

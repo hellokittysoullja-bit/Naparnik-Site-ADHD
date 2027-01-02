@@ -594,7 +594,7 @@ describe('одна база на сайте, в мини-аппе и в боте
     const { liveDeps } = await import('@/lib/tg/deps')
     const { breakdown } = await import('@/lib/ai/agents/breakdown')
     const { estimate } = await import('@/lib/ai/agents/estimate')
-    const d = liveDeps('https://example.com')
+    const d = await liveDeps('https://example.com')
     const steps = ['Собрать посуду в раковину', 'Помыть тарелки']
     expect(d.estimate!('Помыть посуду', steps)).toEqual(estimate({ task: 'Помыть посуду', steps }))
     const site = await breakdown({ task: 'помою посуду' })
