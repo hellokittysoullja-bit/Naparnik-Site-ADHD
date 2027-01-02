@@ -8,6 +8,10 @@ import { seedStarts } from './helpers'
  * открывается с телефона, не дожидаясь сети; новая версия сайта приезжает следом (public/sw.js, lib/new-version.ts). В Telegram на iPhone
  * воркера нет — там то же делает кэш браузера (lib/kept-pages.ts). Сервер здесь подставной: его можно заставить молчать и обновить
  */
+// Без записи (02.01): снимки страницы для неё браузер считает касанием человека, а тронутую страницу сайт сам не меняет (calm в
+// lib/new-version.ts). С записью «новая версия — сама» не сбывалась бы никогда, а «страницу не трогаем» — сбывалось бы всегда
+test.use({ trace: 'off' })
+
 type Net = 'ok' | 'silent'
 type Site = { url: string; net: (n: Net) => void; update: () => void; lose: (part: string) => void; asked: string[]; context: BrowserContext }
 
