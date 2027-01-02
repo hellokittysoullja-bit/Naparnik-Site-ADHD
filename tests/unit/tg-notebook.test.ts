@@ -355,6 +355,16 @@ describe('два сервера сразу', () => {
     tg.back = () => 20 + rand() * 120
   }
 
+  /** сервер, у которого каждая следующая запись летит до канала столько мс */
+  const lagging = (tg: FakeTelegram, ...delays: number[]) => {
+    const channel = tg.drawer()
+    const edit = async (...a: Parameters<typeof channel.edit>) => {
+      await new Promise((r) => setTimeout(r, delays.shift() ?? 0))
+      return channel.edit(...a)
+    }
+    return new Notebook({ ...channel, edit }, null, () => {})
+  }
+
   it('пишут о разных людях в одну и ту же секунду — оба на месте', async () => {
     const { tg, book } = await ready()
     const other = server(tg)
@@ -386,6 +396,44 @@ describe('два сервера сразу', () => {
     // номер остаётся за тем, о чём бот написал человеку сам: под тем сообщением кнопка «✕»
     expect(u.promised!.find((c) => c.step === 'Таблетки')!.id).toBe(1)
     expect(u).toMatchObject({ device: 'phone', lastCall: 2 })
+  })
+
+  it('«пишу ему я» тут же затёрла чужая запись: отметка встаёт снова, и зовёт только один', async () => {
+    const { tg, book } = await ready()
+    const call = promise(1, 'Таблетки')
+    await book.saveUser(person(1, { promised: [call] }))
+    await run(book.flush())
+    const other = lagging(tg, 700, 700, 700)
+    await run(other.open())
+    // второй сервер прочитал канал до нашей отметки, а его запись о другом человеке легла сразу после неё
+    await other.saveUser(person(2))
+    await settle(500)
+    const first = book.claim(1, [call], false)
+    await settle(2100)
+    expect(pageOf(tg).users[1].marks).toBeUndefined()
+    // и теперь сам берётся за того же человека: нашей отметки он не видел
+    const got = await run(Promise.all([first, other.claim(1, [call], false)]))
+    expect(got.flatMap((g) => g.calls)).toHaveLength(1)
+    await settle()
+    expect(Object.keys(pageOf(tg).users)).toEqual(['1', '2'])
+  })
+
+  it('своя запись ещё летит, а в канале уже чужая: не выходит так, что оба уступили друг другу', async () => {
+    const { tg, book } = await ready()
+    const call = promise(1, 'Таблетки')
+    await book.saveUser(person(1, { promised: [call] }))
+    await run(book.flush())
+    const [a, b] = [lagging(tg, 0, 1300), lagging(tg, 1200)]
+    await run(Promise.all([a.open(), b.open()]))
+    const second = b.claim(1, [call], false)
+    await settle(10)
+    const first = a.claim(1, [call], false)
+    await settle(100)
+    // на первом тем временем пишет ещё кто-то: эта запись ляжет поверх отметки второго, не видев её
+    await a.saveUser(person(3))
+    void a.flush()
+    const got = await run(Promise.all([first, second]))
+    expect(got.flatMap((g) => g.calls)).toHaveLength(1)
   })
 
   it('один отменяет, другой в ту же секунду отвечает о другом — отменённое не возвращается', async () => {

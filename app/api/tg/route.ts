@@ -38,6 +38,8 @@ export async function POST(req: Request) {
       const deps = await insist(() => liveDeps(site))
       await handleUpdate(update, deps)
       await catchUp(deps)
+      // ответ уже у человека, но сервер не засыпает, пока всё не записано
+      await deps.store.flush?.()
     } catch (e) {
       console.error('[tg] update', e)
     }

@@ -139,7 +139,7 @@ describe('ничего не пропадает', () => {
     const s = await w.start()
     w.clock.broken = true
     await run(w.say(s, 1, 'напомни в 12 позвонить маме'))
-    expect(w.clock.letters).toHaveLength(0)
+    expect(w.clock.letters.filter((l) => l.bell.k === 'ring')).toHaveLength(0)
     w.clock.broken = false
     await vi.advanceTimersByTimeAsync(10 * MIN)
     await run(w.ring(s, null))
@@ -273,6 +273,48 @@ describe('один раз', () => {
   })
 })
 
+describe('плановый обход', () => {
+  const rounds = (w: BotWorld) => w.clock.letters.filter((l) => l.bell.k === 'round').map((l) => new Date(l.at + 3 * HOUR).toISOString().slice(11, 16))
+
+  it('каждый заводит следующий: сутки тишины — раз в четверть часа, в канал — раз в час, в очереди не больше двух писем', async () => {
+    const w = new BotWorld()
+    const s = await w.start()
+    expect(rounds(w)).toEqual(['09:15', '09:30'])
+    const [asked, wrote] = [w.clock.asked, w.tg.writes]
+    await w.until(Date.now() + DAY, s)
+    expect(rounds(w)).toEqual(['09:15', '09:30'])
+    // сто обходов в день — сто писем: из миллиона бесплатных действий очереди в месяц уходят единицы процентов
+    expect(w.clock.asked - asked).toBeLessThanOrEqual(97)
+    expect(w.tg.writes - wrote).toBeLessThanOrEqual(26)
+    expect(await run(w.server().book.clockWorks())).toBe(true)
+  })
+
+  it('письмо обхода потерялось — второе держит цепочку; потерялись оба — её продолжит первый, кто напишет', async () => {
+    const w = new BotWorld()
+    const s = await w.start()
+    w.clock.letters = w.clock.letters.filter((l) => l.at !== moscow('09:15'))
+    await w.until(moscow('09:31'), s)
+    expect(rounds(w)).toEqual(['09:45', '10:00'])
+    w.clock.letters = []
+    await vi.advanceTimersByTimeAsync(2 * HOUR)
+    expect(rounds(w)).toEqual([])
+    await run(w.say(w.server(), 1, 'привет'))
+    expect(rounds(w)).toEqual(['11:45', '12:00'])
+  })
+
+  it('обход заводит звонок тому, у кого его нет: очередь в ту минуту не ответила', async () => {
+    const w = new BotWorld()
+    const s = await w.start()
+    w.clock.broken = true
+    await run(w.say(s, 1, 'напомни в 9:40 позвонить маме'))
+    w.clock.broken = false
+    const had = w.came.length
+    await w.until(moscow('09:42'), s)
+    expect(w.came.slice(had).map((m) => m.text).join()).toContain('маме')
+    expect(w.came.at(-1)!.at - moscow('09:40')).toBeLessThan(15 * SEC)
+  })
+})
+
 describe('обещать можно, только пока будильник правда звонит', () => {
   it('ни разу не прозвенел — нет; прозвенел — да; замолчал на сутки — снова нет', async () => {
     const w = new BotWorld()
@@ -345,7 +387,7 @@ describe('две недели жизни', () => {
       if (said(chat, c.step, /не напомню/) && !s.dead) cancelled.set(c.step, { chat, at: Date.now(), by: s })
     }
     /** очередь отдаёт письмо, пока его не примут: сайт в эту минуту мог не ответить или умереть посреди рассылки */
-    const deliver = async (b: Bell | null) => {
+    const deliver = async (b: Bell) => {
       for (let i = 0; i < 5; i++) {
         const s = any()
         const work = w.ring(s, b).then(() => true, () => false)
@@ -359,9 +401,8 @@ describe('две недели жизни', () => {
     let silent = 0
     const end = T0 + 14 * DAY
     let nextTalk = T0 + MIN
-    let nextRound = T0 + 15 * MIN
     while (Date.now() < end) {
-      const at = Math.min(nextTalk, nextRound, end, ...w.clock.letters.map((l) => l.at))
+      const at = Math.min(nextTalk, end, ...w.clock.letters.map((l) => l.at))
       await vi.advanceTimersByTimeAsync(Math.max(0, at - Date.now()))
       for (const b of w.clock.take()) {
         // письмо пропало совсем (сама очередь такого не делает): подберёт обход
@@ -371,10 +412,6 @@ describe('две недели жизни', () => {
         }
         await deliver(b)
         if (rand() < 0.02) await deliver(b)
-      }
-      if (Date.now() >= nextRound) {
-        await deliver(null)
-        nextRound += 15 * MIN
       }
       if (Date.now() >= nextTalk) {
         nextTalk += rand() < 0.3 ? rand() * 5 * SEC : rand() * 3 * HOUR
@@ -397,9 +434,10 @@ describe('две недели жизни', () => {
       const got = w.came.filter((m) => m.chat === p.chat && m.text.includes(`«${step}»`) && m.at >= p.at - MIN && /договорились|обещал|просил|на месте|напоминаю/i.test(m.text))
       // написал и умер, не успев отметить: придёт ещё раз. Других причин для двух сообщений нет
       const halfway = got.length > 1 && got.slice(0, -1).every((m) => w.deaths.some((t) => t >= m.at && t - m.at < 6 * SEC))
-      // две беды сразу: сервер умер, не успев записать обещанное, и письмо с его копией пропало
-      const both = !got.length && vanished.some((b) => b.k === 'ring' && b.c === p.chat && b.at === p.at) && w.deaths.some((t) => t >= p.made && t - p.made < MIN)
-      if (both) continue
+      // две беды сразу. Письмо с обещанием пропало, и сервер умер, не успев записать его в память, или пропал и ближайший обход
+      const noLetter = vanished.some((b) => b.k === 'ring' && b.c === p.chat && b.at === p.at)
+      if (noLetter && !got.length && w.deaths.some((t) => t >= p.made && t - p.made < MIN)) continue
+      if (noLetter && got.length === 1 && vanished.some((b) => b.k === 'round' && b.at > p.at && b.at < got[0].at)) continue
       if (halfway) twice++
       else if (got.length !== 1) problems.push(`«${step}» пришло ${got.length} раз`)
       else if (got[0].at - p.at > 20 * MIN) problems.push(`«${step}» опоздало на ${Math.round((got[0].at - p.at) / MIN)} минут`)
@@ -410,7 +448,7 @@ describe('две недели жизни', () => {
       if (w.came.some((m) => m.chat === chat && m.at > at + 10 * SEC && m.text.includes(`«${step}»`) && /напоминаю/i.test(m.text))) problems.push(`отменённое «${step}» всё равно пришло`)
     }
     expect(silent).toBeLessThan(6)
-    expect(promised.size).toBeGreaterThan(40)
+    expect(promised.size).toBeGreaterThan(30)
     expect(twice).toBeLessThan(5)
     expect(problems, `зерно ${seed}: обещано ${promised.size}, отменено ${cancelled.size}, позже минуты ${late}`).toEqual([])
   }

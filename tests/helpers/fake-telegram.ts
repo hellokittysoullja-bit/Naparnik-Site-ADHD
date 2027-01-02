@@ -32,9 +32,9 @@ export class FakeTelegram {
   log: { method: string; at: number }[] = []
 
   /** сколько запрос идёт туда и обратно, мс */
-  there = (_method: string) => 0
-  back = (_method: string) => 0
-  fault = (_method: string): Fault => null
+  there: (method: string) => number = () => 0
+  back: (method: string) => number = () => 0
+  fault: (method: string) => Fault = () => null
   /** на столько getChat отстаёт от правки файла */
   lag = () => 0
   /** сообщений и правок в одном чате за минуту; дальше Telegram просит подождать */
@@ -191,11 +191,14 @@ export class FakeTelegram {
 export class FakeClock implements Clock {
   letters: { at: number; bell: Bell; key: string }[] = []
   rung = new Set<string>()
+  /** сколько раз просили завести: каждое обращение к настоящей очереди считается в бесплатный месячный запас */
+  asked = 0
   /** очередь не отвечает */
   broken = false
   trouble?: string
   async ring(at: number, bell: Bell, key: string) {
     if (this.broken) return false
+    this.asked++
     if (!this.letters.some((l) => l.key === key) && !this.rung.has(key)) this.letters.push({ at, bell: structuredClone(bell), key })
     return true
   }

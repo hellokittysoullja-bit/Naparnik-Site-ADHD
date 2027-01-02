@@ -1,5 +1,5 @@
 import { applyPlan, handleUpdate, reschedule, tick, type CatReply, type Deps } from '@/lib/tg/bot'
-import { clockText, everyText, momentOf, onWhen, soonest } from '@/lib/tg/call'
+import { clockText, everyText, momentOf, onWhen, soonest, toTheMinute } from '@/lib/tg/call'
 import { MemoryStore, type Call, type TgUser } from '@/lib/tg/store'
 import { wallAt, wallKey } from '@/lib/plan-when'
 import { ASKS, HUSHES, MOVES, NOT_MOVES, PENDINGS } from '../fixtures/remind'
@@ -86,12 +86,14 @@ export async function chatWithBot(seed: number, turns = 40): Promise<string[]> {
   let last = { text: '', keys: [] as string[] }
   const invited = new Set<string>()
 
-  /** рассылка приходит раз в четверть часа */
+  /** рассылка приходит раз в четверть часа, а свой будильник (память в канале) — ещё и ровно в назначенную минуту */
   const wait = async (minutes: number) => {
     const end = now + minutes * MIN
     while (now < end) {
-      now = Math.min(end, Math.floor(now / QUARTER) * QUARTER + QUARTER)
-      if (now % QUARTER) return
+      const at = store.dueAt.get(1)
+      const bell = toTheMinute() && at && at > now ? at : Infinity
+      now = Math.min(end, bell, Math.floor(now / QUARTER) * QUARTER + QUARTER)
+      if (now % QUARTER && now !== bell) return
       const u = await user()
       const had = sent.length
       const due = u && !u.stopped && !u.quiet ? (u.promised ?? []).filter((c) => momentOf(c, u) <= now) : []

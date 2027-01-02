@@ -5,8 +5,8 @@ import { callBack } from './pause'
 import type { Call } from './store'
 
 /**
- * Прозвенел свой будильник (lib/tg/clock.ts). Звонок — только повод: кому писать, решает память, поэтому лишний или опоздавший
- * никого не потревожит. null — плановый обход раз в четверть часа: вдруг чей-то звонок не дошёл.
+ * Прозвенел свой будильник (lib/tg/clock.ts), и кому-то пора написать. Звонок — только повод: кому писать, решает память, поэтому
+ * лишний или опоздавший никого не потревожит. null — письмо не открылось: просто смотрим, кому пора.
  */
 export async function answerBell(d: Deps, bell: Bell | null): Promise<number> {
   const { store } = d
@@ -22,7 +22,7 @@ export async function answerBell(d: Deps, bell: Bell | null): Promise<number> {
   if (bell?.k === 'ring' && bell.c && bell.p?.length) await bringBack(d, store, bell.c, bell.p, bell.z)
   const sent = await tick(d)
   // «через месяц» будильник берёт по частям, а память могли вернуть из копии
-  await store.rearm()
+  await store.rearm(bell?.at)
   return sent
 }
 

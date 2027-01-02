@@ -4,6 +4,7 @@ import { handleUpdate, type Deps } from '@/lib/tg/bot'
 import { bellNow, type Bell } from '@/lib/tg/clock'
 import { Notebook } from '@/lib/tg/notebook'
 import { insist } from '@/lib/tg/open'
+import { isRound, round } from '@/lib/tg/round'
 import { FakeClock, FakeTelegram, run } from './fake-telegram'
 
 /**
@@ -30,6 +31,7 @@ export class BotWorld {
     const why = await run(s.book.create())
     if (why) throw new Error(why)
     await run(s.book.heard())
+    await run(s.book.rearm())
     return s
   }
   server(): Server {
@@ -78,18 +80,26 @@ export class BotWorld {
     this.servers.push(s)
     return s
   }
+  /** как на сайте перед каждым сообщением (lib/tg/deps.ts): открыть память и узнать, можно ли обещать */
+  private async ready(s: Server) {
+    await insist(async () => {
+      await s.book.open()
+      s.deps.calls = await s.book.clockWorks()
+    })
+  }
   /** человек написал боту */
   async say(s: Server, chat: number, text: string) {
-    await insist(() => s.book.open())
+    await this.ready(s)
     return handleUpdate({ update_id: this.update++, message: { chat: { id: chat, type: 'private' }, text } } as never, s.deps)
   }
   /** человек нажал кнопку */
   async press(s: Server, chat: number, data: string) {
-    await insist(() => s.book.open())
+    await this.ready(s)
     return handleUpdate({ update_id: this.update++, callback_query: { id: 'q', data, message: { chat: { id: chat }, message_id: 1, text: '' } } } as never, s.deps)
   }
-  /** прозвенело письмо; null — обход раз в четверть часа */
-  ring(s: Server, bell: Bell | null) {
+  /** прозвенело письмо (lib/tg/round.ts, ringing); null — внеочередной обход */
+  async ring(s: Server, bell: Bell | null) {
+    if (isRound(bell) && !(await round(s.book, bellNow(bell)()))) return 0
     return answerBell({ ...s.deps, now: bellNow(bell) }, bell)
   }
   /** сервер умирает: прямо сейчас или через столько, посреди того, что делает */

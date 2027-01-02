@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { applyPlan, handleUpdate, reschedule, T, tick, type CatReply, type Deps } from '@/lib/tg/bot'
 import { clockText } from '@/lib/tg/call'
 import { callBack } from '@/lib/tg/pause'
@@ -342,6 +342,13 @@ describe('щели, которые нашёл робот', () => {
   })
 })
 
-it('робот: 80 случайных разговоров по 40 ходов, и каждое слово бота сходится с расписанием', { timeout: 60_000 }, async () => {
-  for (let seed = 1; seed <= 80; seed++) await chatWithBot(seed)
+describe('робот: 80 случайных разговоров по 40 ходов, и каждое слово бота сходится с расписанием', () => {
+  afterEach(() => vi.unstubAllEnvs())
+  it('рассылка раз в четверть часа', { timeout: 60_000 }, async () => {
+    for (let seed = 1; seed <= 80; seed++) await chatWithBot(seed)
+  })
+  it('свой будильник, минута в минуту', { timeout: 60_000 }, async () => {
+    vi.stubEnv('TG_STORE_CHAT_ID', '-1001234567890')
+    for (let seed = 1; seed <= 80; seed++) await chatWithBot(seed)
+  })
 })

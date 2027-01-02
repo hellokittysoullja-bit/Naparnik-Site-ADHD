@@ -12,11 +12,5 @@
         }
       ]
     }
-  },
-  "schedules": {
-    "tg-bell-round": {
-      "schedule": "*/15 * * * *",
-      "topic": "tg-bell"
-    }
   }
 }

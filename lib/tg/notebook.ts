@@ -54,6 +54,8 @@ const BUSY = 2 * MINUTE
 const COOLING = 30 * SECOND
 /** просроченное (не дошло, или ждало своей очереди) — ещё раз через столько */
 export const LATER = 5 * MINUTE
+/** плановый обход: вдруг чьё-то письмо не дошло */
+const ROUND = 15 * MINUTE
 /** двое зовут одного и того же человека: столько держится «я уже зову» */
 const CLAIM = 30 * SECOND
 /** взялся написать и за столько не отчитался: функция живёт не дольше минуты, значит, умерла на полуслове */
@@ -97,7 +99,8 @@ export type Page = {
   src: Record<string, number>
   /** докуда записаны действия каждого сервера */
   writers: Record<string, [seq: number, at: number]>
-  clock: { asked?: number; rang?: number }
+  /** asked — просили прозвенеть на пробу; rang — последний раз звонил; round — до какого времени заведены обходы */
+  clock: { asked?: number; rang?: number; round?: number }
   /** паузы в Фокусе, которые человек уже снял: о них не зовём */
   dropped: Record<string, number>
   spare?: { m: number; at: number }
@@ -610,6 +613,11 @@ export class Notebook implements Store {
     await this.drawer.remove(old)
   }
 
+  /** дождаться, пока всё ляжет в канал. Не легло — действия останутся и уйдут со следующей записью */
+  async settle(): Promise<void> {
+    await this.flush().catch(() => {})
+  }
+
   // ——— память бота ———
 
   async getUser(id: number) {
@@ -706,12 +714,15 @@ export class Notebook implements Store {
       if (own && !taken(OWN)) marks[OWN] = [this.me, now]
       q.users[id] = { ...row, marks, off: some(off), open: free.length ? [...(row.open ?? []), [this.me, now, free]] : row.open }
     })
+    const mine = this.seq
     await this.flush()
-    // другой сервер мог записать то же самое поверх нас или под нами: смотрим, чьи отметки остались. Канал молчит — пишем
-    // человеку всё равно: два одинаковых напоминания лучше, чем ни одного
-    for (let i = 0; i < 3; i++) {
+    // Отметка что-то значит, только когда её видят остальные. Другой сервер мог записать своё поверх, не видев её: тогда ставим
+    // ещё раз и смотрим снова, чьи отметки остались. Канал молчит — пишем человеку всё равно: два одинаковых напоминания лучше,
+    // чем ни одного
+    for (let i = 0; i < 4; i++) {
       await new Promise((r) => setTimeout(r, VERIFY))
-      if (await this.fresh(0)) break
+      if ((await this.fresh(0)) && this.saved >= mine) break
+      if (!(await this.flush().then(() => true, () => false))) break
     }
     const row = this.page?.users[id]
     const ours = (k: string) => row !== undefined && (row.marks?.[k]?.[0] ?? this.me) === this.me
@@ -853,11 +864,29 @@ export class Notebook implements Store {
     if (at <= now && !set.some((t) => t <= now + LATER)) add(now + LATER, [])
   }
 
-  /** у кого будильник не заведён на нужное время (не принял, память вернули из копии, срок дальше недели): завести */
-  async rearm(limit = 50): Promise<void> {
+  /**
+   * Завести всё, что не заведено: следующий обход и звонок каждому, у кого его нет на нужное время (очередь не приняла, память
+   * вернули из копии, срок дальше недели). seen — время звонка, который сейчас идёт
+   */
+  async rearm(seen = 0, limit = 50): Promise<void> {
     const p = await this.ready()
+    await this.plan(seen)
     const all = Object.entries(p.users).filter(([, r]) => r.at !== undefined || r.open)
     for (const [id] of all.sort((a, b) => (a[1].at ?? 0) - (b[1].at ?? 0))) if ((await this.arm(Number(id))) && --limit <= 0) return
+  }
+
+  /**
+   * Плановый обход: каждый заводит следующий, и всегда заведены два вперёд — одно потерянное письмо цепочку не рвёт. Порвалась
+   * совсем — её продолжит любой звонок или первый, кто напишет боту или откроет сайт (clockWorks)
+   */
+  private async plan(seen = 0): Promise<void> {
+    if (!this.clock) return
+    const next = (Math.floor(Math.max(Date.now(), seen) / ROUND) + 1) * ROUND
+    for (let at = Math.max(next, (this.page?.clock.round ?? 0) + ROUND); at <= next + ROUND; at += ROUND) {
+      if (!(await this.clock.ring(at, { k: 'round', at }, `round:${at}`))) return
+      const upto = at
+      this.act((q) => void (q.clock = { ...q.clock, round: Math.max(upto, q.clock.round ?? 0) }), true)
+    }
   }
 
   /** будильник прозвенел — значит, работает: об этом помним сутки, а записываем не чаще раза в час */
@@ -870,8 +899,13 @@ export class Notebook implements Store {
   /** Звонил ли будильник за последние сутки. Нет — просим его прозвенеть сейчас, а до тех пор ничего не обещаем */
   async clockWorks(): Promise<boolean> {
     if (!this.clock) return false
-    const works = (p: Page) => Date.now() - (p.clock.rang ?? 0) < DAY
-    if (works(await this.ready(MINUTE)) || works(await this.ready())) return true
+    const silent = async (maxAge?: number) => Date.now() - ((await this.ready(maxAge)).clock.rang ?? 0)
+    // обходы идут раз в четверть часа, а отмечаемся раз в час: молчит дольше — обходы оборвались
+    const late = HOUR + 2 * ROUND
+    if ((await silent(MINUTE)) < late) return true
+    const ms = await silent()
+    if (ms >= late) await this.plan()
+    if (ms < DAY) return true
     await this.askClock()
     return false
   }

@@ -8,15 +8,20 @@ import { sign } from './telegram'
  *
  * Письмо запечатано (lib/tg/seal.ts): подделать звонок нельзя, и слов человека хостинг не видит. Отменить письмо тоже нельзя:
  * звонок, который больше не нужен, просто никого не находит.
+ *
+ * Расписания (schedules в vercel.json) нет намеренно: к репозиторию подключены несколько проектов Vercel, и оно крутилось бы в
+ * каждом. Плановый обход — такое же письмо, и каждый обход заводит следующий (notebook.ts, plan): живёт он только там, где у бота
+ * есть память.
  */
 export const TOPIC = 'tg-bell'
 
 /**
  * ring — пора посмотреть, кому писать; p — копия обещаний на эту минуту: если запись о них потерялась, бот вернёт их отсюда.
- * pause — прошло 10 минут паузы в Фокусе. test — проверка, что будильник вообще звонит
+ * round — плановый обход раз в четверть часа. pause — прошло 10 минут паузы в Фокусе. test — проверка, что будильник вообще звонит
  */
 export type Bell =
   | { k: 'ring'; at: number; c?: number; z?: number; p?: Call[] }
+  | { k: 'round'; at: number }
   | { k: 'pause'; at: number; id: string; c: number; app: boolean }
   | { k: 'test'; at: number }
 
@@ -61,9 +66,9 @@ export const hostClock = (): Clock | null => (process.env.VERCEL ? vercelClock :
 /** часы для того, что делается по звонку: прозвенело на секунду раньше назначенного — это уже «пора» */
 export const bellNow = (bell: Bell | null) => () => Math.max(Date.now(), Math.min(bell?.at ?? 0, Date.now() + 60_000))
 
-/** письмо из очереди; null — не наше: это расписание хостинга или чужой запрос */
+/** письмо из очереди; null — не открылось: закрыто прежним ключом или это вообще не наше */
 export function bellOf(message: unknown): Bell | null {
   const s = (message as { s?: unknown } | null)?.s
   const bell = typeof s === 'string' ? unsealText<Bell>(s) : null
-  return bell && typeof bell.at === 'number' && ['ring', 'pause', 'test'].includes(bell.k) ? bell : null
+  return bell && typeof bell.at === 'number' && ['ring', 'round', 'pause', 'test'].includes(bell.k) ? bell : null
 }
