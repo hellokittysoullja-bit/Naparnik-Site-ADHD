@@ -98,6 +98,10 @@ function pleases(said: string): string[] {
   return whom ? [`порадовать ${whom}`] : []
 }
 
+/** «повыбирать обои», «поготовиться к экзамену» — немного поделать то, что база знает без «по-». Только глаголы, у которых
+ *  «по-» не меняет смысла: «повернуть ребёнка» — не «вернуть», «подать» — не «дать» */
+const A_LITTLE = /^по(?=(?:готовить(?:ся)?|выбирать|искать|решать|шить|вязать|чинить|клеить|лепить|сверлить|пилить|вспоминать|учиться|бороться|рассматривать|сравнивать|проверять|продавать|заполнять|разгребать|отвечать|[а-яё]{2,}(?:ировать|[ыи]вать|ирать)(?:ся)?) )/
+
 export function rephrased(task: string): string[] {
   const out: string[] = []
   const add = (t: string) => {
@@ -116,6 +120,7 @@ export function rephrased(task: string): string[] {
   const low = ws.map(plain)
   // «есть расписание», «нет времени» — это о том, что есть, а не дело
   if (ws.length < 2 || ws.length > 14 || /^(?:есть|нет|нету|это|как|почему|зачем)$/.test(low[0])) return out
+  if (A_LITTLE.test(low.join(' '))) add([ws[0].slice(2), ...ws.slice(1)].join(' '))
   for (const t of [...fights(low.join(' ')), ...sortsOut(low.join(' ')), ...pleases(low.join(' '))]) add(t)
   // «у меня кот» — рассказ о себе: без действия слова о людях не убираем
   if (low.some(isInfinitive)) add(said.replace(WHO, ''))

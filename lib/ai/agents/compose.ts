@@ -227,7 +227,7 @@ export function timeBox<P extends { steps: readonly string[]; minutes?: readonly
   const at = main ? plan.minutes.indexOf(most) : 0
   const minutes = plan.minutes.map((x, i) => (main ? (i === at ? n : x) : all > n ? Math.max(1, Math.round((x * n) / all)) : x))
   const clock = steps.findIndex((s) => /(?:таймер|будильник)/i.test(s))
-  if (clock >= 0) steps[clock] = steps[clock].replace(/(таймер|будильник)( на)? (?:\d+|[а-я]+(?:надцать|дцать|сять)|пять|полчаса|час|нужное время)(?: минут[ыу]?)?/i, `$1 на ${named(n)}`)
+  if (clock >= 0) steps[clock] = steps[clock].replace(/(таймер|будильник)( на)? (?:\d+|(?:[а-я]+(?:надцать|дцать|сять)|сорок)(?: (?:пять|две|три))?|пять|полчаса|час|нужное время)(?: минут[ыу]?)?/i, `$1 на ${named(n)}`)
   else {
     steps.splice(at, 0, `Поставить таймер на ${named(n)}`)
     minutes.splice(at, 0, 1)
