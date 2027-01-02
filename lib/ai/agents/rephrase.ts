@@ -1,6 +1,6 @@
 import { isInfinitive, isPast } from '@/lib/infinitive'
 import { fromEnglish } from './english'
-import { touchy } from './compose'
+import { INSIDE, touchy } from './compose'
 import { lemmas } from './russian-words'
 
 /**
@@ -49,6 +49,29 @@ export const drawn = (text: string): string => {
     .trim()
 }
 
+/**
+ * «Бороться с перхотью», «победить перхоть», «избавиться от перхоти» — одно дело, а у базы написано одним из этих слов (02.01)
+ */
+const FIGHTS = /^(?:(?:(?:по)?бороться|воевать|справиться|справляться|разобраться|покончить) со? (.+)|(?:победить|побеждать|побороть|одолеть|преодолеть|перебороть|осилить) (.+)|(?:избавиться|избавляться|отделаться|вылечиться|спастись) от (.+))$/u
+/** с чем борются: болезни, чувства, грязь, вредители, привычки, долги */
+const FOES = new Set('узкое разное пятно вредители грызун привычка тело улица мусор труба долг алкоголь файлы инфа'.split(' '))
+function fights(said: string): string[] {
+  const m = said.match(FIGHTS)
+  const ws = (m?.[1] ?? m?.[2] ?? m?.[3])?.split(' ')
+  const found = ws && INSIDE.nounAt(ws, 0)
+  if (!found || found.to !== ws.length) return []
+  const noun = found.nouns[0]
+  // «избавиться от брата» и «справиться с комодом» — не битва: людей и вещи не побеждают
+  if (!noun.classes.some((c) => FOES.has(c)) || (INSIDE.isAlive(noun) && !noun.classes.includes('вредители'))) return []
+  const many = noun.gender === 'p' || !(found.mask & 0b111111) ? 6 : 0
+  const [of, whom, by] = [1, 3, 4].map((c) => INSIDE.formOf(noun, c + many))
+  const out: string[] = []
+  if (by) out.push(`справиться ${/^(?:с[бвгджзклмнпрстфхцчшщ]|вс|вт|з[бвгджклмнпрст])/.test(by) ? 'со' : 'с'} ${by}`)
+  if (whom) out.push(`победить ${whom}`, `вылечить ${whom}`)
+  if (of) out.push(`избавиться от ${of}`)
+  return out
+}
+
 export function rephrased(task: string): string[] {
   const out: string[] = []
   const add = (t: string) => {
@@ -67,6 +90,7 @@ export function rephrased(task: string): string[] {
   const low = ws.map(plain)
   // «есть расписание», «нет времени» — это о том, что есть, а не дело
   if (ws.length < 2 || ws.length > 14 || /^(?:есть|нет|нету|это|как|почему|зачем)$/.test(low[0])) return out
+  for (const t of fights(low.join(' '))) add(t)
   // «намылится и ополоснуться»: мягкий знак забыли
   if (/[аяеиоуы]тся$/.test(low[0])) add(ws.map((w, i) => (i ? w : w.replace(/тся$/iu, 'ться'))).join(' '))
   const joins = (i: number) => i < low.length && !SMALL.has(low[i]) && !isInfinitive(low[i]) && !/^\d/.test(low[i]) && !/[,.;:!?]$/.test(ws[i - 1])

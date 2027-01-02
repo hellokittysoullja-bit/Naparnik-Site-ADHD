@@ -3,8 +3,8 @@ import { baseShelf, sameWords } from './base-shelf'
 import { calibratePlan, estimateStep } from './step-time'
 import { matcherOn, normalize } from './breakdown-match'
 import { wholeOf, type Half } from '@/lib/half'
-import { askWhat, askWhich, askWord } from './ask-what'
-import { composed, headsFor, inFrames, petWords, spelled, timeBox, widely, withExtras, withRest, type Composed } from './compose'
+import { askMore, askWhat, askWhich, askWord } from './ask-what'
+import { composed, happens, headsFor, inFrames, petWords, spelled, timeBox, widely, withExtras, withRest, type Composed } from './compose'
 import { despite, pieceOf } from './retold'
 import { unwrap } from './unwrap'
 import { dangerPlan } from './breakdown-danger'
@@ -130,9 +130,12 @@ function madePlan(task: string): Composed | null {
   const made = composed(task)
   return made && !nameless(task) && !feelingOf(task) ? made : null
 }
+/** «сократили, надо жить дальше», «муж ушёл, как жить дальше»: после беды это вздох, а не дело, — отвечает кот, а не план (02.01) */
+const SIGH = /^(?!(?:(?:надо|нужно|как|хочу|просто|научиться|начать)\s+)*(?:жить дальше|дальше жить)[\s.!?…]*$).*\s(?:жить дальше|дальше жить)[\s.!?…]*$/iu
 /** план без нейросети; своего плана нет — фраза читается второй раз, уже со словами и планами из живых фраз (compose.ts, widely).
  *  «Поиграть», «встретиться» и тогда остаются вопросом «во что?», «с кем?» */
 export function knownPlan(said: string): KnownPlan | null {
+  if (SIGH.test(said)) return null
   // «Создать QR-код», «Пройти десять тысяч шагов»: дело уже стоит в базе этими словами — переводить нечего
   const typed = fromLayout(said)
   if (typed) {
@@ -142,7 +145,7 @@ export function knownPlan(said: string): KnownPlan | null {
   }
   const turn = inTurn(said)
   if (turn) return turn
-  const raw = readyHit(said.trim())?.exact ? said.trim() : saidAs(said)
+  const raw = readyHit(said.trim())?.exact ? said.trim() : (twinOf(said.trim()) ?? saidAs(said))
   const plan = planSaid(raw)
   // «нйти иголку», «помыть галаву»: слов с опиской в базе нет — берём первое похожее, с которым план точный (slips.ts)
   for (const { text, sure, plain } of respelled(raw)) {
@@ -152,6 +155,30 @@ export function knownPlan(said: string): KnownPlan | null {
   }
   // переведённое («прожить неделю на тысячу» → «дожить до зарплаты») зовётся словами человека, а не нашими
   return plan && !plan.typo && raw !== said.trim() && plan.title === ownWords(raw) ? { ...plan, title: ownWords(said.trim()) } : plan
+}
+/**
+ * «не кричать на детей», «хватит кричать на детей», «научиться не кричать на детей» — то же, что «перестать кричать на детей», а
+ * «боюсь опоздать» — то же, что «не опоздать»: у базы есть одно из этих дел, и другое говорит его же планом (02.01)
+ */
+const STOPS = /^(?:(?:на|от)?учиться\s+|начать\s+|постараться\s+|попробовать\s+|больше\s+|никогда\s+)?(не|перестать|прекратить|прекращать|переставать|хватит|хорош|отучиться|отвыкнуть|бросить|завязать|завязывать|отучить себя)\s+(?:больше\s+|никогда\s+|так\s+)?(.+)$/iu
+const AFRAID = /^(?:я\s+)?(?:(?:очень|так|сильно|ужасно|жутко|панически|немного|всё время|постоянно)\s+)*(?:боюсь|бояться|страшно|стр[её]мно)(?:,?\s+что)?\s+(.+)$/iu
+function twinOf(said: string): string | null {
+  // «чтобы не заболеть»: цель без дела — дело и есть «не заболеть»
+  const task = said.replace(/^(?:чтобы?|что бы)\s+(?=не\s)/iu, '')
+  const scared = task.match(AFRAID)
+  const stop = scared ? null : task.match(STOPS)
+  const rest = scared?.[1] ?? stop?.[2]
+  if (!rest) return null
+  // «боюсь не сдать экзамен», «страшно не успеть»: дело — сдать и успеть
+  if (scared && /^не\s/iu.test(rest)) return rest.replace(/^не\s+/iu, '')
+  const near = scared ? [`перестать бояться ${rest}`, `не бояться ${rest}`, `не ${rest}`] : [`перестать ${rest}`, `не ${rest}`, `научиться не ${rest}`]
+  const found = near.find((t) => t !== task.toLowerCase() && readyHit(t)?.exact)
+  if (found || !scared) return found ?? (task === said ? null : task)
+  if (happens(rest.split(' ')[0])) return `не ${rest}`
+  // «боюсь, что меня уволят»: это тревога, и дело — с ней
+  if (/^\S+\s*,?\s*что\s/iu.test(task.replace(/^я\s+/iu, ''))) return 'справиться с тревогой'
+  // «боюсь высоты», «боюсь голубей и собак»: слово о страхе, а не о голубях; «боюсь за сына» — не сюда
+  return /^(?!за\s)[\p{L}-]+(?:\s[\p{L}-]+){0,3}$/u.test(rest) && !startsWithVerb(rest) ? `перестать бояться ${rest}` : null
 }
 /**
  * «сначала душ, потом завтрак», «уроки, а потом погулять»: план первого дела, остальные — шагами в конце, по порядку. Дела с глаголом
@@ -194,7 +221,7 @@ function planSaid(raw: string): KnownPlan | null {
   if (plan && !plan.loose) return plan
   // «раздобыть травмат», «уехать на дачу»: то же дело другим глаголом (same-verbs.ts)
   for (const t of otherVerbs(raw)) {
-    const same = planOnce(t) ?? widely(() => planOnce(t))
+    const same = twice(t)
     if (same && !same.loose && !same.typo) return same
   }
   // «черчение доделать чертёж гайки», «на рынок за творогом», «солянку сборную забацать»: сказано не по порядку (rephrase.ts)
@@ -202,10 +229,15 @@ function planSaid(raw: string): KnownPlan | null {
   const small = grown(raw, inBase)
   for (const t of [...rephrased(raw), ...(small ? [small, ...rephrased(small)] : [])])
     for (const v of [t, ...otherVerbs(t)]) {
-      const other = askWhat(v) ? null : (planOnce(v) ?? widely(() => planOnce(v)))
+      const other = askWhat(v) ? null : twice(v)
       if (other && !other.loose && !other.typo) return { ...other, title: ownWords(raw) }
     }
   return plan
+}
+/** план этих слов; нашёлся только общий («связаться с кем угодно») — фраза читается ещё раз, со словами из живых фраз */
+function twice(task: string): KnownPlan | null {
+  const near = planOnce(task)
+  return near && !near.loose ? near : (widely(() => planOnce(task)) ?? near)
 }
 const ON_SALE = /(^|\s)по акци(?:и|ям)(?=\s|$)/giu
 function planOnce(said: string): KnownPlan | null {
@@ -467,7 +499,7 @@ function inBaseFor(input: BreakInput): BreakdownResult | null {
     const said = coreOf(input.task)
     if (nameless(said)) return { kind: 'unclear' }
     // «помыть», «надо купить»: вторую половину дела знает только человек — спрашиваем её, а не нейросеть (31.12)
-    const what = askWhat(said) ?? askWhat(saidAs(said)) ?? askWhich(said, (t) => !!knownPlan(t))
+    const what = askWhat(said) ?? askWhat(saidAs(said)) ?? askWhich(said, (t) => !!knownPlan(t)) ?? askMore(said)
     if (what) return { kind: 'unclear', ...what }
   }
   // опасное — через мастера или врача, без модели (№52)

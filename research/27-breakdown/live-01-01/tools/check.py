@@ -11,7 +11,7 @@ import collections, glob, os, re, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 PLANS = os.path.join(HERE, '..', 'plans')
 LIB = os.path.abspath(os.path.join(HERE, '../../../../lib/ai/agents'))
-DEALS = ['deals', 'deals-top', 'deals-freq', 'deals-rows', 'deals-rare']
+DEALS = ['deals', 'deals-top', 'deals-freq', 'deals-rows', 'deals-rare', 'deals-life']
 bare = lambda body: re.sub(r' \d+(?=;|$)', '', body.strip())
 
 

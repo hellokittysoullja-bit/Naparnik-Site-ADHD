@@ -154,17 +154,28 @@ test('под репликами кота, полем переписки и ос�
 test('дуга таймера рисуется по шагам, пока её сдвиг меньше пикселя, и плавно, когда он виден', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('naparnik:focusScene', 'night'))
   await page.clock.install()
-  const pace = () => page.locator('svg.focus-ring-arc circle').evaluate((c) => getComputedStyle(c).transitionTimingFunction)
+  // плавный ход длится около секунды: его записывает сама страница — опрос на занятой машине приходил уже после (02.01)
+  await page.addInitScript(() => {
+    const w = window as unknown as { __pace: string[] }
+    w.__pace = []
+    new MutationObserver(() => {
+      const arc = document.querySelector('svg.focus-ring-arc circle')
+      const now = arc && getComputedStyle(arc).transitionTimingFunction
+      if (now && now !== w.__pace.at(-1)) w.__pace.push(now)
+    }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['style', 'class'] })
+  })
+  const paces = () => page.evaluate(() => (window as unknown as { __pace: string[] }).__pace.join(' → '))
   await page.goto('/app/session?d=25&step=' + encodeURIComponent('Открыть тетрадь'))
   await page.getByRole('button', { name: /Начали/ }).click()
   await expect(page.getByRole('timer')).toBeVisible({ timeout: 10_000 })
-  await expect.poll(pace).toMatch(/^steps\(\d+/)
+  await expect.poll(paces).toMatch(/steps\(\d+[^→]*$/)
   // телефон лежал с погашенным экраном: дуга сдвигается сразу на десять минут — это видно
+  const before = (await paces()).length
   await page.clock.fastForward('10:00')
-  await expect.poll(pace, { intervals: [30] }).toMatch(/^linear/)
-  await expect.poll(pace).toMatch(/^steps/)
+  await expect.poll(async () => (await paces()).slice(before)).toMatch(/linear.*steps[^→]*$/)
+  const again = (await paces()).length
   await page.getByRole('button', { name: 'Добавить пять минут' }).click()
-  await expect.poll(pace, { intervals: [30] }).toMatch(/^linear/)
+  await expect.poll(async () => (await paces()).slice(again)).toMatch(/linear/)
 })
 
 test('кот печатает, не перерисовывая ноутбук: лапы и свет экрана — отдельные слои', async ({ page }) => {

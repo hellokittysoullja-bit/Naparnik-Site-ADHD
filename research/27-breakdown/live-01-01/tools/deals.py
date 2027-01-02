@@ -18,7 +18,7 @@ import sys
 
 # deals-top.txt — самые частые дела, переписанные 01.01; deals-rows.txt — старые казённые планы, заменённые своими рядами; deals.txt —
 # всё остальное. Дело с шагами — только в одном из них
-SRC = [f'research/27-breakdown/live-01-01/plans/{f}.txt' for f in ('deals', 'deals-top', 'deals-freq', 'deals-rows', 'deals-rare')]
+SRC = [f'research/27-breakdown/live-01-01/plans/{f}.txt' for f in ('deals', 'deals-top', 'deals-freq', 'deals-rows', 'deals-rare', 'deals-life')]
 GOB = 'lib/ai/agents/breakdown-goblin.ts'
 ALI = 'lib/ai/agents/breakdown-aliases.ts'
 MIN = 'research/27-breakdown/minutes/minutes.json'
