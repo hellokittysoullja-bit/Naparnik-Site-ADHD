@@ -64,7 +64,8 @@ export function dealIn(text: string): string | null {
     if (and && isFeeling(and[1])) return { ...p, text: and[3], at: p.at + and[1].length + and[2].length }
     return p
   })
-  const hit = deals.map((p) => clauseHasDeal(p.text))
+  // «интернет не работает»: сломалось, а не «работа»
+  const hit = deals.map((p) => clauseHasDeal(p.text.replace(/(?<!\p{L})не\s+работа(?:ет|ют|ла|ло|ли|л)(?!\p{L})/giu, ' ')))
   const first = hit.indexOf(true)
   if (first < 0) return null
   const last = hit.lastIndexOf(true)

@@ -1,4 +1,5 @@
 import { plain, plural } from './text'
+import { lazy } from '@/lib/quick'
 
 /** Счёт: примеры, проценты, деньги, доли. Считает сам, без сети. Не понял запись целиком — молчит, а не угадывает */
 
@@ -127,7 +128,7 @@ export function calc(expr: string): number | null {
 const N = String.raw`(\d+(?:\.\d+)?)`
 const RUB = String.raw`(?:\s*(?:р(?:уб(?:л\p{L}*)?)?\.?|₽|шт(?:ук\p{L}*)?|долл\p{L}*|евро|грамм\p{L}*|кг|км|м(?:етр\p{L}*)?|л(?:итр\p{L}*)?|лет|год\p{L}*|человек\p{L}*|минут\p{L}*|час\p{L}*)(?!\p{L}))?`
 const PCT = String.raw`\s*(?:%|процент\p{L}*)`
-const rx = (s: string, f = 'u') => new RegExp(s.replaceAll('#', N).replaceAll('@', RUB).replaceAll('%%', PCT), f)
+const rx = (s: string, f = 'u') => lazy(s.replaceAll('#', N).replaceAll('@', RUB).replaceAll('%%', PCT), f)
 
 const money = (t: string) => (/(?<!\p{L})(?:р|руб\p{L}*|рубл\p{L}*|₽|зарплат\p{L}*|чаевы\p{L}*|скидк\p{L}*|цен\p{L}*|вклад\p{L}*|кредит\p{L}*|деньг\p{L}*)(?!\p{L})|₽/u.test(t) ? (n: number) => ` ${plural(Number.isInteger(Math.round(n * 100) / 100) ? n : 2, 'рубль', 'рубля', 'рублей')}` : () => '')
 
@@ -253,7 +254,7 @@ export function count(said: string): Counted | null {
     return is(total, f ? ` ${plural(total, ...f)}` : '')
   }
   // «хлеб 45 молоко 90 и сыр 320 сколько всего»
-  if (!/всего\s+\d|всего\s+лишь|только/.test(t) && /(?:всего|вместе|итого|в сумме|общая сумма|сколько выйдет|сложи|сумм[аеу])/.test(t) && !/[-+*/]/.test(t)) {
+  if (!/всего\s+\d|всего\s+лишь|только/.test(t) && (/(?:вместе|итого|в сумме|общая сумма|сколько выйдет|сложи|сумм[аеу])/.test(t) || (/всего/.test(t) && /скок|сколько|\?\s*$/.test(t))) && !/[-+*/]/.test(t)) {
     const all = [...t.matchAll(rx('#', 'gu'))].map((x) => Number(x[1]))
     if (all.length > 1) return is(all.reduce((a, b) => a + b, 0))
   }

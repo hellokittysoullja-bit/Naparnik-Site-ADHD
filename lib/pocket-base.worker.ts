@@ -32,4 +32,16 @@ export function tell({ id, path, body }: Asked): Told {
 }
 
 // модуль читают и тесты, без потока
-if (typeof self !== 'undefined' && typeof document === 'undefined') self.onmessage = (e: MessageEvent<Asked>) => self.postMessage(tell(e.data))
+if (typeof self !== 'undefined' && typeof document === 'undefined') {
+  self.onmessage = (e: MessageEvent<Asked>) => self.postMessage(tell(e.data))
+  // Поток просыпается, когда человек коснулся поля, и печатать он будет ещё секунды: за это время словари разворачиваются заранее (на слабом
+  // телефоне первый незнакомый вопрос иначе думал бы больше двух секунд). Частями: пришёл вопрос — он ждёт одну часть, а не всё
+  const warm = ['помыть посуду', 'разукрасить лоб']
+  const next = () => {
+    const task = warm.shift()
+    if (!task) return
+    tell({ id: -1, path: '/api/breakdown', body: { task } })
+    self.setTimeout(next, 60)
+  }
+  self.setTimeout?.(next, 60)
+}

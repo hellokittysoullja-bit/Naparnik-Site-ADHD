@@ -9,7 +9,9 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "rolldown";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const SOURCES = ["breakdown-goblin", "breakdown-minutes", "breakdown-aliases", "breakdown-verb-forms", "pack"].map((f) => `lib/ai/agents/${f}.ts`).concat("lib/templates.ts", "scripts/build-base.entry.ts");
+/** строки рамок: лежат в файле номерами слов, как и планы (frame-store.ts) */
+const FRAMES = ["rows-f", "home", "life", "any", "more", "new", "rows-a", "rows-b", "rows-c", "rows-d", "rows-e"].map((f) => `frames-${f}`);
+const SOURCES = ["breakdown-goblin", "breakdown-minutes", "breakdown-aliases", "breakdown-verb-forms", "pack", ...FRAMES].map((f) => `lib/ai/agents/${f}.ts`).concat("lib/templates.ts", "scripts/build-base.entry.ts");
 
 export const sourcesHash = () => {
   const h = createHash("sha256");
@@ -28,16 +30,17 @@ export async function buildBase() {
       logLevel: "silent",
       output: { file, format: "esm", codeSplitting: false },
     });
-    const { pack } = await import(pathToFileURL(file).href);
-    return pack().replace("'HASH'", `'${sourcesHash()}'`);
+    const { pack, packFrames } = await import(pathToFileURL(file).href);
+    return { "base-pack": pack().replace("'HASH'", `'${sourcesHash()}'`), "frames-pack": packFrames() };
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const out = path.join(root, "lib/ai/agents/base-pack.ts");
-  const text = await buildBase();
-  if (!fs.existsSync(out) || fs.readFileSync(out, "utf8") !== text) fs.writeFileSync(out, text);
-  console.log(`base pack ok: ${Math.round(Buffer.byteLength(text) / 1024)} КБ`);
+  for (const [name, text] of Object.entries(await buildBase())) {
+    const out = path.join(root, `lib/ai/agents/${name}.ts`);
+    if (!fs.existsSync(out) || fs.readFileSync(out, "utf8") !== text) fs.writeFileSync(out, text);
+    console.log(`${name} ok: ${Math.round(Buffer.byteLength(text) / 1024)} КБ`);
+  }
 }

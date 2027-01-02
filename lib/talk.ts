@@ -5,6 +5,7 @@ import { careOf } from './care'
 import { CARE, type Care } from './care-lines'
 
 export { careOf, checkInput }
+export { putIn } from './put'
 export { saidWhen } from './remind-ask'
 export { aboutReminders, scriptedReply } from './scripted-companion'
 

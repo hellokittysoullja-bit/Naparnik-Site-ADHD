@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { knownPlan } from '@/lib/ai/agents/breakdown-base'
 
 /**
  * «Полено» (владелец 16.11): после разбивки дело раскалывается на шаги поверх настоящего экрана Фокуса, потом праздник —
@@ -6,6 +7,8 @@ import { expect, test } from '@playwright/test'
  * На сборке до 16.11 тест падает: сцены, штампов и квитанции не было.
  */
 const url = '/app/session?step=' + encodeURIComponent('Написать курсовую') + '&break=1'
+// первый шаг — из самой базы: план переписали 01.01, и прибитый здесь текст уронил исправный экран
+const FIRST = knownPlan('Написать курсовую')!.steps[0]
 
 test('полено: сцена идёт поверх Фокуса, тап — сразу итог, потом конфетти и квитанция', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
@@ -27,7 +30,7 @@ test('полено: сцена идёт поверх Фокуса, тап — с
   await page.mouse.click(195, 120)
   await expect(page.locator('[data-rv="playing"]')).toHaveCount(0)
   const first = page.locator('[data-rv-step]').first()
-  await expect(first).toHaveText('Выбрать тему курсовой')
+  await expect(first).toHaveText(FIRST)
   expect(await first.evaluate((el) => getComputedStyle(el).opacity)).toBe('1')
   // праздник: холст конфетти поверх всего экрана и квитанция — сколько шагов вышло
   await expect(page.locator('canvas[aria-hidden="true"]').last()).toBeAttached()
@@ -68,7 +71,7 @@ test('полено: при «уменьшить движение» сцены н
   const ctx = await browser.newContext({ reducedMotion: 'reduce' })
   const page = await ctx.newPage()
   await page.goto(url)
-  await expect(page.locator('[data-rv-step]').first()).toHaveText('Выбрать тему курсовой')
+  await expect(page.locator('[data-rv-step]').first()).toHaveText(FIRST)
   await expect(page.locator('[data-rv="playing"]')).toHaveCount(0)
   await expect(page.getByText(/Разломал на \d+ шаг/)).toBeVisible()
   await ctx.close()

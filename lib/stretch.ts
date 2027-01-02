@@ -1,3 +1,5 @@
+import { fromLayout, fromTranslit } from './translit'
+
 /** буква, которую держат: «купиииить», «помогииите» */
 const HELD = /([а-яё])\1{2,}/giu
 /** одна буква между пробелами */
@@ -14,7 +16,7 @@ export const even = (text: string): string =>
  * читают база и правила беды. Переносы строк остаются: по ним делится список.
  */
 export function unstretch(text: string): string {
-  const t = even(text)
+  const t = fromTranslit(text) ?? fromLayout(text) ?? even(text)
   // по буквам — это когда почти весь текст из одиночных букв: «я и ты», «сдать А и Б» не трогаем
   const letters = t.match(LONE)?.length ?? 0
   if (letters < 5 || letters < t.split(/\s+/).length * 0.7) return t

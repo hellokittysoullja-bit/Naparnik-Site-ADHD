@@ -1,7 +1,7 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
-import { usePathname } from 'next/navigation'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useShownPath } from '@/components/tabs'
 import { asset } from '@/lib/asset-versions'
 import { hapticThreshold } from '@/lib/haptics'
 import { afterCat, whenIdle } from '@/lib/idle'
@@ -28,6 +28,7 @@ const RESIST = 0.5
 /** открываются без сети всегда, даже если на них ещё не были: вкладки меню, «Не могу начать» и переписка */
 const TABS = ['/app/session', '/app', '/app/deals', '/app/world', '/app/stuck', '/app/chat']
 const offlineCode = lazyCode(() => import('@/lib/offline-files'))
+const versionCode = lazyCode(() => import('@/lib/new-version'))
 
 function scrolledAncestor(el: Element | null, stop: Element): boolean {
   for (let n = el; n && n !== stop; n = n.parentElement) {
@@ -39,7 +40,7 @@ function scrolledAncestor(el: Element | null, stop: Element): boolean {
 
 export function AppScroll({ children }: { children: React.ReactNode }) {
   const ref = useRef<HTMLDivElement>(null)
-  const pathname = usePathname()
+  const pathname = useShownPath()
   const [pull, setPull] = useState(0)
   const [refreshing, setRefreshing] = useState(false)
   const offRef = useRef(false)
@@ -48,7 +49,8 @@ export function AppScroll({ children }: { children: React.ReactNode }) {
 
   // переход на другой экран — новый экран с самого верха (слой прокрутки общий на все экраны /app);
   // в переписке свой жест (pull-to-stretch), наш там выключен
-  useEffect(() => {
+  // до отрисовки: иначе новый экран на кадр показался бы прокрученным, как прежний
+  useLayoutEffect(() => {
     offRef.current = pathname.startsWith('/app/chat')
     ref.current?.scrollTo(0, 0)
   }, [pathname])
@@ -171,6 +173,18 @@ export function AppScroll({ children }: { children: React.ReactNode }) {
     const files = () => (thrifty ? Promise.resolve([]) : offlineCode().then((m) => m.offlineFiles(), () => []))
     void navigator.serviceWorker.ready.then((r) => later(async () => r.active?.postMessage({ keep, files: await files() }))).catch(() => {})
   }, [pathname])
+
+  // экран открылся с телефона, не дожидаясь сети: не вышла ли тем временем новая версия сайта (lib/new-version.ts)
+  useEffect(() => {
+    let stop: (() => void) | undefined
+    let gone = false
+    const thrifty = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData
+    whenIdle(() => void afterCat().then(versionCode).then((m) => (gone ? undefined : void (stop = m.watchVersion(thrifty ? [] : ['/', ...TABS])))).catch(() => {}))
+    return () => {
+      gone = true
+      stop?.()
+    }
+  }, [])
 
   // курсор в поле — база готовых планов на телефоне просыпается заранее: к «Раздробить» она отвечает сама (lib/pocket-base.ts)
   useEffect(() => {

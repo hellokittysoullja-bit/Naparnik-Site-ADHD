@@ -1,6 +1,7 @@
 import { digits } from './count'
 import { type Now, spell } from './dates'
 import { plain, plural } from './text'
+import { lazy } from '@/lib/quick'
 
 /**
  * Время и дни от слов самого человека: «если сегодня вторник, какой день через 10 дней», «встал в 7:45, пары в 9:20»,
@@ -16,7 +17,7 @@ const MONTHS = ['январ', 'феврал', 'март', 'апрел', 'ма[й
 const MONTH_RE = `(${MONTHS.map((m) => (m.includes('[') ? m : `${m}\\p{L}*`)).join('|')})(?!\\p{L})`
 const monthOf = (w: string) => MONTHS.findIndex((m) => new RegExp(`^${m}`, 'u').test(w))
 const wd = (w: string) => WEEK.findIndex((x) => x.slice(0, 4) === w.slice(0, 4))
-const re = (s: string) => new RegExp(s.replaceAll('@W', WD).replaceAll('@R', REL_RE).replaceAll('@L', LINK).replaceAll('@M', MONTH_RE), 'u')
+const re = (s: string) => lazy(s.replaceAll('@W', WD).replaceAll('@R', REL_RE).replaceAll('@L', LINK).replaceAll('@M', MONTH_RE), 'u')
 const mod = (a: number, b: number) => ((a % b) + b) % b
 const days = (n: number) => `${n} ${plural(n, 'день', 'дня', 'дней')}`
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)

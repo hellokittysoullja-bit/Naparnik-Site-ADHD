@@ -21,6 +21,8 @@ export type Thread = {
   /** кот предложил это дело («дальше ждёт…»): «давай» относится к нему */
   offer: Deal | null
   card: Card | null
+  /** совет, который перебила беда («хомяк сбежал»): когда она кончится, вернуться к нему */
+  left: Card | null
   /** совет дан посреди дела, на этом ходу: «почему?» и «не помогло» сразу после него — о совете, потом снова о деле */
   cardAt: number
   /** ход, на котором кот последний раз напомнил, на чём остановились: два раза подряд не напоминает */
@@ -57,7 +59,7 @@ export type Thread = {
   said: Record<string, number>
   turn: number
 }
-export const fresh = (): Thread => ({ deal: null, at: 0, shelf: [], list: [], offer: null, card: null, cardAt: 0, pointed: -9, tried: 0, theme: null, hint: null, did: false, since: 0, about: '', draft: null, hot: null, topic: '', guess: null, game: null, lastCat: '', lastKind: null, lastKey: null, prev: '', told: [], said: {}, turn: 0 })
+export const fresh = (): Thread => ({ deal: null, at: 0, shelf: [], list: [], offer: null, card: null, left: null, cardAt: 0, pointed: -9, tried: 0, theme: null, hint: null, did: false, since: 0, about: '', draft: null, hot: null, topic: '', guess: null, game: null, lastCat: '', lastKind: null, lastKey: null, prev: '', told: [], said: {}, turn: 0 })
 
 export type Talk = {
   t: Thread

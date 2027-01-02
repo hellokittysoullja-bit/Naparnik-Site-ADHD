@@ -109,9 +109,10 @@ export function takeUrgent(k: Talk, plan: UrgentPlan) {
   t.at = 0
   t.since = t.turn
   t.list = []
+  t.left = t.card
   t.card = t.offer = t.draft = t.theme = t.hint = null
   t.hot = { kind: BODY.has(plan.key) ? 'body' : 'urgent', key: plan.key, at: t.turn }
 }
 
 /** карточки «болит» (content/cat/answers/18-bol.md): дальше тоже речь о боли */
-export const SORE = /^bol-/u
+export const SORE = /^bol-(?!ne-splyu)/u

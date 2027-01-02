@@ -432,8 +432,12 @@ describe('бот: оформление плана (владелец 22.11)', () 
     expect(t).toMatchObject({ total: 40, wait: 43200, at: undefined })
     expect(planText('Подать вычет', steps, t)).toMatch(/⏱ Твоей работы около 40\s?мин, и ждать ещё около 30/)
     const short = timing({ estimate: () => [10, 60] }, 'Постирать', ['Загрузить машину', 'Дождаться конца стирки'], 180, Date.UTC(2026, 10, 22, 9))!
-    expect(short).toMatchObject({ total: 70, at: '13:10' })
-    expect(planText('Постирать', ['Загрузить машину', 'Дождаться конца стирки'], short)).toContain('Всего около')
+    // стирает машина: твоих десять минут, а час — ожидание (01.01)
+    expect(short).toMatchObject({ total: 10, wait: 60, at: undefined })
+    expect(planText('Постирать', ['Загрузить машину', 'Дождаться конца стирки'], short)).toMatch(/Твоей работы около 10\s?мин, и ждать ещё около/)
+    const plain = timing({ estimate: () => [10, 20] }, 'Помыть посуду', ['Собрать посуду', 'Помыть'], 180, Date.UTC(2026, 10, 22, 9))!
+    expect(plain).toMatchObject({ total: 30, at: '12:30' })
+    expect(planText('Помыть посуду', ['Собрать посуду', 'Помыть'], plain)).toContain('Всего около')
   })
   it('текст человека экранируется: теги из дела не становятся разметкой', async () => {
     const { planText } = await import('@/lib/tg/bot')

@@ -123,3 +123,56 @@ export function phrase(words: readonly string[]): string {
   }
   return small ? out : out.charAt(0).toUpperCase() + out.slice(1)
 }
+
+// ───────────────────────────── строки рамок ─────────────────────────────
+/** слово или знаки между словами: «, =», «; », «: » тоже лежат в словаре; одиночный пробел не хранится — он между любыми двумя словами */
+const PIECE = /[A-Za-zА-Яа-яёЁ0-9]+|[^A-Za-zА-Яа-яёЁ0-9]+/g
+const WORDY = /^[A-Za-zА-Яа-яёЁ0-9]/
+/** «следующий шаг начинается со строчной»: обычно после «: » и «; » слово с заглавной, и хранится оно строчным */
+const LOW = '^'
+/** текст строк рамок → слова словаря */
+export function pieces(text: string): string[] {
+  const out: string[] = []
+  let prev = ''
+  for (const x of text.match(PIECE) ?? []) {
+    if (x === ' ') continue
+    if (WORDY.test(x) && (prev === ': ' || prev === '; ')) {
+      const low = x.charAt(0).toLowerCase() + x.slice(1)
+      if (low === x && /[a-zа-яё]/.test(x.charAt(0))) out.push(LOW, x)
+      else out.push(low.toLowerCase() === low ? low : x)
+    } else out.push(x)
+    prev = x
+  }
+  return out
+}
+/** номера слов → текст */
+export function readPieces(code: string, from: number, to: number, dict: readonly string[], [a, b]: Sizes): string {
+  let out = ''
+  let word = false
+  let up = false
+  for (let i = from; i < to; ) {
+    let v = value(code.charCodeAt(i++))
+    if (v >= a + b) {
+      v = a + b * RADIX + ((v - a - b) * RADIX + value(code.charCodeAt(i++))) * RADIX
+      v += value(code.charCodeAt(i++))
+    } else if (v >= a) v = a + (v - a) * RADIX + value(code.charCodeAt(i++))
+    const w = dict[v]
+    if (w === LOW) {
+      up = false
+      continue
+    }
+    const c = w.charCodeAt(0)
+    const letter = (c > 1024 && c < 1106) || (c > 47 && c < 58) || (c > 64 && c < 91) || (c > 96 && c < 123)
+    if (!letter) {
+      out += w
+      up = w === ': ' || w === '; '
+      word = false
+      continue
+    }
+    if (word) out += ' '
+    out += up ? w.charAt(0).toUpperCase() + w.slice(1) : w
+    word = true
+    up = false
+  }
+  return out
+}

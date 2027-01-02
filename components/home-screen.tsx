@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import { useFirstFrameReady } from "@/lib/first-frame";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { motion, useReducedMotion } from "@/components/moving";
 import { Button } from "@/components/ui/button";
@@ -10,6 +9,7 @@ import { ArrowRight, CalendarCheck, Play, Sparkles } from "lucide-react";
 import { CompanionChat } from "@/components/companion-chat";
 import { CatNameForm } from "@/components/cat-name";
 import { EmphasisText } from "@/components/emphasis-text";
+import { TabLink } from "@/components/tabs";
 import { MascotDoll as MascotSvg } from "@/components/mascot-doll";
 import { type MascotExpression } from "@/components/mascot-doll";
 import {
@@ -135,12 +135,12 @@ function buildFirstWord(
   const dayN = Math.floor(now.getTime() / 86_400_000);
   const nightTales = [
     lastFindName
-      ? `Ночью «${lastFindName}» тихо стояла под *звёздами*, а я сторожил. `
+      ? `Ночью твоя находка «${lastFindName}» тихо стояла под *звёздами*, а я сторожил. `
       : "Ночью остров тихо дышал под *звёздами*, а я сторожил. ",
     "Под утро над островом пролетела *падающая звезда*. Хороший знак. ",
     "Ночью море было гладкое, как стекло. Остров ждёт *первый старт* дня. ",
     lastFindName
-      ? `Мне ночью показалось, что «${lastFindName}» *подросла*. Проверим после старта? `
+      ? `Мне ночью показалось, что твоя находка «${lastFindName}» *подросла*. Проверим после старта? `
       : "К утру на берегу прибавилось *ракушек*. Остров живёт. ",
   ];
   const nightLine =
@@ -342,7 +342,8 @@ function readHomeData() {
     lastStepLabel: lastNamed?.label ?? null,
     queuedStep: queued ?? null,
     queuedTask: queued ? (queue?.task ?? null) : null,
-    rareFound: finds.filter((f) => f.rarity === "rare").length,
+    // видов, а не штук: за полгода выходило «19 из 4»
+    rareFound: new Set(finds.filter((f) => f.rarity === "rare").map((f) => f.key)).size,
     pityRipe: pity >= 5,
     firstWord: buildFirstWord(plan, plans, patterns, new Date(), name, intro, lastFind, botCalls() && peekTgState().active),
     stats: patterns,
@@ -979,12 +980,12 @@ export function HomeScreen() {
                         </span>
                         {/* py-3.5 -my-3.5: расширяет тач-цель до 44px, не
                             трогая визуальную высоту строки (WCAG 2.5.8) */}
-                        <Link
+                        <TabLink
                           href="/app/world"
                           className="-my-3.5 inline-flex shrink-0 items-center py-3.5 font-mono text-xs uppercase tracking-wider text-muted-foreground underline-offset-4 hover:text-primary hover:underline"
                         >
                           весь остров →
-                        </Link>
+                        </TabLink>
                       </span>
                     </span>
                   )}
@@ -1020,12 +1021,12 @@ export function HomeScreen() {
                       <span className="min-w-0 font-mono text-xs uppercase tracking-wider tabular-nums text-muted-foreground">
                         {LANDMARK_COUNT} ориентиров ждут
                       </span>
-                      <Link
+                      <TabLink
                         href="/app/world"
                         className="-my-3.5 inline-flex shrink-0 items-center py-3.5 font-mono text-xs uppercase tracking-wider text-muted-foreground underline-offset-4 hover:text-primary hover:underline"
                       >
                         весь остров →
-                      </Link>
+                      </TabLink>
                     </span>
                   )}
                   {/* Вариативный слой награды — раньше этот текст жил только
@@ -1054,12 +1055,12 @@ export function HomeScreen() {
                     </span>
                     .
                   </span>
-                  <Link
+                  <TabLink
                     href="/app/world"
                     className="-my-3.5 inline-flex w-fit items-center py-3.5 font-mono text-xs uppercase tracking-wider text-muted-foreground underline-offset-4 hover:text-primary hover:underline"
                   >
                     она уже ждёт →
-                  </Link>
+                  </TabLink>
                 </div>
               ) : (
                 <div className="flex flex-col gap-1">
@@ -1071,12 +1072,12 @@ export function HomeScreen() {
                     </span>
                     . Полная сессия повышает шанс.
                   </span>
-                  <Link
+                  <TabLink
                     href="/app/world"
                     className="-my-3.5 inline-flex w-fit items-center py-3.5 font-mono text-xs uppercase tracking-wider text-muted-foreground underline-offset-4 hover:text-primary hover:underline"
                   >
                     весь остров →
-                  </Link>
+                  </TabLink>
                 </div>
               )}
 

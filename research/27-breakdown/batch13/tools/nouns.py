@@ -160,6 +160,15 @@ HAND.update({
     'тиктоки': ('p', 0, '', 'тиктоки тиктоков тиктокам тиктоки тиктоками тиктоках'),
     'риэлтор': ('m', 1, 'риэлтор риэлтора риэлтору риэлтора риэлтором риэлторе', 'риэлторы риэлторов риэлторам риэлторов риэлторами риэлторах'),
 })
+# слова из планов для живых фраз (01.01), которых pymorphy3 не знает
+for word, kind, stem in (r.split(':') for r in 'ювелирка:f:ювелирк целлюлит:m:целлюлит танцпол:m:танцпол транслит:m:транслит развлекуха:f:развлекух криптовалюта:f:криптовалют'.split()):
+    HAND[word] = by_stem(kind, stem)
+HAND.update({
+    'хейтеры': ('p', 1, '', 'хейтеры хейтеров хейтерам хейтеров хейтерами хейтерах'),
+    'фоловеры': ('p', 1, '', 'фоловеры фоловеров фоловерам фоловеров фоловерами фоловерах'),
+    'одеялко': ('n', 0, 'одеялко одеялка одеялку одеялко одеялком одеялке', 'одеялки одеялок одеялкам одеялки одеялками одеялках'),
+    'пузико': ('n', 0, 'пузико пузика пузику пузико пузиком пузике', ''),
+})
 HAND = {k: v for k, v in HAND.items() if v}
 G = {'masc': 'm', 'femn': 'f', 'neut': 'n'}
 
@@ -260,7 +269,7 @@ def forms_of_noun(w):
         # так и написали — во множественном: единственное не нужно
         return 'p', anim, [], line('plur'), False
     sg, pl = line('sing'), line('plur')
-    if 'Sgtm' in p.tag:
+    if 'Sgtm' in p.tag or w == 'тесто':  # «купить тест» — про тест, а не про тесто
         pl = []
     return g, anim, sg, pl, False
 
@@ -339,7 +348,14 @@ bad = []
 alive = []
 classes = []
 # nouns.txt — большой словарь, nouns-rows.txt — слова из строк рамок и новые классы
-for line in [l for name in ('nouns.txt', 'nouns-rows.txt') for l in open(os.path.join(HERE, '..', name), encoding='utf-8')]:
+# nouns-live.txt — предметы из планов для настоящих фраз людей (live-01-01/tools/rows.py): отдельным списком, их база смотрит
+# вторым заходом (compose.ts, widely), поэтому старый словарь от них не меняется ни на слово
+LIVE_FILE = '../live-01-01/nouns-live.txt'
+# nouns-fix.txt — предметы из исправлений (plans/fix.txt): их знают оба захода; слову из старого словаря ничего не добавляют
+FIX_FILE = '../live-01-01/nouns-fix.txt'
+fixes = set()
+late = set()
+for name, line in [(name, l) for name in ('nouns.txt', 'nouns-rows.txt', FIX_FILE, LIVE_FILE) for l in open(os.path.join(HERE, '..', name), encoding='utf-8')]:
     line = line.strip()
     if not line or line.startswith('#'):
         continue
@@ -388,8 +404,12 @@ for line in [l for name in ('nouns.txt', 'nouns-rows.txt') for l in open(os.path
             f = (sg[i] if sg else [''] * 6) + (pl[i] if pl else [''] * 6)
             table.append(tuple(up(x) if names and x else x for x in f))
         key = tuple(table)
+        if name == LIVE_FILE and key not in entries:
+            late.add(key)
+        if name == FIX_FILE and key not in entries:
+            fixes.add(key)
         if key in entries:
-            if cls not in entries[key]['classes']:
+            if cls not in entries[key]['classes'] and (name not in (LIVE_FILE, FIX_FILE) or key in late or key in fixes):
                 entries[key]['classes'].append(cls)
         else:
             entries[key] = {'classes': [cls], 'g': g, 'anim': anim, 'head': head, 'raw': raw}
@@ -404,6 +424,8 @@ drop = set()
 for key in order:
     if not all(k[0] for k in key):
         for other in bypl.get(tuple(k[6:] for k in key), []):
+            if other in late and key not in late:
+                continue
             mine = [c for c in entries[key]['classes'] if c not in entries[other]['classes']]
             entries[key]['classes'] = mine
             if not mine:
@@ -430,7 +452,9 @@ for key in order:
     rows.append((' '.join(ws), d))
 D36 = '0123456789abcdefghijklmnopqrstuvwxyz'
 b36 = lambda n: D36[n] if n < 36 else b36(n // 36) + D36[n % 36]
-text = ';'.join(f"{re.sub(r'~(\d+)', lambda m: '~' + b36(int(m.group(1))), w)}:{d['g'].upper() if d['anim'] else d['g']}{d['head']}{','.join(b36(classes.index(c)) for c in d['classes'])}" for w, d in rows)
+line_of = lambda w, d: f"{re.sub(r'~(\d+)', lambda m: '~' + b36(int(m.group(1))), w)}:{d['g'].upper() if d['anim'] else d['g']}{d['head']}{','.join(b36(classes.index(c)) for c in d['classes'])}"
+text = ';'.join(line_of(w, d) for key, (w, d) in zip(order, rows) if key not in late)
+live = ';'.join(line_of(w, d) for key, (w, d) in zip(order, rows) if key in late)
 par = '|'.join(','.join(p) for p in paradigms)
 out = f"""// СГЕНЕРИРОВАНО research/27-breakdown/batch13/tools/nouns.py из nouns.txt — руками не править.
 /** классы предметов по номерам */
@@ -439,9 +463,11 @@ export const NOUN_CLASSES = {json.dumps(' '.join(classes), ensure_ascii=False)}
 export const NOUN_ENDINGS = {json.dumps(par, ensure_ascii=False)}
 /** «основа~набор»: род (М — одушевлённый) и какое слово главное, потом номера классов */
 export const NOUN_WORDS = {json.dumps(text, ensure_ascii=False)}
+/** то же для предметов из живых фраз (live-01-01): их знает только второй заход */
+export const NOUN_WORDS_LIVE = {json.dumps(live, ensure_ascii=False)}
 """
 open(os.path.join(ROOT, 'lib/ai/agents/nouns-pack.ts'), 'w', encoding='utf-8').write(out)
-print('классов', len(classes), 'предметов', len(rows), 'наборов', len(paradigms), 'байт', len(out.encode()), 'не разобрано', len(bad))
+print('классов', len(classes), 'предметов', len(rows) - len(late), '+', len(late), 'наборов', len(paradigms), 'байт', len(out.encode()), 'не разобрано', len(bad))
 print('\n'.join(bad[:80]))
 print('живые по классу:', ', '.join(alive))
 if '--dump' in sys.argv:

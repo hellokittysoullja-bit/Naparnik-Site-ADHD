@@ -1,3 +1,4 @@
+import { guess } from './step-guess'
 import { PLANS } from './base-pack'
 import { sameWords } from './base-shelf'
 import { basePlan, dealOf, eachStep, ENTRIES, entryCodes, entryTitle, MAIN, WORD_COUNT, wordAt, type BasePlan } from './base-store'
@@ -40,15 +41,18 @@ const norm = (t: string) => stepTokens(t).join(' ')
 
 /** основа → её номер; слово словаря базы → номера его основ (31.12: 62 тысячи шагов лежат числами, а не строками) */
 const stemIds = new Map<string, number>()
+const idOf = (t: string) => {
+  let id = stemIds.get(t)
+  if (id === undefined) stemIds.set(t, (id = stemIds.size))
+  return id
+}
 const stemsOfWord: (number | number[] | undefined)[] = new Array(WORD_COUNT)
 function stemsOf(word: number): number | number[] {
   const ready = stemsOfWord[word]
   if (ready !== undefined) return ready
-  const list = stepTokens(wordAt(word)).map((t) => {
-    let id = stemIds.get(t)
-    if (id === undefined) stemIds.set(t, (id = stemIds.size))
-    return id
-  })
+  // почти все слова словаря — просто слова: разбирать их как фразу незачем
+  const w = wordAt(word)
+  const list = (/^[а-я]{3,}$/.test(w) ? (STOP.has(w) ? [] : [stem(w)]) : stepTokens(w)).map(idOf)
   return (stemsOfWord[word] = list.length === 1 ? list[0] : list)
 }
 
@@ -134,29 +138,6 @@ class Rows {
 }
 const NOWHERE: Uint32Array = new Uint32Array(0)
 
-type Index = { steps: Rows; minutes: Uint32Array; plan: Uint16Array; names: Rows }
-let built: Index | null = null
-/** шаги всех планов с минутами и названия планов: собирается с первого шага, которого нет в плане самого дела */
-function index(): Index {
-  if (built) return built
-  const steps = new Rows()
-  const minutes: number[] = []
-  const plan: number[] = []
-  eachStep((p, words, m) => {
-    steps.add(words)
-    minutes.push(m)
-    plan.push(p)
-  })
-  const names = new Rows()
-  const codes: number[] = []
-  for (let i = 0; i < PLANS; i++) {
-    codes.length = 0
-    entryCodes(i, codes)
-    names.add(codes)
-  }
-  built = { steps, minutes: Uint32Array.from(minutes), plan: Uint16Array.from(plan), names }
-  return built
-}
 const idsOf = (tokens: readonly string[]) => tokens.map((t) => stemIds.get(t))
 /** план базы с этим названием, буква в букву без знаков и регистра */
 function planNo(title: string): number | undefined {
@@ -164,16 +145,27 @@ function planNo(title: string): number | undefined {
   return sameWords(title).findLast((e) => e < PLANS && normalize(entryTitle(e)) === key)
 }
 
-/** такой же шаг уже есть в чьём-то плане: его минуты поставлены руками */
-export function isBaseStep(text: string): boolean {
-  const { steps } = index()
-  const q = stepTokens(text)
-  return q.length > 0 && steps.same(idsOf(q)).length > 0
-}
-
-function median(xs: number[]): number {
-  const s = [...xs].sort((a, b) => a - b)
-  return s[Math.floor((s.length - 1) / 2)]
+/** шаги, которые слово в слово стоят в чьём-то плане базы: один проход по планам на все сразу */
+export function baseSteps(texts: readonly string[]): Set<string> {
+  const found = new Set<string>()
+  const asked = new Map<number, { text: string; q: number[] }[]>()
+  for (const text of texts) {
+    const q = stepTokens(text).map(idOf)
+    if (q.length) asked.set(q[0], [...(asked.get(q[0]) ?? []), { text, q }])
+  }
+  if (!asked.size) return found
+  const row: number[] = []
+  eachStep((_, words) => {
+    row.length = 0
+    for (const w of words) {
+      const s = stemsOf(w)
+      for (const id of typeof s === 'number' ? [s] : s) if (!row.includes(id)) row.push(id)
+      // первое слово не то — дальше не читаем
+      if (row.length && !asked.has(row[0])) return
+    }
+    for (const { text, q } of asked.get(row[0]) ?? []) if (q.length === row.length && q.every((id, k) => id === row[k])) found.add(text)
+  })
+  return found
 }
 
 /** взвешенная медиана: минута, на которую приходится середина суммарного веса */
@@ -192,12 +184,23 @@ function weightedMedian(items: { minutes: number; w: number }[]): number {
 const UNKNOWN = Math.log(1 + 15000)
 const sumIdf = (ids: readonly (number | undefined)[], rows: Rows) => ids.reduce<number>((a, id) => a + (rows.weight(id) ?? UNKNOWN), 0)
 
-/**
- * Минуты одного шага; `deal` — название дела (план похожего дела весит больше). `skipPlan` — только для проверки
- * точности: оценить шаги дела, будто его плана в базе нет
- */
-export function estimateStep(text: string, deal?: string, skipPlan?: string): number {
-  return pieceOf(text) || Math.max(bySimilar(text, deal, skipPlan), slowWait(text, deal), chunkOf(text, deal))
+/** «Почитать 20 минут», «погулять полчаса»: сколько — сказано самим человеком. «Поставить таймер на 20 минут», «лечь на час раньше» — не про шаг */
+const SAYS = /^(?!поставить|завести|включить|лечь|ложиться|прийти|выйти|встать|договориться|попросить|перенести|сдвинуть)\S+(?:ть|ти|чь)(?:ся)?\s(?:.*\s)?(?:(\d+)\s*(минут|мин|час)\S*|(полчаса)|(час))\.?$/
+const NOT_LONG = /(?:раньше|позже|через|кажд|таймер|до\s|после|раз\s+в|за\s+(?:\d|час|полчаса))/
+export function saysTime(text: string): number {
+  const t = text.trim().toLowerCase()
+  const m = NOT_LONG.test(t) ? null : SAYS.exec(t)
+  if (!m) return 0
+  return m[3] ? 30 : m[4] ? 60 : Number(m[1]) * (m[2] === 'час' ? 60 : 1)
+}
+
+/** Минуты одного шага, которого в плане базы нет; `deal` — название дела */
+export function estimateStep(text: string, deal?: string): number {
+  return saysTime(text) || pieceOf(text) || Math.max(byWords(text), slowWait(text, deal), chunkOf(text, deal))
+}
+function byWords(text: string): number {
+  const tokens = stepTokens(text)
+  return tokens.length ? nice(guess(tokens)) : 5
 }
 
 /**
@@ -247,60 +250,17 @@ const pieceOf = (text: string) =>
   /^(?:приклеить|подклеить|положить|уложить|поклеить|наклеить|снять|зашпаклевать|заделать|замазать|закрасить|покрасить)\s(?:.*\s)?(?:одн[уо]|перв[уы]\S*|треснут|отвалив|отпавш|отклеив|кусо[кч]|уг[ао]л|участок|трещин|дырк)/.test(text.toLowerCase()) &&
   /плитк|кафел|обо[ий]|стен|потол|трещин|дырк/.test(text.toLowerCase())
     ? 20
-    : 0
+    : /^(?:убрать|вывести|оттереть|отмыть|удалить|отстирать|закрасить|стереть)\s(?:\S+\s)?пят(?:н[оаы]|ен)/.test(text.toLowerCase())
+      ? 20
+      : 0
 
-function bySimilar(text: string, deal?: string, skipPlan?: string): number {
-  const { steps, minutes, plan, names } = index()
-  const tokens = stepTokens(text)
-  if (!tokens.length) return 5
-  const q = idsOf(tokens)
-  const skip = skipPlan === undefined ? -1 : (planNo(skipPlan) ?? -1)
-  const keep = (i: number) => plan[i] !== skip
-  const mins = (list: readonly number[]) => list.filter(keep).map((i) => minutes[i])
-  const ex = mins(steps.same(q))
-  if (ex.length) return median(ex)
-
-  const dealTokens = deal ? idsOf(stepTokens(deal)) : []
-  const qw = sumIdf(q, steps)
-  const scores = new Map<number, number>()
-  // совпало ли что-то кроме глагола: «Положить плитку» не должен брать время у «Положить ключи на место»
-  const content = new Set<number>()
-  q.forEach((t, k) => {
-    const w = steps.weight(t)
-    if (!w) return
-    for (const i of steps.where(t)) {
-      scores.set(i, (scores.get(i) ?? 0) + w)
-      if (k > 0) content.add(i)
-    }
-  })
-  const ranked: { minutes: number; w: number }[] = []
-  for (const [i, shared] of scores) {
-    if (!keep(i)) continue
-    let s = shared / Math.sqrt(qw * steps.total(i))
-    if (steps.at(i, 0) === q[0]) s *= 1.5
-    if (q.length > 1 && !content.has(i)) s *= 0.6
-    if (dealTokens.length) {
-      const p = plan[i]
-      const overlap = dealTokens.filter((t) => t !== undefined && names.has(p, t)).length
-      if (overlap) s *= 1 + 3 * Math.min(1, overlap / Math.max(1, names.length(p)))
-    }
-    if (s >= 0.3) ranked.push({ minutes: minutes[i], w: s })
-  }
-  if (ranked.length) {
-    ranked.sort((a, b) => b.w - a.w)
-    return weightedMedian(ranked.slice(0, 9))
-  }
-  const byVerb = mins(Array.from(steps.where(q[0])).filter((i) => steps.at(i, 0) === q[0]))
-  if (byVerb.length >= 3) return median(byVerb)
-  return 10
-}
-
-/** Минуты на каждый шаг дела: свой план из базы — его минуты; иначе каждый шаг — по самым похожим шагам базы */
+/** Минуты на каждый шаг дела: свой план из базы — его минуты; иначе каждый шаг — по своим словам */
 export function estimateDeal(title: string, steps: string[], known?: { steps: readonly string[]; minutes?: readonly (number | undefined)[] }): number[] {
   const p = planNo(title)
   const plan = p === undefined ? null : basePlan(p)
   const own = new Map<string, number>()
-  plan?.steps.forEach((s, i) => own.set(norm(s), plan.minutes[i]))
+  const real = plan && calibratePlan(plan.steps, plan.minutes)
+  plan?.steps.forEach((s, i) => own.set(norm(s), real![i]))
   // план, которым поиск узнал дело («Пойти к психиатру» → «Сходить к психиатру»): его шаги — с его минутами
   // и его минуты важнее сырых: у плана из поиска уже поправка суммы (calibratePlan)
   known?.steps.forEach((s, i) => {
@@ -324,17 +284,20 @@ const CAL_P = 0.93
 const NICE = [1, 2, 3, 4, 5, 7, 10, 12, 15, 20, 25, 30, 40, 45, 60, 75, 90, 120, 150, 180, 240, 300, 360, 480, 600, 720]
 export const nice = (m: number) => (m >= 720 ? Math.round(m / 60) * 60 : NICE.reduce((b, x) => (Math.abs(x - m) < Math.abs(b - m) ? x : b), 1))
 
+/** ожидание и работа машины (стирка, духовка, доставка) идут столько, сколько идут, — поправка сжимает только руки */
+export const keepsTime = (step: string, m: number) => {
+  const t = step.trim()
+  return isWaitStep(t) || RESULT.test(t) || MACHINE.test(t) || goesByItself(t, m) || hasLongWait(t, m)
+}
+/** во сколько раз поправка сжимает руки в этом плане */
+export function squeeze(steps: readonly string[], minutes: readonly number[]): number {
+  const { work } = splitMinutes(steps, minutes)
+  return work <= 3 ? 1 : Math.min(1, (CAL_K * work ** CAL_P) / work)
+}
 /** минуты шагов с поправкой суммы: работа сжимается, долгое ожидание как было, каждый шаг — не меньше минуты */
 export function calibratePlan(steps: readonly string[], minutes: readonly number[]): number[] {
-  const { work } = splitMinutes(steps, minutes)
-  if (work <= 3) return [...minutes]
-  const f = Math.min(1, (CAL_K * work ** CAL_P) / work)
-  return minutes.map((m, i) => {
-    const t = steps[i]?.trim() ?? ''
-    // ожидание и работа машины (стирка, духовка, доставка) идут столько, сколько идут, — сжимаются только руки
-    if (isWaitStep(t) || RESULT.test(t) || MACHINE.test(t) || goesByItself(t, m) || hasLongWait(t, m)) return m
-    return Math.max(1, nice(m * f))
-  })
+  const f = squeeze(steps, minutes)
+  return f === 1 ? [...minutes] : minutes.map((m, i) => (keepsTime(steps[i] ?? '', m) ? m : Math.max(1, nice(m * f))))
 }
 
 /**

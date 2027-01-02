@@ -1,11 +1,12 @@
 import { digits, show } from './count'
 import { spell } from './dates'
 import { plural } from './text'
+import { lazy } from '@/lib/quick'
 
 /** Перевод единиц: длина, вес, объём, площадь, память, градусы и кухонные меры */
 
 type Unit = { re: RegExp; k: number; of: string; one: string; few: string; many: string; in: string }
-const u = (of: string, k: number, re: string, one: string, few: string, many: string, inside: string): Unit => ({ of, k, re: new RegExp(`^(?:${re})$`, 'u'), one, few, many, in: inside })
+const u = (of: string, k: number, re: string, one: string, few: string, many: string, inside: string): Unit => ({ of, k, re: lazy(`^(?:${re})$`, 'u'), one, few, many, in: inside })
 const UNITS: Unit[] = [
   u('m', 0.001, 'мм|миллиметр\\p{L}*', 'миллиметр', 'миллиметра', 'миллиметров', 'миллиметре'),
   u('m', 0.01, 'см|сантиметр\\p{L}*', 'сантиметр', 'сантиметра', 'сантиметров', 'сантиметре'),

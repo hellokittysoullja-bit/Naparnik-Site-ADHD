@@ -1,4 +1,6 @@
 import { forMatching } from '@/lib/ai/guards/normalize'
+import { fromTranslit } from '@/lib/translit'
+import { lazy } from '@/lib/quick'
 
 /**
  * Слова человека для кота, который отвечает без нейросети (31.12): основы слов, мелкие словечки, раскладка, растянутые
@@ -11,6 +13,8 @@ const ENGLISH = /(?<![a-z])(?:the|you|are|is|am|i|to|do|it|and|what|how|hello|hi
 export function fromLatin(text: string): string {
   const t = text.toLowerCase()
   if (/\p{Script=Cyrillic}/u.test(t) || !/[a-z]{3}/.test(t) || ENGLISH.test(t)) return text
+  const typed = fromTranslit(t)
+  if (typed) return typed
   const out = [...t].map((ch) => KEYS.get(ch) ?? ch).join('')
   // у русского слова есть гласная не реже чем через четыре буквы
   return /[аеиоуыэюя]/.test(out) && !/[бвгджзйклмнпрстфхцчшщъь]{5}/.test(out) ? out : text
@@ -22,12 +26,13 @@ export function plain(text: string): string {
     .replace(/[«»„“”"]/g, '"')
     .replace(/[—–−]/g, '-')
     .replace(/(\p{L})\1{2,}/gu, '$1')
+    .replace(/(?<!\p{L})вай[\s-]+фа(?=[йяею])/gu, 'вайфа')
     .trim()
 }
 
 const VOWEL = /[аеиоуыэюя]/
 const A = '(?<=[ая])'
-const re = (s: string) => new RegExp(s, 'u')
+const re = (s: string) => lazy(s, 'u')
 const GERUND = re(`(?:(?:ив|ыв)(?:ши(?:сь)?)?|${A}в(?:ши(?:сь)?)?)$`)
 const ADJ = '(?:ее|ие|ые|ое|ими|ыми|ей|ий|ый|ой|ем|им|ым|ом|его|ого|ему|ому|их|ых|ую|юю|ая|яя|ою|ею)'
 const ADJECTIVE = re(`(?:(?:ивш|ывш|ующ|${A}(?:ем|нн|вш|ющ|щ))?${ADJ})$`)

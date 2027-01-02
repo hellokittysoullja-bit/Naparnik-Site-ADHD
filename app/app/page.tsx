@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
 import { HomeCamp } from "@/components/home-camp";
 import { preloadCatPoster, preloadDoll, preloadFonts } from "@/lib/font-preload";
+import { TAB_TITLES } from "@/lib/tab-list";
 
 export const metadata: Metadata = {
-  title: "Дом — Напарник",
+  title: TAB_TITLES["/app"],
   description: "Твой шаг на сейчас и кот у костра.",
 };
 

@@ -2,7 +2,18 @@ import { TASK_ALIASES } from '@/lib/ai/agents/breakdown-aliases'
 import { GOBLIN_PLANS } from '@/lib/ai/agents/breakdown-goblin'
 import { GOBLIN_MINUTES } from '@/lib/ai/agents/breakdown-minutes'
 import { VERB_FORMS, VERB_FORMS_LEAD } from '@/lib/ai/agents/breakdown-verb-forms'
-import { digit, packWords, RADIX, tokens, wordCode, type Sizes } from '@/lib/ai/agents/pack'
+import { FRAMES_ANY } from '@/lib/ai/agents/frames-any'
+import { FRAMES_HOME } from '@/lib/ai/agents/frames-home'
+import { FRAMES_LIFE } from '@/lib/ai/agents/frames-life'
+import { FRAMES_MORE } from '@/lib/ai/agents/frames-more'
+import { FRAMES_NEW } from '@/lib/ai/agents/frames-new'
+import { FRAMES_ROWS_A } from '@/lib/ai/agents/frames-rows-a'
+import { FRAMES_ROWS_B } from '@/lib/ai/agents/frames-rows-b'
+import { FRAMES_ROWS_C } from '@/lib/ai/agents/frames-rows-c'
+import { FRAMES_ROWS_D } from '@/lib/ai/agents/frames-rows-d'
+import { FRAMES_ROWS_E } from '@/lib/ai/agents/frames-rows-e'
+import { FRAMES_ROWS_F } from '@/lib/ai/agents/frames-rows-f'
+import { digit, packWords, pieces, RADIX, readPieces, tokens, wordCode, type Sizes } from '@/lib/ai/agents/pack'
 import { ALL_TEMPLATES } from '@/lib/templates'
 
 /** Из читаемых исходников базы — компактный base-pack.ts (scripts/build-base.mjs); зачем и как он устроен — lib/ai/agents/pack.ts */
@@ -62,6 +73,49 @@ export const MINUTES = [${minutes.join(', ')}] as const
 /** названия, у которых есть синонимы, а своего плана нет */
 export const NOWHERE: readonly string[] = ${JSON.stringify(nowhere)}
 ${text('WORDS', 'слова планов и названий: частые, средние, редкие', lists.map(packWords).join(''))}${text('PLAN_CODES', 'название, шаги, у каждого шага — номер его минут', packedPlans)}${text('ALIAS_CODES', 'номер дела и его синонимы', packedAliases)}${text('FORMS', 'глагол и его формы', verbs(VERB_FORMS))}${text('FORMS_LEAD', 'формы, которые бывают и не глаголом: только первым словом', verbs(VERB_FORMS_LEAD))}`
+}
+
+/** строки рамок — номерами слов (frame-store.ts); порядок файлов — как их читает compose.ts: первый — исправления (главнее всех), последний — второй заход */
+export function packFrames(): string {
+  const files = [FRAMES_ROWS_F, FRAMES_HOME, FRAMES_LIFE, FRAMES_ANY, FRAMES_MORE, FRAMES_NEW, FRAMES_ROWS_A, FRAMES_ROWS_B, FRAMES_ROWS_C, FRAMES_ROWS_D, FRAMES_ROWS_E].map((text) =>
+    text
+      .split('\n= ')
+      .slice(1)
+      .map((part) => {
+        const nl = part.indexOf('\n')
+        return [part.slice(0, nl), part.slice(nl + 1).split('\n').filter((l) => l && l !== '`').join('\n')]
+      }),
+  )
+  const count = new Map<string, number>()
+  const cut = files.map((blocks) => blocks.map((b) => b.map((text) => {
+    const t = pieces(text)
+    for (const w of t) count.set(w, (count.get(w) ?? 0) + 1)
+    return t
+  })))
+  const seps = [...count.keys()].filter((w) => !/^[A-Za-zА-Яа-яёЁ0-9]/.test(w)).sort()
+  const often = [...count].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([w]) => w)
+  const sizes = bestSizes(often.map((w) => count.get(w)!))
+  const [a, b] = sizes
+  const named = (w: string) => (seps.includes(w) ? `_${seps.indexOf(w)}` : w)
+  const real = new Map(often.map((w) => [named(w), w]))
+  const lists = [often.slice(0, a), often.slice(a, a + b * RADIX), often.slice(a + b * RADIX)].map((l) => l.map(named).sort())
+  const dict = lists.flat().map((w) => real.get(w)!)
+  const id = new Map(dict.map((w, i) => [w, i]))
+  const codes = cut.map((blocks, f) => blocks.map((block, k) => block.map((ws, side) => {
+    const code = ws.map((w) => wordCode(id.get(w)!, sizes)).join('')
+    if (readPieces(code, 0, code.length, dict, sizes) !== files[f][k][side]) throw new Error(`упаковка портит строку рамки: «${files[f][k][side].slice(0, 200)}»`)
+    return code
+  }).join(' ') + '!').join(''))
+  return `// СГЕНЕРИРОВАНО scripts/build-base.mjs из frames-*.ts — руками не править: правятся они. Как устроено — pack.ts, читает frame-store.ts
+export const FRAME_SIZES = [${a}, ${b}] as const
+/** знаки между словами */
+export const FRAME_SEPS: readonly string[] = ${JSON.stringify(seps)}
+export const FRAME_WORDS: string = ${JSON.stringify(lists.map(packWords).join(''))}
+/** заголовок, строки; последний файл — второй заход */
+export const FRAME_CODES: readonly string[] = [
+${codes.map((c) => JSON.stringify(c)).join(',\n')},
+]
+`
 }
 
 /** сколько слов сделать короткими и средними, чтобы текст вышел короче всего и номеров хватило на все */

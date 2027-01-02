@@ -2,8 +2,8 @@ import { expect, test } from '@playwright/test'
 
 /**
  * «Оценить время» в «Делах» (18.11): без модели, по базе оценённых шагов; «Считаю время…» видно всегда 1–1,5 с,
- * потом сумма дела. Дело из базы — ручные минуты с поправкой суммы (22.11, research/30-estimate): «Постирать бельё»
- * 3+1+1+1+60+1+7 = 74 минуты (стирка машиной не сжимается).
+ * потом сумма дела. Шаги у «Постирать бельё» свои, не из базы (02.01): твоей работы — четверть часа, а машина крутит сама,
+ * поэтому полтора часа стоят рядом, «и ждать …». До 01.01 стирка считалась работой: «1 час 14 минут».
  */
 test('«Оценить время»: сначала «Считаю время…» не меньше секунды, потом честная сумма дела', async ({ page }) => {
   await page.goto('/app/deals')
@@ -19,7 +19,8 @@ test('«Оценить время»: сначала «Считаю время…
   const t0 = Date.now()
   await page.getByRole('button', { name: 'Оценить время' }).click()
   await expect(page.getByRole('button', { name: 'Считаю время…' })).toBeVisible()
-  await expect(page.getByText('1 час 14 минут')).toBeVisible({ timeout: 5_000 })
+  await expect(page.getByText('16 минут', { exact: true })).toBeVisible({ timeout: 5_000 })
+  await expect(page.getByText(/^и ждать 1 час 30 минут/)).toBeVisible()
   expect(Date.now() - t0).toBeGreaterThanOrEqual(950)
 })
 

@@ -133,3 +133,25 @@ export function lemmas(word: string): ReadonlySet<string> {
   known.set(w, out)
   return out
 }
+
+/** Есть ли такое слово хоть в какой-то форме: то же, что lemmas(w).size > 0, но до первой найденной и ничего не запоминая — для тысяч
+ *  написаний слова с опиской (02.01) */
+export function isForm(w: string): boolean {
+  const ready = known.get(w)
+  if (ready) return ready.size > 0
+  if (!rules) load()
+  if (flagsOf(w) !== undefined) return true
+  for (let k = 0; k <= Math.min(longest, w.length - 1); k++) {
+    const tail = rules!.get(w.slice(w.length - k))
+    if (!tail) continue
+    const body = w.slice(0, w.length - k)
+    let base = ''
+    let flags: string | undefined
+    for (const r of tail) {
+      if (r.cond && !(r.test ??= new RegExp(`${r.cond}$`)).test(body + r.strip)) continue
+      if (base !== body + r.strip) flags = flagsOf((base = body + r.strip))
+      if (flags?.includes(r.flag)) return true
+    }
+  }
+  return false
+}

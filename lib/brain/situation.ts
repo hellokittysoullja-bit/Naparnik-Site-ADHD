@@ -1,4 +1,6 @@
+import { isPast } from '@/lib/infinitive'
 import { plain } from './text'
+import { lazy } from '@/lib/quick'
 
 /**
  * Дело, у которого нет глагола (31.12): «гора посуды», «цветы засохли», «в гараже бардак», «начальник ждёт отчёт к пяти»,
@@ -7,7 +9,7 @@ import { plain } from './text'
  */
 const B = '(?<!\\p{L})'
 const E = '(?!\\p{L})'
-const r = (s: string) => new RegExp(s, 'u')
+const r = (s: string) => lazy(s, 'u')
 
 const MESS = `(?:бардак|срач|хаос|свинарник|помойка|беспорядок|свалка|разгром|кавардак|завалы?|гряз(?:ь|но)|не\\s+убрано|не\\s+прибрано|развал)`
 /** где беспорядок → как называется дело */
@@ -155,7 +157,7 @@ export function idleThing(said: string): { thing: string; act: string } | null {
   const cut = raw.findIndex((w) => AFTER_THING.test(w))
   // «беговую дорожку» — два слова, «гитару стоит» — одно
   const list = (cut < 0 ? raw : raw.slice(0, cut)).filter((_, i, all) => i === 0 || /(?:ую|ый|ий|ой|ые|ие|ую|ое|ее)$/u.test(all[0]))
-  if (!list.length || list.some((w) => NOT_THING.test(w))) return null
+  if (!list.length || list.some((w) => NOT_THING.test(w) || (w.length > 5 && isPast(w)))) return null
   const said1 = (bought ? list : list.map(acc)).join(' ')
   // «накупила книг»: после «накупила» — родительный, а «достать» просит «книги»
   const heap = bought !== null && /(?<!\p{L})накупил/u.test(t)

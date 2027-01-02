@@ -46,7 +46,7 @@ function keyProblems(value) {
   const out = []
   for (const one of value.split(';').map((x) => x.trim()).filter(Boolean)) {
     const cut = one.indexOf(':')
-    for (const m of cut < 0 ? [] : one.slice(0, cut).trim().split(/[\s|]+/)) if (!KEY_MARKS.has(m.replace('!', ''))) out.push(`в ключах «${one}» непонятно «${m}» до двоеточия`)
+    for (const m of cut < 0 ? [] : one.slice(0, cut).trim().split(/[\s|]+/)) if (!KEY_MARKS.has(m.replace('!', '')) && !/^(?:[1-9]|1\d)$/.test(m)) out.push(`в ключах «${one}» непонятно «${m}» до двоеточия`)
     for (const g of one.slice(cut + 1).split('+')) {
       const items = g.trim().replace(/^-/, '').split('|').map((x) => x.trim())
       if (items.some((x) => !x)) out.push(`в ключах «${one}» пустое слово`)

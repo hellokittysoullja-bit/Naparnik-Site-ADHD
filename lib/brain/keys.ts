@@ -52,13 +52,13 @@ function parse(text: string, exact: boolean, names?: ReadonlySet<string>): Patte
       const marks = cut < 0 ? [] : one.slice(0, cut).trim().split(/[\s|]+/)
       const loud = marks.some((m) => m.endsWith('!'))
       const clean = marks.map((m) => m.replace('!', ''))
-      const bad = clean.find((m) => !AIMS.has(m) && !ASKS.has(m) && !FORMS.has(m) && !/^\d$/.test(m))
+      const bad = clean.find((m) => !AIMS.has(m) && !ASKS.has(m) && !FORMS.has(m) && !/^\d{1,2}$/.test(m))
       if (bad) throw new Error(`в ключах «${one}» непонятно «${bad}» до двоеточия`)
       const parts = one.slice(cut + 1).split('+').map((g) => g.trim()).filter(Boolean)
       const groups = parts.filter((g) => !g.startsWith('-')).map((g) => g.split('|').filter((x) => x.trim()).map((x) => item(x, exact, names)))
       const ban = parts.filter((g) => g.startsWith('-')).flatMap((g) => g.slice(1).split('|').filter((x) => x.trim()).map((x) => item(x, exact)))
       if (!groups.length) throw new Error(`в ключах «${one}» нет ни одного слова`)
-      return { ask: clean.filter((m) => ASKS.has(m)) as Ask[], loud, aim: (clean.find((m) => AIMS.has(m)) as Aim | 'любой' | undefined) ?? null, asks: clean.includes('точка') ? false : clean.includes('вопрос') ? true : null, spare: Number(clean.find((m) => /^\d$/.test(m)) ?? 0), groups, ban, no: groups.some((g) => g.some((it) => it.stem === 'не' || it.stem === 'нет')) }
+      return { ask: clean.filter((m) => ASKS.has(m)) as Ask[], loud, aim: (clean.find((m) => AIMS.has(m)) as Aim | 'любой' | undefined) ?? null, asks: clean.includes('точка') ? false : clean.includes('вопрос') ? true : null, spare: Number(clean.find((m) => /^\d{1,2}$/.test(m)) ?? 0), groups, ban, no: groups.some((g) => g.some((it) => it.stem === 'не' || it.stem === 'нет')) }
     })
 }
 

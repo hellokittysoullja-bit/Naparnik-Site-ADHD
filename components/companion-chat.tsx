@@ -11,8 +11,8 @@ import { PullToStretch } from '@/components/pull-to-stretch'
 import { BubbleTail, type Reaction } from '@/components/chat-bubble'
 import { ChatRow } from '@/components/chat-row'
 import { EmphasisText } from '@/components/emphasis-text'
+import { TabLink } from '@/components/tabs'
 import { SPRING_ITEM, SPRING_SNAPPY } from '@/lib/motion'
-import Link from 'next/link'
 import {
   applyMemoryOps,
   buildMemoryContext,
@@ -33,11 +33,13 @@ import {
 import { planDate } from '@/lib/when'
 import { loadSimplePlan } from '@/lib/simple-plan-load'
 import { askCat, askOf, isAlone, leftAlone, memoOf, wakeCat } from '@/lib/cat-line'
+import { upsertDeals } from '@/lib/deals'
 import type { StartCard } from '@/lib/start-card'
 import { inTelegram } from '@/lib/tg-webapp'
 import { buildSuggestions } from '@/lib/chat-chips'
 import { fitMessages } from '@/lib/chat-fit'
 import { plainText } from '@/lib/emphasis'
+import { painted } from '@/lib/idle'
 import { atTouch, lazyCode } from '@/lib/lazy-part'
 import { post, streamed } from '@/lib/post'
 import { plain, soon } from '@/lib/words'
@@ -55,7 +57,18 @@ import { TOOL_DONE, TOOL_REFUSED, coerceToolInput, readTool } from '@/lib/ai/too
 import { toFactOp } from '@/lib/ai/memory/policy'
 import { useChatClient } from '@/hooks/use-chat-client'
 import { useClientMount } from '@/hooks/use-client-mount'
+import { useGradual } from '@/hooks/use-gradual'
 import type { UIMessage } from 'ai'
+
+/**
+ * К свежему: издалека — сразу почти к концу, и только остаток плавно, как в Telegram. Раньше своя реплика в длинной переписке
+ * появлялась на экране, когда мимо проедет вся история: на слабом телефоне это две секунды (01.01)
+ */
+const toEnd = (el: HTMLElement, rest: number) => {
+  const end = el.scrollHeight - el.clientHeight
+  if (end - el.scrollTop > el.clientHeight * 1.5) el.scrollTop = end - rest
+  el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
+}
 
 /** что кот отвечает сам, без модели: правила едут следом за первым кадром (lib/words.ts) */
 let talk: typeof import('@/lib/talk') | null = null
@@ -68,6 +81,8 @@ function ownAnswer(said: string, before = ''): string | null {
   if (!talk) return plain.careOf(said)?.line ?? null
   return talk.helpNow(said, before)?.line ?? talk.aboutReminders(said, botCalls())?.text ?? null
 }
+/** Сколько реплик видно под карточкой дня при открытии: карточка — от 250 px, реплика с отступом — в среднем 80 */
+const FIRST_ROWS = () => (typeof window === 'undefined' ? 10 : Math.max(4, Math.ceil((window.innerHeight - 250) / 80)))
 /** слова самого человека: без цитаты, на которую он отвечает */
 const ownWords = (m?: UIMessage) => (m?.parts ?? []).map((p) => (p.type === 'text' ? p.text : '')).join(' ').replace(/^> .*\n\n/, '')
 /** часть ответа, которую рисует карточка инструмента, — как если бы её прислала модель */
@@ -199,7 +214,7 @@ export function CompanionChat({
     return () => document.removeEventListener('visibilitychange', onBack)
   }, [])
 
-  const { messages, sendMessage, status, addToolOutput, setMessages, regenerate, stop } = useChatClient({
+  const { messages, status, addToolOutput, setMessages, regenerate, stop } = useChatClient({
     messages: boot?.chat,
     api: '/api/companion',
     fetch: streamed,
@@ -317,6 +332,8 @@ export function CompanionChat({
   useEffect(() => {
     messagesRef.current = messages
   }, [messages])
+  // открываемся сверху, у карточки дня, а прежняя переписка — ниже экрана: её хвост дорисовывается следом (01.01)
+  const { count } = useGradual(messages.length, header ? FIRST_ROWS() : Infinity, 12)
 
   const bottomRef = useRef<HTMLDivElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -365,6 +382,8 @@ export function CompanionChat({
       else parts[0] = { type: 'text', text: 'Не записалось: на телефоне кончилось *место*. Попробуй ещё раз чуть позже.' }
       memoryRef.current = await buildMemoryContext()
     }
+    // «добавь в дела …»: дела правда ложатся в список, а не только на словах
+    if ('put' in reply && reply.put && !upsertDeals(reply.put)) parts[0] = { type: 'text', text: 'Не записалось: на телефоне кончилось *место*. Попробуй ещё раз чуть позже.' }
     if ('startStep' in reply && reply.startStep) {
       const { startStep, minutes, deal } = reply
       const steps = 'steps' in reply ? reply.steps : undefined
@@ -382,6 +401,15 @@ export function CompanionChat({
   async function rulesHere(): Promise<boolean> {
     setHeld(true)
     await soon(getTalk)
+    if (goneRef.current) return false
+    setHeld(false)
+    return true
+  }
+
+  /** реплика уже на экране; false — человек ушёл с него */
+  async function onScreen(): Promise<boolean> {
+    setHeld(true)
+    await painted()
     if (goneRef.current) return false
     setHeld(false)
     return true
@@ -595,24 +623,27 @@ export function CompanionChat({
     initialPhaseOverRef.current = true
     const mine = { id: `own-${Date.now()}`, role: 'user' as const, parts: [{ type: 'text' as const, text }] }
     const before = ownWords(messages.findLast((m) => m.role === 'user'))
-    const early = !talk && !isTrouble(said)
-    if (early) {
-      setMessages((prev) => [...prev, mine])
-      if (!(await rulesHere())) return
-      // пока реплика ждала, человек написал о беде: ответ с кнопкой звонка уже стоит, поверх него ничего не нужно
-      const list = messagesRef.current
-      if (list.some((m) => m.id === mine.id) && list.at(-1)?.id !== mine.id) return
-    }
+    // реплика встаёт в ленту в следующем же кадре, а разбирает её кот уже потом: на слабом телефоне правила думают десятую
+    // секунды, и всё это время казалось, что кнопка не нажалась (01.01). Пока он говорит, писать можно только о беде —
+    // там сначала замолкает он
+    const busy = status === 'submitted' || status === 'streaming'
+    if (!busy) setMessages((prev) => [...prev, mine])
+    // прямую беду узнают и простые слова: правил она не ждёт
+    if (!(await (talk || isTrouble(said) ? busy || onScreen() : rulesHere()))) return
+    // пока реплика ждала, человек написал о беде: ответ с кнопкой звонка уже стоит, поверх него ничего не нужно
+    const list = messagesRef.current
+    if (list.some((m) => m.id === mine.id) && list.at(-1)?.id !== mine.id) return
     const own = ownAnswer(said, before)
-    if (own === null) {
-      if (!isAlone()) return void (early ? regenerate() : sendMessage({ text }))
-      // нейросети сейчас нет: ждать отказа незачем, кот отвечает сразу. Просьбы «забудь …» исполняются и так
-      sentUserIdsRef.current.add(mine.id)
-      if (!early) setMessages((prev) => [...prev, mine])
-      return void onMyOwn()
+    if (busy) {
+      await stop()
+      setMessages((prev) => [...prev, mine])
     }
-    if (status === 'submitted' || status === 'streaming') await stop()
-    setMessages((prev) => [...prev, ...(early ? [] : [mine]), scripted(own)])
+    if (own !== null) return setMessages((prev) => [...prev, scripted(own)])
+    // «добавь в дела …» исполняет сам телефон: нейросеть в его список писать не умеет
+    if (!isAlone() && !talk?.putIn(said)) return void regenerate()
+    // нейросети сейчас нет: ждать отказа незачем, кот отвечает сразу. Просьбы «забудь …» исполняются и так
+    sentUserIdsRef.current.add(mine.id)
+    return void onMyOwn()
   }
   useEffect(() => {
     const t = window.setTimeout(() => {
@@ -630,19 +661,18 @@ export function CompanionChat({
     // увидеть карточку награды и приветствие, а не проскочить мимо всего
     // контекста к последней реплике восстановленной истории.
     if (instant && header) return
-    const run = (behavior: ScrollBehavior) =>
-      el.scrollTo({ top: el.scrollHeight, behavior })
+    const run = () => el.scrollTo({ top: el.scrollHeight })
 
     if (instant) {
       // Первый заход требует нескольких точек синхронизации: на момент
       // коммита шрифт ещё не применён, лента ниже вьюпорта не
       // переполнена, и scrollTo молча схлопывается в ноль. Повторяем после
       // кадра, после готовности шрифтов и с запасом по таймеру.
-      run('auto')
-      requestAnimationFrame(() => run('auto'))
+      run()
+      requestAnimationFrame(() => run())
       let cancelled = false
       const guarded = () => {
-        if (!cancelled) run('auto')
+        if (!cancelled) run()
       }
       document.fonts?.ready.then(guarded).catch(() => {})
       const t = window.setTimeout(guarded, 300)
@@ -661,7 +691,7 @@ export function CompanionChat({
      * устаканивается. Прерываемся сразу, как человек сам увёл ленту вверх —
      * автоскролл, спорящий с рукой, хуже отсутствия автоскролла.
      */
-    run('smooth')
+    toEnd(el, 200)
     let raf = 0
     const until = performance.now() + 900
     const follow = () => {
@@ -791,7 +821,7 @@ export function CompanionChat({
       el.removeEventListener('scroll', onScroll)
       if (rafRef.current !== null) cancelAnimationFrame(rafRef.current)
     }
-  }, [messages.length, depths])
+  }, [messages.length, count, depths])
 
   function depthOf(id: string): MotionValue<number> {
     let mv = depths.get(id)
@@ -998,17 +1028,17 @@ export function CompanionChat({
               {/* min-h-11: цель была 143×17px — ниже минимума 24px по
                   WCAG 2.5.8, при том что это единственный быстрый выход
                   из чата прямо к сессии */}
-              <Link
+              <TabLink
                 href="/app/session"
                 className="mt-1 inline-flex min-h-11 w-fit items-center gap-1.5 font-mono text-xs uppercase tracking-widest text-primary transition-opacity hover:opacity-80"
               >
                 или сразу к делу
                 <ArrowRight className="size-3.5" aria-hidden="true" />
-              </Link>
+              </TabLink>
             </motion.div>
           )}
 
-          {messages.map((message, mi) => {
+          {messages.slice(0, count).map((message, mi) => {
             // Группировка подряд идущих реплик одного говорящего — то, что
             // отличает переписку от списка блоков. Хвостик у пузыря здесь
             // сверху (rounded-tl-sm/tr-sm), поэтому «голова» группы — ПЕРВОЕ
@@ -1110,7 +1140,7 @@ export function CompanionChat({
             type="button"
             onClick={() => {
               const el = scrollRef.current
-              el?.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
+              if (el) toEnd(el, el.clientHeight / 2)
             }}
             aria-label="К свежим сообщениям"
             initial={{ opacity: 0, y: 6, scale: 0.96 }}

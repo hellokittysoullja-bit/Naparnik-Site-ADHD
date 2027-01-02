@@ -1,3 +1,4 @@
+import { spareName } from '@/lib/ai/spare'
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { LegalPage, OperatorBlock } from '@/components/legal-page'
@@ -108,6 +109,7 @@ export default function PrivacyPage() {
         <ul>
           <li>Vercel Inc. (США) — хостинг сайта и обезличенная статистика;</li>
           <li>Google LLC (США) — языковая модель для ответов напарника и разбора дел;</li>
+          {spareName() && <li>{spareName()} — запасная языковая модель, когда основная не отвечает;</li>}
           {vault && <li>Upstash Inc. (США) — хранение зашифрованной копии памяти напарника;</li>}
           <li>
             если вы пользуетесь ботом: Telegram (доставка сообщений) и Upstash Inc. (США) — хранение перечисленных

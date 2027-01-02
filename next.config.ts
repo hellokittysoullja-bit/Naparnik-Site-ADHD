@@ -46,7 +46,7 @@ function moveToCanonicalHost() {
   if (!target || target === LEGACY_HOST) return []
   const legacy = { type: 'host' as const, value: LEGACY_HOST }
   const nid = { type: 'cookie' as const, key: 'nid' }
-  const home = { type: 'cookie' as const, key: 'naparnik_home', value: '1' }
+  const home = { type: 'cookie' as const, key: 'naparnik_home', value: '[12]' }
   const source = '/:path((?!api/).*)'
   const handoff = '/api/handoff?to=/:path'
   return [
@@ -92,6 +92,10 @@ const nextConfig: NextConfig = {
   experimental: {
     // экран 404 — своя страница (app/global-not-found.tsx), а не довесок к каждой
     globalNotFound: true,
+    // Страницы /app у всех одинаковые и заранее уже в телефоне, но Next через пять минут забывал их и по нажатию снова шёл к
+    // серверу: посидел на Доме, а сеть еле дышит — «Разломать» молчит, пока она не ответит (01.01). Новая версия сайта
+    // и так откроется заново (lib/new-version.ts)
+    staleTimes: { static: 24 * 3600 },
     // Сборщик склеивает мелкие куски, чтобы было меньше запросов, и при этом кладёт одни и те же модули в несколько кусков:
     // общий код памяти и разбивки (~12 КБ gzip) ехал на каждую страницу трижды (29.12, 30 КБ лишнего). У сайта HTTP/2,
     // лишний запрос почти ничего не стоит: цена запроса ниже, экраны /app открывают вместе. Ещё мельче (10 000 / 15 000) —
@@ -105,7 +109,9 @@ const nextConfig: NextConfig = {
   // camera/geolocation продукт не использует нигде — им можно быть строгими.
   // Вернувшийся (метка naparnik_home из lib/memory.ts, markHome) — сразу домой, до загрузки лендинга или знакомства.
   // Редирект на уровне маршрутизации Vercel: без функции и без задержки; ?intro=1 — посмотреть лендинг всё равно
-  // (именно со значением: пустой ?intro маршрутизатор считает отсутствующим).
+  // (именно со значением: пустой ?intro маршрутизатор считает отсутствующим). У метки «2» (браузер без сервис-воркера)
+  // развилку решает сама страница (components/returning-redirect.tsx): перенаправление в кэше не лежит, а лендинг лежит —
+  // и запуск мини-аппа обходится без сети.
   async redirects() {
     const home = [{ type: 'cookie' as const, key: 'naparnik_home', value: '1' }]
     const intro = [{ type: 'query' as const, key: 'intro' }]
@@ -140,6 +146,14 @@ const nextConfig: NextConfig = {
       immutable('/scene/:path*'),
       immutable('/pomogaet/:path*'),
       immutable('/pocket/:path*'),
+      // «Свой» без сервис-воркера (Telegram на iPhone, метка naparnik_home=2): страница открывается из кэша браузера, не дожидаясь
+      // сети, а сверяется с сервером уже потом (lib/kept-pages.ts). Данные переходов (заголовок rsc) — как раньше
+      ...['/', '/app', '/app/:path*'].map((source) => ({
+        source,
+        has: [{ type: 'cookie' as const, key: 'naparnik_home', value: '2' }],
+        missing: [{ type: 'header' as const, key: 'rsc' }],
+        headers: [{ key: 'Cache-Control', value: 'private, max-age=604800' }],
+      })),
       {
         source: '/:path*',
         headers: [

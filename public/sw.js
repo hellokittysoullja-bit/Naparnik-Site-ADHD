@@ -83,17 +83,19 @@ self.addEventListener('notificationclick', (event) => {
   )
 })
 
-// ---------- Работа без сети (16.11) ----------
+// ---------- Мгновенный запуск и работа без сети (16.11, запуск с телефона — 01.01) ----------
 // Без сети раньше не открывалось ничего, даже таймер — хотя всё, что нужно сессии, уже лежит на устройстве (память в
 // localStorage). Схема та же, что у веб-приложений Google и Twitter Lite:
-//  - страницы и данные экранов — «сначала сеть»: при сети всё ровно как раньше, свежий ответ просто кладётся в кэш;
+//  - экран, который целиком лежит на телефоне, открывается С ТЕЛЕФОНА, как приложение из магазина: сеть спрашиваем уже потом
+//    и, если сайт обновился, кладём новую версию целиком и говорим об этом странице (lib/new-version.ts). Раньше каждый запуск
+//    ждал сервер: на плохой сети — больше двух секунд, хотя всё нужное уже было здесь;
+//  - чего на телефоне целиком нет (экран открывают впервые, данные переходов) — «сначала сеть»: свежий ответ кладётся в кэш;
 //    нет сети, она молчит дольше 4 секунд или сервер лёг — отдаём последнюю сохранённую копию;
 //  - статика с хэшем или версией в адресе (/_next/static, ?v=…) — «сначала кэш»: она не меняется никогда;
 //  - /api и чужие адреса не трогаем вовсе (ИИ без сети и так не работает, а кэш ответа ИИ был бы враньём);
-//  - предзагрузка навигации: сеть запрашивается параллельно с запуском воркера, страница не ждёт его;
 //  - экран, открытый нажатием, страницу у сервера не запрашивал, и копии у него не было (30.12): обновил в метро или телефон
 //    выгрузил вкладку — и вместо идущего таймера ошибка браузера. Поэтому приложение просит сохранить страницы экранов
-//    заранее (components/app-scroll.tsx): раз в полдня, в простое, вместе с их кодом и тем, что он подгрузит потом.
+//    заранее (components/app-scroll.tsx): в простое, вместе с их кодом и тем, что он подгрузит потом.
 const PAGES = 'naparnik-pages-v1'
 const STATIC = 'naparnik-static-v1'
 const KEEP = [PAGES, STATIC]
@@ -101,12 +103,15 @@ const HOUR = 3_600_000
 /** ответ получен давнее срока (или неизвестно когда) */
 const olderThan = (res, ms) => !(Date.now() - Date.parse(res.headers.get('date') ?? '') < ms)
 const isPage = (res) => /text\/html/.test(res.headers.get('content-type') ?? '')
+/** Страница у сервера: мимо кэша браузера (там она может лежать долго, next.config.ts), переезд — не следуем, а узнаём о нём */
+const askPage = (path) => fetch(path, { cache: 'no-cache', redirect: 'manual' })
 
 self.addEventListener('install', () => self.skipWaiting())
 self.addEventListener('activate', (event) =>
   event.waitUntil(
     (async () => {
-      if (self.registration.navigationPreload) await self.registration.navigationPreload.enable().catch(() => {})
+      // страницу отдаёт телефон, а сервер спрашиваем сами и мимо кэша браузера: предзагрузка навигации отвечала бы из него
+      if (self.registration.navigationPreload) await self.registration.navigationPreload.disable().catch(() => {})
       const names = await caches.keys()
       await Promise.all(names.filter((n) => n.startsWith('naparnik-') && !KEEP.includes(n)).map((n) => caches.delete(n)))
       await self.clients.claim()
@@ -143,7 +148,7 @@ async function networkFirst(event) {
   let saved
   let answered = false
   const fresh = (async () => {
-    const res = (await event.preloadResponse) || (await fetch(request))
+    const res = await fetch(request, { cache: 'no-cache' })
     answered = true
     silentAt = 0
     // сервер лёг: у копии экран рабочий, у него — страница ошибки
@@ -188,7 +193,7 @@ async function keepCode(own, files) {
       round.map(async (u) => {
         let res = await files.match(u)
         if (!res) {
-          res = await fetch(u)
+          res = await fetch(u, { priority: 'low' })
           if (res.ok) await files.put(u, res.clone())
           else if (first) throw new Error(u)
         }
@@ -201,8 +206,21 @@ async function keepCode(own, files) {
 }
 
 /** Копия с этой меткой полная: код и всё, что он подгрузит, на телефоне. Копия, которую человек открыл сам (networkFirst), — без
- *  метки: он мог уйти раньше, чем скачались листы, и её ещё проверят */
-const WHOLE = 'x-naparnik-whole'
+ *  метки: он мог уйти раньше, чем скачались листы, и её ещё проверят.
+ *  «-2» (02.01): прежний воркер целые копии тоже метил, но страницы тех версий сами не обновляются (lib/new-version.ts в них ещё нет).
+ *  Отдай их с телефона — и после обновления человек увидит старый экран. Такая копия остаётся только на случай без сети */
+const WHOLE = 'x-naparnik-whole-2'
+
+/** Страница вместе с кодом: сначала код, потом она сама — без своего кода страница мертва */
+async function keepWhole(path, res, html, pages, files) {
+  const own = [...html.matchAll(/(?:src|href)="(\/[^"]+)"/g)].map((m) => m[1].replaceAll('&amp;', '&')).filter((u) => isStatic(new URL(u, self.location.origin)))
+  await keepCode(own, files)
+  const headers = new Headers(res.headers)
+  headers.set(WHOLE, '1')
+  // текст уже распакован: про сжатие и прежнюю длину в копии ни слова
+  for (const h of ['content-encoding', 'content-length', 'transfer-encoding']) headers.delete(h)
+  await pages.put(path, new Response(html, { headers }))
+}
 
 async function keepPages(paths) {
   const pages = await caches.open(PAGES)
@@ -211,25 +229,77 @@ async function keepPages(paths) {
   for (const path of paths) {
     try {
       const had = await pages.match(path)
-      const fresh = had && !olderThan(had, 12 * HOUR)
-      if (fresh && had.headers.has(WHOLE)) continue
-      const res = fresh ? had : await fetch(path)
-      if (!fresh && (!res.ok || res.type !== 'basic' || res.redirected || !isPage(res))) continue
+      if (had?.headers.has(WHOLE) && !olderThan(had, 12 * HOUR)) continue
+      // копия без метки могла остаться от прошлой версии сайта (02.01): целой делаем только ту страницу, что сейчас на сервере
+      const res = await askPage(path)
+      if (!res.ok || res.type !== 'basic' || res.redirected || !isPage(res)) continue
       if (!swept) await Promise.all([sweep(files), sweep(pages)])
       swept = true
-      // страница без своего кода мертва: сначала код, потом она сама
-      const html = await res.text()
-      const own = [...html.matchAll(/(?:src|href)="(\/[^"]+)"/g)].map((m) => m[1].replaceAll('&amp;', '&')).filter((u) => isStatic(new URL(u, self.location.origin)))
-      await keepCode(own, files)
-      const headers = new Headers(res.headers)
-      headers.set(WHOLE, '1')
-      // текст уже распакован: про сжатие и прежнюю длину в копии ни слова
-      for (const h of ['content-encoding', 'content-length', 'transfer-encoding']) headers.delete(h)
-      await pages.put(path, new Response(html, { headers }))
+      await keepWhole(path, res, await res.text(), pages, files)
     } catch (err) {
       if (err instanceof TypeError) return // сеть пропала — попросят в следующий раз
     }
   }
+}
+
+/** Что на сервере с этой страницей: та же — ничего; новая — кладём целиком; переехала или её больше нет — копию прочь, следующий
+ *  запуск пойдёт к серверу. Молчит или лёг — копия остаётся */
+async function renew(path) {
+  const pages = await caches.open(PAGES)
+  const had = await pages.match(path)
+  const res = await askPage(path)
+  if (res.type === 'opaqueredirect' || res.status === 404 || res.status === 410) return void (await pages.delete(path))
+  if (!res.ok || res.type !== 'basic' || !isPage(res)) return false
+  const html = await res.text()
+  if (had && html === (await had.text())) return false
+  await keepWhole(path, res, html, pages, await caches.open(STATIC))
+  return true
+}
+
+/** Запуск: что показали и чем кончилась сверка с сервером. Страница спросит об этом сама (lib/new-version.ts) — пока она
+ *  грузится, слушать ей нечем */
+const renewing = new Map()
+function renewLater(path) {
+  const now = renew(path).then(
+    async (changed) => {
+      // сайт обновился — обновляем и остальные экраны: вкладки разных версий рядом не нужны
+      if (changed) {
+        const pages = await caches.open(PAGES)
+        for (const req of await pages.keys()) {
+          const other = new URL(req.url)
+          if (other.pathname !== path && !other.search && (await pages.match(req))?.headers.has(WHOLE)) await renew(other.pathname).catch(() => {})
+        }
+      }
+      return changed === true
+    },
+    () => false,
+  )
+  renewing.set(path, now)
+  return now
+}
+
+/** «Свой» — у кого были старты: главная открывает ему Дом. Cookie с этой меткой воркеру не видна, поэтому говорит сама страница */
+const MINE = '/app?home'
+async function setMine(mine) {
+  const pages = await caches.open(PAGES)
+  if (mine) await pages.put(MINE, new Response(null, { headers: { date: new Date().toUTCString() } }))
+  else await pages.delete(MINE)
+}
+
+/** Экран целиком на телефоне — открываем его сразу. Данные переходов (RSC) и то, чего целиком нет, — обычным путём */
+async function fromPhone(event) {
+  if (event.request.mode !== 'navigate') return undefined
+  const { pathname, search, searchParams } = new URL(event.request.url)
+  const pages = await caches.open(PAGES)
+  const whole = async (path) => {
+    const copy = await pages.match(path)
+    return copy?.headers.has(WHOLE) ? copy : undefined
+  }
+  // вернувшийся открыл главную: его Дом здесь, а не на сервере (там ту же развилку решает next.config.ts)
+  if (pathname === '/') return !searchParams.get('intro') && (await pages.match(MINE)) && (await whole('/app')) ? Response.redirect('/app' + search, 302) : undefined
+  const copy = await whole(pathname)
+  if (copy) event.waitUntil(renewLater(pathname))
+  return copy
 }
 
 /** Всё остальное, без чего экран без сети был бы другим (30.12): кот, шрифты, фоны таймера, лапы и отпечатки, база готовых планов.
@@ -253,11 +323,15 @@ async function keepFiles(urls) {
 /** одно дело за раз: экран меняется, а файлы ещё едут — второй раз их не просим */
 let filing = Promise.resolve()
 self.addEventListener('message', (event) => {
-  const { keep, files } = event.data || {}
+  const { keep, files, mine, news, look } = event.data || {}
+  if (typeof mine === 'boolean') event.waitUntil(setMine(mine).catch(() => {}))
+  // «не обновился ли сайт»: news — чем кончилась сверка этого запуска, look — сверь сейчас (вкладку открыли спустя часы)
+  const asked = typeof look === 'string' ? renewLater(look) : typeof news === 'string' ? renewing.get(news) : undefined
+  if (asked) event.waitUntil(asked.then((changed) => changed && event.source?.postMessage({ fresh: true })))
   if (!Array.isArray(keep)) return
   const pages = keepPages([...new Set(keep)].filter((p) => /^\/app(?:\/[a-z/]*)?$/.test(p)))
-  const mine = (Array.isArray(files) ? files : []).filter((u) => typeof u === 'string' && /^\/[^/][^?]*\?v=[0-9a-f]+$/.test(u))
-  event.waitUntil(pages.then(() => (filing = filing.then(() => keepFiles(mine)).catch(() => {}))))
+  const ours = (Array.isArray(files) ? files : []).filter((u) => typeof u === 'string' && /^\/[^/][^?]*\?v=[0-9a-f]+$/.test(u))
+  event.waitUntil(pages.then(() => (filing = filing.then(() => keepFiles(ours)).catch(() => {}))))
 })
 
 async function cacheFirst(request) {
@@ -289,5 +363,5 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(cacheFirst(req))
     return
   }
-  event.respondWith(networkFirst(event))
+  event.respondWith(fromPhone(event).catch(() => undefined).then((copy) => copy ?? networkFirst(event)))
 })

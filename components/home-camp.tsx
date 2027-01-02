@@ -16,6 +16,7 @@ import { MascotDoll } from "@/components/mascot-doll";
 import { Campfire } from "@/components/campfire";
 import { CareHelp } from "@/components/care-help";
 import { EmphasisText } from "@/components/emphasis-text";
+import { TabLink } from "@/components/tabs";
 import { useClientMount } from "@/hooks/use-client-mount";
 import { registerServiceWorker } from "@/lib/checkin";
 import { peekFinds, peekProfile, peekStarts } from "@/lib/memory";
@@ -161,14 +162,14 @@ export function HomeCamp() {
         <div className="flex min-h-14 items-start justify-end px-5 pt-[max(1rem,var(--sat))] [@media(max-height:620px)]:min-h-10 [@media(max-height:620px)]:pt-2">
           {/* до чтения памяти (обновление страницы) плашку и число показывает CSS по памяти из скрипта первого кадра (lib/app-prepaint.ts) */}
           {(data ? data.finds > 0 : true) && (
-            <Link
+            <TabLink
               href="/app/world"
               // зона касания 44 px при плашке ~32 px: невидимое продолжение вокруг
               className={`press relative flex items-center gap-1.5 rounded-full border border-white/10 bg-[oklch(0.2_0.02_130/0.55)] px-3 py-1.5 text-[13px] font-semibold after:absolute after:-inset-1.5 after:content-['']${data ? "" : " home-finds-pre"}`}
             >
               <Sprout className="size-4 text-primary" aria-hidden="true" />
               {data ? findsLabel(data.finds) : <span className="home-pre-finds" />}
-            </Link>
+            </TabLink>
           )}
         </div>
 
@@ -288,7 +289,7 @@ export function HomeCamp() {
           {/* Этап 2 (research/24 A №9): рядом с «Поговорить с котом» — «Не могу начать»: кот спросит, что происходит, и
               подберёт первый шаг под это (Procrastination Wizard у Amazing Marvin). Две записки в один ряд — блок той же высоты */}
           <div className="mt-5 grid grid-cols-2 gap-2 [@media(max-height:620px)]:mt-3">
-            <Link
+            <TabLink
               href="/app/chat"
               aria-label="Поговорить с котом"
               // в мини-аппе Telegram (22.11, владелец) разговор с котом — сам чат бота: окно мини-аппа закрывается, и под ним
@@ -306,7 +307,7 @@ export function HomeCamp() {
                 <PawPrint className="size-5 shrink-0 fill-[#6b4e2a] text-[#6b4e2a] opacity-70" aria-hidden="true" />
                 Поговорить
               </span>
-            </Link>
+            </TabLink>
             <Link
               href={stuckHref}
               onClick={(e) => {

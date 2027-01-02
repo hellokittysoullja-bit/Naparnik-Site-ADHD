@@ -11,7 +11,7 @@ import { button, circle, div, ellipse, li, p, span } from 'motion/react-m'
  * Элементы — поимённо из motion/react-m: `m` из motion/react тащит за собой и полный `motion` (в его react.mjs они стоят
  * рядом), это +13 КБ каждому экрану. Нужен ещё один — дописать его сюда.
  * Экран с такими анимациями обязан стоять внутри <Moving>, иначе они не заиграют: страница оборачивает его сама
- * (app/app/…/page.tsx), сторож — tests/unit/everywhere.test.ts.
+ * (app/app/…/page.tsx), вкладки — в components/tab-*.tsx; сторож — tests/unit/everywhere.test.ts.
  */
 export { AnimatePresence } from 'motion/react'
 export const motion = { button, circle, div, ellipse, li, p, span }

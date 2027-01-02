@@ -231,7 +231,8 @@ test('переход по меню: новый экран сразу виден 
       w.__navStop = false
       const loop = () => {
         const main = document.querySelector('main')
-        const cur = document.querySelector('nav a[aria-current="page"]')
+        // вкладка, чей адрес открыт: подсветка отвечает на касание раньше, чем сменится экран, и метка для диктора догоняет её
+        const cur = document.querySelector(`nav a[href="${location.pathname}"]`)
         const pills = [...document.querySelectorAll('nav a')].filter((a) => [...a.children].some((c) => c.tagName === 'SPAN' && c.getAttribute('aria-hidden') === 'true' && c.className.includes('rounded')))
         w.__nav.push({
           path: location.pathname,

@@ -9,6 +9,7 @@ import { VERB_FORMS, VERB_FORMS_LEAD } from '@/lib/ai/agents/breakdown-verb-form
 import { MADE_FROM } from '@/lib/ai/agents/base-pack'
 import { basePlan, dealOf, dealTitle, eachStep, ENTRIES, entryTitle, infinitiveOf, infinitiveOfLead, MAIN, TEMPLATES_FROM } from '@/lib/ai/agents/base-store'
 import { sameWords } from '@/lib/ai/agents/base-shelf'
+import { FRAME_FILES, frameIndex, headAt, rowsAt } from '@/lib/ai/agents/frame-store'
 import { phrase, tokens, unpackWords, packWords } from '@/lib/ai/agents/pack'
 import { ALL_TEMPLATES } from '@/lib/templates'
 
@@ -78,5 +79,17 @@ describe('вес', () => {
     const files = ['lib', 'app', 'components', 'hooks'].flatMap((d) => walk(join(process.cwd(), d)))
     expect(files.length).toBeGreaterThan(200)
     expect(files.filter((f) => heavy.test(readFileSync(f, 'utf8')))).toEqual([])
+  })
+  it('строки рамок читаются буква в букву: заголовки и планы — как в frames-*.ts', () => {
+    const files = ['rows-f', 'home', 'life', 'any', 'more', 'new', 'rows-a', 'rows-b', 'rows-c', 'rows-d', 'rows-e']
+    expect(FRAME_FILES).toBe(files.length)
+    files.forEach((name, i) => {
+      const source = readFileSync(join(AGENTS, `frames-${name}.ts`), 'utf8')
+      const text = [...source.matchAll(/export const FRAMES_\w+ = `\n([\s\S]*?)\n?`/g)].map((m) => m[1]).join('\n')
+      const written = `\n${text}`.split('\n= ').slice(1).map((part) => part.split('\n').filter((l) => l && l !== '`').join('\n'))
+      const { files: starts } = frameIndex()
+      expect(written.map((_, k) => `${headAt(starts[i] + k)}\n${rowsAt(starts[i] + k)}`), name).toEqual(written)
+      expect(starts[i + 1] - starts[i], name).toBe(written.length)
+    })
   })
 })

@@ -2,6 +2,7 @@
 
 import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { LivePiece, placeOn } from '@/components/live-piece'
+import { useClientMount } from '@/hooks/use-client-mount'
 import { drawFinds } from '@/lib/island-canvas'
 import { LANDMARK_COUNT } from '@/lib/island-elements'
 import {
@@ -76,18 +77,28 @@ type Props = {
   children?: ReactNode
 }
 
+const sizes = new Map<string, number>()
+const sizeKey = (width: number) => `${width} ${window.innerWidth} ${window.devicePixelRatio}`
+
 export function IslandScene({ view, count, finds, world = false, grow = -1, without, className = '', style, label, children }: Props) {
   const still = !!useReducedMotion()
   const root = useRef<HTMLDivElement>(null), ground = useRef<HTMLCanvasElement>(null), glow = useRef<HTMLCanvasElement>(null)
   // пикселей экрана на единицу рисунка: по ним стоят живые детали и холст — иначе между слоями был бы сдвиг в полпикселя
-  const [scale, setScale] = useState(0)
+  // (в ширине окна картинка всегда одна и та же: открыта второй раз — её размер уже известен, и сцена сразу стоит на месте, а не
+  // собирается дважды)
+  const known = useClientMount()
+  const [scale, setScale] = useState(() => (known ? (sizes.get(sizeKey(view[2])) ?? 0) : 0))
   const [grown, setGrown] = useState(false)
   const [vx, vy, vw, vh] = view
   useLayoutEffect(() => {
     const el = root.current
     if (!el) return
     // ширина по вёрстке: нажатая карточка или переход между экранами на неё не влияют
-    const measure = () => setScale(((parseFloat(getComputedStyle(el).width) || 0) / vw) * Math.min(3, window.devicePixelRatio || 1))
+    const measure = () => {
+      const now = ((parseFloat(getComputedStyle(el).width) || 0) / vw) * Math.min(3, window.devicePixelRatio || 1)
+      sizes.set(sizeKey(vw), now)
+      setScale(now)
+    }
     measure()
     if (typeof ResizeObserver === 'undefined') return
     const watch = new ResizeObserver(measure)

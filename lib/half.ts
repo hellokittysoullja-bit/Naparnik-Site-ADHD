@@ -15,6 +15,12 @@ export const isHalf = (h: unknown): h is Half => {
   return word(x.verb) || (word(x.noun) && Array.isArray(x.like) && x.like.length < 6 && x.like.every(word))
 }
 
+/** после этих глаголов идёт другой глагол: «бросить курить», «научиться плавать», «заставить себя встать» */
+const DOES = /^(?:бросить|бросать|научиться|учиться|попробовать|пробовать|перестать|прекратить|начать|начинать|продолжить|продолжать|закончить|помочь|заставить|решиться|отучиться|разучиться|успеть|хотеть|мечтать)(?:\s|$)/iu
+
+/** «позвонить», «купить» — сделать один раз; после «бросить» и «научиться» так не говорят */
+const ONCE = /^(?!\p{L}+(?:ыв|ив|ев|ав)ать)(?:по|с|при|за|на|вы|от|у|о|пере|про|раз|рас|до|из|ис|под|куп)\p{L}{2,}(?:ть|ти|чь)(?:ся|сь)?(?:\s|$)/iu
+
 const plain = (s: string) => s.toLowerCase().replace(/ё/g, 'е')
 /**
  * «Помыть что?» — «окна» → «помыть окна»; «Мама… а что сделать?» — «позвонить» → «позвонить маме».
@@ -24,7 +30,12 @@ export function wholeOf(half: Half | null | undefined, text: string, known: (tas
   const said = text.trim().replace(/[.!…]+$/u, '')
   if (!half || !said) return text
   if ('verb' in half) {
-    if (startsWithVerb(said)) return text
+    // «Бросить *что*?» — «курить», «Научиться *чему*?» — «плавать»: ответ глаголом — тоже вторая половина дела (02.01)
+    if (startsWithVerb(said)) {
+      const both = `${half.verb} ${said.charAt(0).toLowerCase() + said.slice(1)}`
+      // «Бросить *что*?» — «позвонить маме»: передумали, это другое дело
+      return DOES.test(half.verb) && !(ONCE.test(said) && known(said)) && known(both) ? both : text
+    }
     const whole = `${half.verb} ${half.who ? said : said.charAt(0).toLowerCase() + said.slice(1)}`
     return !known(whole) && known(said) ? text : whole
   }
