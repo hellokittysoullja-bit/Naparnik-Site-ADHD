@@ -76,7 +76,8 @@ describe('обычные дела и разговоры помощью не за
   it('шаги планов базы тоже: ни один обычный шаг не открывает экран помощи', () => {
     const hits = [...new Set(Object.values(GOBLIN_PLANS).flat())].filter((s) => careOf(s))
     for (const t of hits) expect(t).toMatch(/скор(ую|ой|ая)|полици|пожар|газ|довери|10[1-4]|112/i)
-    expect(hits.length).toBeLessThan(25)
+    // с 01.01 опасный знак в плане назван вместе с номером («тяжело дышать, звонить 103»): таких шагов несколько десятков
+    expect(hits.length).toBeLessThan(90)
   }, 60_000)
 })
 

@@ -90,7 +90,7 @@ describe('дело внутри фразы (31.12)', () => {
   })
   it('настоящее дело не раздевают', () => {
     for (const t of ['разбить клумбу', 'составить план тренировок', 'не могу уснуть', 'забыла пароль', 'помочь маме с уборкой', 'помыть посуду']) expect(plan(t).source, t).toBe('library')
-    expect(plan('помочь маме с уборкой').steps!.join(' ')).toContain('мамы')
+    expect(plan('помочь маме с уборкой').steps!.join(' ')).toMatch(/мам[уы]/)
     expect(plan('анализ крови').steps!.join(' ')).toContain('лаборатор')
     expect(plan('анализ продаж').steps!.join(' ')).not.toContain('лаборатор')
     expect(plan('ответить, пока не остыл').steps!.join(' ')).not.toMatch(/вдох/)

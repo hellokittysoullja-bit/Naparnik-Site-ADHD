@@ -298,11 +298,13 @@ describe('мелочи, пойманные на сорока примерах (3
     expect(ask('почему нет кнопки паузы').key).toBe('fok-net-pauzy')
   })
   it('шаг на два часа не называет самым лёгким', () => {
-    const r = ask('не могу начать диплом')
+    const r = ask('не могу начать клеить обои')
     expect(r.deal).toBeTruthy()
     expect(r.minutes).toBeGreaterThan(25)
     expect(r.text).not.toMatch(/лёгк/)
     expect(r.text).toMatch(/кусочек/)
+    // у диплома первый шаг с 02.01 на минуту: открыть методичку
+    expect(ask('не могу начать диплом').minutes).toBeLessThanOrEqual(2)
   })
   it('сделанное названо — не переспрашивает, что именно', () => {
     for (let i = 0; i < 6; i++) expect(ask('купил молоко').text).not.toMatch(/что именно/)

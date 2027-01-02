@@ -176,7 +176,7 @@ function aloudInside(k: Talk): Reply {
   if (n <= 4 && !/(?<!\p{L})(?:не|нет|без|есть|только|уже|ещё|еще|как|что)(?!\p{L})/u.test(detail) && !words(detail).some(isPast)) {
     const shown = said.trim().replace(/[\s.,!…]+$/u, '').replace(/^(?:ну|а|да|и|вот)\s+/iu, '')
     const then = t.deal!.steps[t.at + 1]
-    if (then && n <= 3 && !/\d|^(?:в|на|до|к|по|через|с|со|за|от|из|для|у|без)\s/u.test(detail) && !DUE.test(detail) && /^(?:определить|выбрать|придумать)(?!\p{L})/u.test(plain(s.text)) && !/(?<!\p{L})(?:живу|работаю|я|мне|у)(?!\p{L})|(?:аю|яю|ую|ешь|ишь)(?!\p{L})/u.test(detail)) {
+    if (then && n <= 3 && !/\d|^(?:в|на|до|к|по|через|с|со|за|от|из|для|у|без)\s/u.test(detail) && !DUE.test(detail) && /^(?:определить|выбрать|придумать|решить|записать\s+(?:тему|одн\S+|двумя|тремя|какой|какая|какую|какое))(?!\p{L})/u.test(plain(s.text)) && !/(?<!\p{L})(?:живу|работаю|я|мне|у)(?!\p{L})|(?:аю|яю|ую|ешь|ишь)(?!\p{L})/u.test(detail)) {
       t.at++
       return { text: `*${cap(shown)}*, отлично, одно уже решено. Дальше: ${stepWords(then.text)}.`, kind: 'step', key: 'chosen' }
     }

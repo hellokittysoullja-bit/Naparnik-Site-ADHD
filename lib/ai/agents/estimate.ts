@@ -32,7 +32,7 @@ function wholeDeal(step: string, like: number): number {
   if (A_BIT.test(step.trim()) && !A_BIT.test(readyTitle(step) ?? '')) return 0
   const { work } = splitMinutes(known.steps, known.minutes.map((m) => m ?? 0))
   // такой же шаг стоит в чьём-то плане: там он кусочек («помыть пол» в уборке ванной), здесь — целый: берём середину
-  if (isBaseStep(step)) return work > like * 3 ? nice(Math.sqrt(work * like)) : 0
+  if (isBaseStep(step)) return work > like * 1.3 ? nice(Math.sqrt(work * like)) : 0
   // меньше похожего шага — у него уже своя мерка: глава диплома, плитка в ванной
   return work > like ? nice(work) : 0
 }
