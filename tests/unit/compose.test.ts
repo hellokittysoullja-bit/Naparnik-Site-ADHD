@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { INSIDE, composed } from '@/lib/ai/agents/compose'
+import { INSIDE, composed, widely } from '@/lib/ai/agents/compose'
 import { knownPlan } from '@/lib/ai/agents/breakdown-base'
 import { NOUN_CLASSES } from '@/lib/ai/agents/nouns-pack'
 import { VERB_FORMS_PACK } from '@/lib/ai/agents/verbs-pack'
@@ -124,6 +124,10 @@ describe('подробности дела', () => {
       ['купить молоко, хлеб и яйца', ['молоко', 'хлеб', 'яйца']], ['позвонить маме и папе', ['маму', 'папу']], ['сходить в банк и в аптеку', ['банк', 'аптеку']],
       ['помыть собаку и кошку', ['собак', 'кошку']], ['отписаться от старого провайдера и вернуть роутер', ['договор', 'роутер']], ['постирать шторы, плед и покрывало', ['шторы', 'плед', 'покрывало']],
     ] as const) for (const w of all) expect([said, w, steps(said)?.includes(w)]).toEqual([said, w, true])
+  })
+  it('местоимение и союз — не предметы: слово с пустой основой съедало «и», и вторая вещь пропадала', () => {
+    const small = 'и а но или да же бы ли не ни я меня мне мы нас нам ты тебя вы вас он его ему она её ей они их им в во на по с со к ко у о об за из от до для без'.split(' ')
+    for (const w of small) expect([w, INSIDE.nounAt([w], 0), widely(() => INSIDE.nounAt([w], 0))]).toEqual([w, null, null])
   })
   it('слова рядом меняют само действие', () => {
     expect(composed('ящик комода не задвигается, посмотреть направляющие')?.verb).toBe('починить')

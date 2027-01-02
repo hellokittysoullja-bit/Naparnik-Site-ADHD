@@ -2,15 +2,18 @@
 
 Строка плана: «+ глаголы (предлоги) | предметы: шаг минуты; шаг минуты». Каждый предмет попадает в строку рамки словом («=чеснок»), а не классом: план написан и
 прочитан именно для этих вещей. Предметы, которых в словаре ещё нет, идут в nouns-live.txt классом «узкое»: общие строки («*») их не видят, только свои.
-    <python с pymorphy3> research/27-breakdown/live-01-01/tools/rows.py <что знает словарь: файл из known.mts> [список замечаний]
+    <python с pymorphy3> research/27-breakdown/live-01-01/tools/rows.py [что знает словарь, по умолчанию known.txt.gz] [список замечаний]
 """
-import collections, glob, os, re, sys
+import collections, glob, gzip, os, re, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from cases import nominal, nominals
 HOME = os.path.abspath(os.path.join(HERE, '..'))
 LIB = os.path.abspath(os.path.join(HOME, '../../../lib/ai/agents'))
-known = set(l.rstrip('\n') for l in open(sys.argv[1], encoding='utf-8')) if len(sys.argv) > 1 and os.path.exists(sys.argv[1]) else set()
+# что знал словарь до живых строк: снято один раз и лежит рядом (known.txt.gz). Собранный заново список примет новые слова за старые, и они потеряют класс
+KNOWN = sys.argv[1] if len(sys.argv) > 1 and os.path.exists(sys.argv[1]) else os.path.join(HOME, 'known.txt.gz')
+with (gzip.open(KNOWN, 'rt', encoding='utf-8') if KNOWN.endswith('.gz') else open(KNOWN, encoding='utf-8')) as f:
+    known = set(l.rstrip('\n') for l in f)
 out_bad = open(sys.argv[2], 'w', encoding='utf-8') if len(sys.argv) > 2 else None
 bad = collections.Counter()
 
@@ -37,6 +40,8 @@ def top(text, sep):
 
 VERB = re.compile(r'^[а-яё][а-яё -]*(?: \([а-яё, -]+\))?$')
 RAW = re.compile(r'^~(?:@?[а-яё_]+|[а-яё]+\*)$')  # «~врач», «~@человек», «~золот*»: класс, группа или начало слова, а не сам предмет
+# «проголосовать | за меня»: у «я» пустая основа, и предметом становится союз «и» — «в банк и в аптеку» теряло аптеку (02.01)
+PRONOUN = set('я меня мне мной мы нас нам нами ты тебя тебе тобой вы вас вам вами он его ему им она её ее ей оно они их ими'.split())
 THING = re.compile(r'^[a-zA-Zа-яёА-ЯЁ0-9][a-zA-Zа-яёА-ЯЁ0-9 .+&/«»-]*$')
 # «должен быть результат», «самому старшему» — о вещи и о другом человеке, это можно
 MALE = re.compile(r'(?<![а-яё])(?:готов|рад|уверен|ты|твой|тебе|тебя)(?![а-яё])')
@@ -122,6 +127,8 @@ for path in [p for p in [FIX] if os.path.exists(p)] + [p for p in sorted(glob.gl
                 objs.append('-')
             elif by_hand and RAW.match(o):
                 objs.append(o)
+            elif o.lower() in PRONOUN:
+                complain('местоимение', f'{o} :: {line}')
             elif THING.match(o) and len(o.split()) <= 5:
                 objs.append(o)
             else:
@@ -156,6 +163,7 @@ for path in [p for p in [FIX] if os.path.exists(p)] + [p for p in sorted(glob.gl
         objs = [o for o in objs if not o.startswith('~')]
         ahead = [(m2[1].lower(), nominal(m2[2])[0]) for m2 in (LED.match(o) for o in objs if o.lower() not in AS_HOW) if m2]
         objs = [o for o in objs if not LED.match(o) and o.lower() not in AS_HOW]
+        ahead = [(q, n) for q, n in ahead if n.lower() not in PRONOUN]  # «уйти | от него»
         cased = nominals(list(dict.fromkeys(objs)))
         bare = [v for v in verbs if '(' not in v]
         led = [v for v in verbs if '(' in v]
