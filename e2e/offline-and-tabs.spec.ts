@@ -110,7 +110,7 @@ test.describe('сеть пропала после первого же заход
       await expect(page.locator(see).first(), path).toBeVisible({ timeout: 10_000 })
       const later = () => {
         const shown = (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming).loadEventEnd
-        return performance.getEntriesByType('resource').filter((e) => e.name.includes('/_next/static/chunks/') && e.startTime > shown).length
+        return performance.getEntriesByType('resource').filter((e) => /\/_next\/static\/.*chunks\//.test(e.name) && e.startTime > shown).length
       }
       await expect.poll(() => page.evaluate(later), { timeout: 10_000, message: `${path}: отложенные файлы так и не попросили` }).toBeGreaterThan(1)
       await page.waitForTimeout(800)

@@ -129,16 +129,32 @@ test('без сети экраны те же: лапы, фоны таймера,
   })
 })
 
+/**
+ * Часы страницы стоят (02.01): прошло три секунды и ни мигом больше, срок в восемь не наступит никогда. Раньше считали
+ * настоящие секунды, и на медленной машине GitHub в них входили нажатие, загрузка базы и полено: 8,3 вместо 7,5
+ */
 test('сервер молчит: план из базы приходит через три секунды, а не через восемь, и он тот же', async ({ page }) => {
   await seedStarts(page, 5)
   const server = (await online(page, '/api/breakdown', { task: 'Помыть кофемашину' })) as Plan
   await page.route('**/api/**', () => new Promise(() => {}))
+  // базы на телефоне ещё нет: иначе он ответит первым и сервер не спросит вовсе
+  await page.addInitScript((file) => {
+    const match = caches.match.bind(caches)
+    caches.match = (ask, opts) => (String(ask instanceof Request ? ask.url : ask).includes(file) ? Promise.resolve(undefined) : match(ask, opts))
+  }, FILE)
+  await page.clock.install()
   await page.goto('/app/session')
   await page.getByRole('textbox', { name: 'Первый шаг' }).fill('Помыть кофемашину')
-  const from = Date.now()
+  const ours = (r: { url: () => string }) => r.url().endsWith('/api/breakdown')
+  const asked = page.waitForRequest(ours)
+  // телефон ответил — запрос к серверу снят, срок тут ни при чём
+  const dropped = page.waitForEvent('requestfailed', { predicate: ours })
   await page.getByRole('button', { name: 'Раздробить' }).click()
-  await expect(page.getByRole('button', { name: 'Ещё мельче' })).toBeVisible({ timeout: 7500 })
-  expect(Date.now() - from).toBeLessThan(7500)
+  await asked
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 3000)
+  await dropped
+  await page.clock.resume()
+  await expect(page.getByRole('button', { name: 'Ещё мельче' })).toBeVisible({ timeout: 15_000 })
   expect((await shown(page))?.steps).toEqual(server.steps)
   await page.unrouteAll({ behavior: 'ignoreErrors' })
 })

@@ -14,6 +14,7 @@ const seedTalk = (page: Page, n: number) =>
   page.addInitScript((list) => localStorage.getItem('naparnik:chat') ?? localStorage.setItem('naparnik:chat', JSON.stringify(list)), talk(n))
 
 test('к касанию «Поговорить» переписка уже собрана и открывается на месте, «назад» — Дом', async ({ page }) => {
+  test.setTimeout(70_000)
   await seedStarts(page, 9)
   await seedTalk(page, 6)
   await page.addInitScript(() => {
@@ -24,8 +25,9 @@ test('к касанию «Поговорить» переписка уже со�
     }
   })
   await page.goto('/app')
-  // собрана, пока человек ничего не делает, и в стороне от страницы: второго экрана на ней нет
-  await expect(page.locator('html')).toHaveAttribute('data-chat-made', 'в стороне', { timeout: 15_000 })
+  // собрана, пока человек ничего не делает, и в стороне от страницы: второго экрана на ней нет. Переписка собирается последней
+  // из четырёх вкладок, каждая ждёт тихой минуты не дольше пяти секунд (whenIdle): занятой машине нужно до 27 секунд
+  await expect(page.locator('html')).toHaveAttribute('data-chat-made', 'в стороне', { timeout: 35_000 })
   await expect(box(page)).toHaveCount(0)
   await page.waitForTimeout(300)
   await page.getByRole('link', { name: 'Поговорить с котом' }).click()

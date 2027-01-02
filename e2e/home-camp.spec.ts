@@ -186,7 +186,7 @@ test('холодная загрузка: ничего не прыгает — к
     plan: { forDate: today(), task: 'Курсовая по логистике', firstStep: 'Открыть файл с курсовой, найти раздел про склад и написать в нём одно предложение', startTime: '09:00', createdAt: '' },
     onboarding: { sphere: 'study', blocker: 'boring', motive: 'proof' },
   })
-  await page.route('**/_next/static/chunks/**/*.js', async (route) => {
+  await page.route('**/_next/static/**/chunks/**/*.js', async (route) => {
     await new Promise((r) => setTimeout(r, 600))
     await route.continue()
   })

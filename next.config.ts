@@ -84,6 +84,9 @@ function pocketBase() {
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  // На живом сайте Vercel сам включает это и кладёт код в static/immutable/chunks, а у нас и на GitHub он лежал в static/chunks.
+  // Из-за этой разницы тесты проходили, а на живом сайте без сети не открывались листы (02.01). Теперь раскладка везде одна
+  ...(process.env.VERCEL ? {} : { supportsImmutableAssets: true }),
   env: { NEXT_PUBLIC_POCKET_BASE: pocketBase() },
   // Проверка типов — часть сборки: ошибка типа больше не уезжает в прод молча (раньше стоял ignoreBuildErrors).
   images: {

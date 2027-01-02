@@ -136,7 +136,7 @@ test.describe('без сервис-воркера: он достал бы кус
       window.requestIdleCallback = () => 0
     })
     await open(page)
-    await page.route('**/_next/static/chunks/**', (route) => route.abort())
+    await page.route('**/_next/static/**/chunks/**', (route) => route.abort())
     await done(page)
     await expect(page.getByRole('heading', { name: 'Сделано.' })).toBeVisible({ timeout: 2000 })
     await expect(page.getByRole('button', { name: 'Ещё одна сессия' })).toBeVisible()

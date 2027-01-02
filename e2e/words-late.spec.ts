@@ -17,7 +17,7 @@ async function open(page: Page, url: string, wait: number | null) {
   const rules = { asked: 0, here: false, wait }
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.route('**/api/**', (route) => route.fulfill({ status: 503, json: { error: 'ai off' } }))
-  await page.route('**/_next/static/chunks/*.js*', async (route) => {
+  await page.route('**/_next/static/**/chunks/*.js*', async (route) => {
     const res = await route.fetch()
     const body = await res.text()
     if (!body.includes(MARK)) return route.fulfill({ response: res, body })
